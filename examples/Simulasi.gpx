@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1" creator="Haula test">
+  <metadata><name>Data simulasi • Bukan jalur pendakian</name></metadata>
+  <wpt lat="-7.6454" lon="111.178"><name>Awal uji</name></wpt>
+  <wpt lat="-7.6376" lon="111.1843"><name>Pos simulasi</name></wpt>
+  <trk>
+    <name>Simulasi Lawu • Hanya uji</name>
+    <trkseg>
+      <trkpt lat="-7.64540" lon="111.17800"><ele>2524</ele><time>2026-12-01T01:00:00Z</time></trkpt>
+      <trkpt lat="-7.64475" lon="111.17930"><ele>2545</ele><time>2026-12-01T01:02:00Z</time></trkpt>
+      <trkpt lat="-7.64410" lon="111.18008"><ele>2546</ele><time>2026-12-01T01:04:00Z</time></trkpt>
+      <trkpt lat="-7.64345" lon="111.18018"><ele>2538</ele><time>2026-12-01T01:06:00Z</time></trkpt>
+      <trkpt lat="-7.64280" lon="111.18000"><ele>2532</ele><time>2026-12-01T01:08:00Z</time></trkpt>
+      <trkpt lat="-7.64215" lon="111.18012"><ele>2540</ele><time>2026-12-01T01:10:00Z</time></trkpt>
+      <trkpt lat="-7.64150" lon="111.18090"><ele>2570</ele><time>2026-12-01T01:12:00Z</time></trkpt>
+      <trkpt lat="-7.64085" lon="111.18222"><ele>2621</ele><time>2026-12-01T01:14:00Z</time></trkpt>
+      <trkpt lat="-7.64020" lon="111.18351"><ele>2689</ele><time>2026-12-01T01:16:00Z</time></trkpt>
+      <trkpt lat="-7.63955" lon="111.18427"><ele>2762</ele><time>2026-12-01T01:18:00Z</time></trkpt>
+      <trkpt lat="-7.63890" lon="111.18437"><ele>2827</ele><time>2026-12-01T01:20:00Z</time></trkpt>
+      <trkpt lat="-7.63825" lon="111.18419"><ele>2875</ele><time>2026-12-01T01:22:00Z</time></trkpt>
+      <trkpt lat="-7.63760" lon="111.18432"><ele>2901</ele><time>2026-12-01T01:24:00Z</time></trkpt>
+      <trkpt lat="-7.63695" lon="111.18511"><ele>2906</ele><time>2026-12-01T01:26:00Z</time></trkpt>
+      <trkpt lat="-7.63630" lon="111.18643"><ele>2899</ele><time>2026-12-01T01:28:00Z</time></trkpt>
+      <trkpt lat="-7.63565" lon="111.18772"><ele>2892</ele><time>2026-12-01T01:30:00Z</time></trkpt>
+      <trkpt lat="-7.63500" lon="111.18847"><ele>2896</ele><time>2026-12-01T01:32:00Z</time></trkpt>
+      <trkpt lat="-7.63435" lon="111.18856"><ele>2920</ele><time>2026-12-01T01:34:00Z</time></trkpt>
+      <trkpt lat="-7.63370" lon="111.18837"><ele>2967</ele><time>2026-12-01T01:36:00Z</time></trkpt>
+      <trkpt lat="-7.63305" lon="111.18851"><ele>3032</ele><time>2026-12-01T01:38:00Z</time></trkpt>
+      <trkpt lat="-7.63240" lon="111.18932"><ele>3105</ele><time>2026-12-01T01:40:00Z</time></trkpt>
+      <trkpt lat="-7.63175" lon="111.19065"><ele>3173</ele><time>2026-12-01T01:42:00Z</time></trkpt>
+      <trkpt lat="-7.63110" lon="111.19193"><ele>3226</ele><time>2026-12-01T01:44:00Z</time></trkpt>
+      <trkpt lat="-7.63045" lon="111.19267"><ele>3256</ele><time>2026-12-01T01:46:00Z</time></trkpt>
+      <trkpt lat="-7.62980" lon="111.19274"><ele>3266</ele><time>2026-12-01T01:48:00Z</time></trkpt>
+      <trkpt lat="-7.62915" lon="111.19256"><ele>3260</ele><time>2026-12-01T01:50:00Z</time></trkpt>
+    </trkseg>
+  </trk>
+</gpx>

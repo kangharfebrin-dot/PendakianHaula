@@ -1,0 +1,315 @@
+package id.haula.trail
+
+import android.Manifest
+import android.content.Intent
+import android.hardware.*
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.*
+import kotlin.math.*
+import kotlinx.coroutines.*
+
+@Composable
+fun compassReading(): Float? {
+    val ctx = LocalContext.current
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var heading by remember { mutableStateOf<Float?>(null) }
+    DisposableEffect(lifecycle) {
+        val sensors = ctx.getSystemService(SensorManager::class.java)
+        val rotation = sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+        val accel = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        val mag = sensors.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)
+        var gravity: FloatArray? = null
+        var magnetic: FloatArray? = null
+        val mat = FloatArray(9)
+        val angles = FloatArray(3)
+        val watcher =
+            object : SensorEventListener {
+                override fun onSensorChanged(event: SensorEvent) {
+                    when (event.sensor.type) {
+                        Sensor.TYPE_ROTATION_VECTOR ->
+                            SensorManager.getRotationMatrixFromVector(mat, event.values)
+                        else -> {
+                            if (event.sensor.type == Sensor.TYPE_ACCELEROMETER)
+                                gravity = event.values.clone()
+                            else magnetic = event.values.clone()
+                            if (
+                                gravity == null ||
+                                    magnetic == null ||
+                                    !SensorManager.getRotationMatrix(mat, null, gravity, magnetic)
+                            )
+                                return
+                        }
+                    }
+                    if (event.accuracy == SensorManager.SENSOR_STATUS_UNRELIABLE) {
+                        heading = null
+                        return
+                    }
+                    SensorManager.getOrientation(mat, angles)
+                    heading = ((angles[0] / RAD + 360) % 360).toFloat()
+                }
+
+                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+            }
+        val observer =
+            androidx.lifecycle.LifecycleEventObserver { _, e ->
+                if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                    if (rotation != null)
+                        sensors.registerListener(watcher, rotation, SensorManager.SENSOR_DELAY_UI)
+                    else if (mag != null && accel != null)
+                        listOf(mag, accel).forEach {
+                            sensors.registerListener(watcher, it, SensorManager.SENSOR_DELAY_UI)
+                        }
+                } else if (e == androidx.lifecycle.Lifecycle.Event.ON_PAUSE)
+                    sensors.unregisterListener(watcher)
+            }
+        lifecycle.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.lifecycle.removeObserver(observer)
+            sensors.unregisterListener(watcher)
+        }
+    }
+    return heading
+}
+
+@Composable
+fun CompassPanel(pos: Geo?, target: Geo?) {
+    val reading = compassReading()
+    val declination =
+        pos?.let {
+            GeomagneticField(it.lat.toFloat(), it.lon.toFloat(), it.ele?.toFloat() ?: 0f, now())
+                .declination
+        } ?: 0f
+    val degree = reading?.let { (it + declination + 360) % 360 }
+    val to = if (pos != null && target != null) bearing(pos, target).toFloat() else null
+    Panel {
+        Cap(if (pos != null) "Utara geografis • perkiraan" else "Utara magnetik")
+        val c = accent
+        val line = muted
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.size(206.dp)) {
+                val r = size.minDimension * .47f
+                val half = size.minDimension / 2
+                drawCircle(c.copy(.07f), r)
+                if (degree != null)
+                    rotate(-degree) {
+                        for (i in 0..71) rotate(i * 5f) {
+                            drawLine(
+                                if (i == 0) Clay else line,
+                                Offset(half, half - r),
+                                Offset(
+                                    half,
+                                    half - r + if (i % 9 == 0) 15.dp.toPx() else 6.dp.toPx(),
+                                ),
+                                if (i % 9 == 0) 3.dp.toPx() else 1.dp.toPx(),
+                            )
+                        }
+                        drawCircle(Clay, 4.dp.toPx(), Offset(half, half - r + 23.dp.toPx()))
+                    }
+                if (to != null && degree != null)
+                    rotate(to - degree) {
+                        val p =
+                            Path().apply {
+                                moveTo(half, half - r + 28.dp.toPx())
+                                lineTo(half + 10.dp.toPx(), half - r + 49.dp.toPx())
+                                lineTo(half, half - r + 44.dp.toPx())
+                                lineTo(half - 10.dp.toPx(), half - r + 49.dp.toPx())
+                                close()
+                            }
+                        drawPath(p, c)
+                    }
+            }
+            Txt(if (degree == null) "—" else "${degree.roundToInt()%360}°", 30, ink, bold)
+        }
+        if (to != null)
+            Txt(
+                "Tujuan • ${to.roundToInt()%360}°  /  " + meters(distance(pos!!, target!!)),
+                15,
+                accent,
+                bold,
+            )
+        Sub(
+            if (degree == null) "Kompas belum tersedia atau perlu kalibrasi."
+            else
+                "Pegang ponsel datar dalam posisi potret. Oranye menandai utara. Jauhkan dari benda magnetik."
+        )
+    }
+}
+
+@Composable
+fun Diagnostics() {
+    val v = hub
+    val db = repo
+    val ctx = LocalContext.current
+    val manager = ctx.getSystemService(SensorManager::class.java)
+    val power = ctx.getSystemService(PowerManager::class.java)
+    var live by remember { mutableStateOf(false) }
+    var refresh by remember { mutableIntStateOf(0) }
+    var permission by remember { mutableStateOf(ctx.precise()) }
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                refresh++
+                permission = ctx.precise()
+            }
+        }
+        owner.lifecycle.addObserver(obs)
+        onDispose { owner.lifecycle.removeObserver(obs) }
+    }
+    val bgPermission = rememberLauncherForActivityResult(RequestPermission()) { refresh++ }
+    val stepPermission = rememberLauncherForActivityResult(RequestPermission()) { refresh++ }
+    val gps = watchPosition(live)
+    val size = remember {
+        runCatching { ctx.assets.openFd("indonesia.map").use { it.length } }.getOrDefault(0L)
+    }
+    val count by produceState(0) { value = withContext(Dispatchers.IO) { db.terrain?.count ?: 0 } }
+    key(refresh) {
+        Page("Diagnostik") {
+            Panel {
+                Title(Build.MANUFACTURER.replaceFirstChar { it.uppercase() } + " " + Build.MODEL)
+                Sub("Android ${Build.VERSION.RELEASE} • API ${Build.VERSION.SDK_INT}")
+                Item(
+                    "Baterai",
+                    if (power.isPowerSaveMode) "Mode hemat daya aktif" else "Mode biasa",
+                    I.BatteryFull,
+                    "${ctx.battery()}%",
+                )
+                Item("Izin lokasi", if (permission) "Presisi" else "Belum presisi", I.LocationOn) {
+                    v.locate { permission = it }
+                }
+                if (Build.VERSION.SDK_INT >= 29) {
+                    val bg = ctx.backgroundLocation()
+                    Item(
+                        "Lokasi layar mati",
+                        if (bg) "Sepanjang waktu" else "Saat digunakan • ketuk untuk sepanjang waktu",
+                        I.MyLocation,
+                    ) {
+                        if (ctx.precise())
+                            bgPermission.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                        else
+                            v.locate { ok ->
+                                permission = ok
+                                if (ok)
+                                    bgPermission.launch(
+                                        Manifest.permission.ACCESS_BACKGROUND_LOCATION
+                                    )
+                            }
+                    }
+                }
+                val unrestricted = ctx.batteryUnrestricted()
+                Item(
+                    "Baterai latar belakang",
+                    if (unrestricted) "Tanpa batas • aman saat layar mati"
+                    else "Dibatasi sistem • ketuk untuk izinkan",
+                    I.BatterySaver,
+                ) {
+                    ctx.requestUnrestrictedBattery()
+                }
+                if (
+                    Build.VERSION.SDK_INT >= 29 &&
+                        (manager.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR) != null ||
+                            manager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) != null)
+                ) {
+                    val stepOk = ctx.stepAllowed()
+                    Item(
+                        "Izin sensor langkah",
+                        if (stepOk) "Diizinkan • penahan drift & jeda otomatis aktif"
+                        else "Belum diizinkan • ketuk untuk aktifkan",
+                        I.DirectionsWalk,
+                    ) {
+                        stepPermission.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+                    }
+                }
+                Item("GPS", if (ctx.gpsOn()) "Aktif" else "Tidak aktif", I.GpsFixed) {
+                    ctx.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                }
+                Link("Periksa ulang") {
+                    refresh++
+                    permission = ctx.precise()
+                }
+                Sub(
+                    if (unrestricted) "Penghematan aplikasi dikecualikan."
+                    else "Penghematan sistem dapat memengaruhi rekaman. Uji saat layar terkunci."
+                )
+                Action("Pengaturan aplikasi", I.Settings, alt = true) {
+                    ctx.startActivity(
+                        Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.parse("package:" + ctx.packageName),
+                        )
+                    )
+                }
+            }
+            Panel {
+                Cap("Uji sinyal")
+                SwitchRow("Baca posisi sekarang", live) { on ->
+                    if (on)
+                        v.locate { ok ->
+                            permission = ok
+                            live = ok
+                        }
+                    else live = false
+                }
+                if (live) {
+                    if (gps == null) Sub("Menunggu GPS. Coba di luar ruangan.")
+                    else {
+                        val at = gps.geo(ctx)
+                        Item(
+                            coords(at),
+                            "Akurasi ± " +
+                                meters(gps.accuracy.toDouble()) +
+                                " • MDPL " +
+                                meters(at.ele),
+                            I.MyLocation,
+                        )
+                    }
+                }
+            }
+            Panel {
+                Cap("Sensor di perangkat")
+                listOf(
+                        "Kompas" to Sensor.TYPE_MAGNETIC_FIELD,
+                        "Barometer" to Sensor.TYPE_PRESSURE,
+                        "Akselerometer" to Sensor.TYPE_ACCELEROMETER,
+                        "Giroskop" to Sensor.TYPE_GYROSCOPE,
+                        "Vektor rotasi" to Sensor.TYPE_ROTATION_VECTOR,
+                    )
+                    .forEach { (name, type) ->
+                        Item(
+                            name,
+                            manager.getDefaultSensor(type)?.name ?: "Tidak tersedia",
+                            I.Sensors,
+                        )
+                    }
+            }
+            CompassPanel(gps?.geo(ctx), null)
+            Panel {
+                Cap("Data bawaan")
+                Item(
+                    "Indonesia",
+                    if (size > 0) num(size / 1e6, 1) + " MB" else "Tidak terbaca",
+                    I.Map,
+                )
+                Item("Elevasi", "$count bagian medan", I.Landscape)
+                Item("Ruang kosong", num(ctx.filesDir.usableSpace / 1e9, 1) + " GB", I.Storage)
+            }
+        }
+    }
+}
