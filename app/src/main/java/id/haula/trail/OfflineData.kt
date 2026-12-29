@@ -10,16 +10,45 @@ import java.nio.channels.*
 import java.util.zip.InflaterInputStream
 import kotlin.math.floor
 
-// Mapsforge reads positions relative to the .map file, not the outer APK.
-// Never expose the rest of the APK, never unpack a second 1.85 GB copy.
-class AssetSlice(assets: AssetManager, name: String) : FileChannel() {
-    private val afd = assets.openFd(name)
-    private val offset = afd.startOffset
-    private val length = afd.length
-    private val stream =
-        ParcelFileDescriptor.AutoCloseInputStream(ParcelFileDescriptor.dup(afd.fileDescriptor))
-    private val file = stream.channel
+// All reads are relative to the APK entry. Map pages are decoded only on demand.
+class AssetSlice internal constructor(
+    private val file: FileChannel,
+    private val offset: Long = 0L,
+    private val storedLength: Long = file.size() - offset,
+) : FileChannel() {
+    private constructor(entry: Entry) : this(entry.channel, entry.start, entry.size)
+    constructor(assets: AssetManager, name: String) : this(openEntry(assets, name))
+
+    private class Entry(val channel: FileChannel, val start: Long, val size: Long)
+
+    companion object {
+        private fun openEntry(assets: AssetManager, name: String) = assets.openFd(name).use { afd ->
+            val input = ParcelFileDescriptor.AutoCloseInputStream(
+                ParcelFileDescriptor.dup(afd.fileDescriptor)
+            )
+            Entry(input.channel, afd.startOffset, afd.length)
+        }
+    }
+
+    private val pages = try {
+        require(offset >= 0 && storedLength >= 0 && storedLength <= file.size() - offset)
+        MapPages.open(storedLength, ::readStored)
+    } catch (e: Exception) {
+        file.close()
+        throw e
+    }
+    private val length = pages?.logicalSize ?: storedLength
     private var pos = 0L
+
+    private fun readStored(at: Long, dst: ByteBuffer) {
+        if (at < 0 || at > storedLength - dst.remaining()) throw EOFException("Aset terpotong")
+        var cursor = offset + at
+        while (dst.hasRemaining()) {
+            val n = file.read(dst, cursor)
+            if (n <= 0) throw EOFException("Aset tidak terbaca")
+            cursor += n
+        }
+    }
 
     override fun size() = length
 
@@ -40,23 +69,19 @@ class AssetSlice(assets: AssetManager, name: String) : FileChannel() {
     }
 
     override fun read(dst: ByteBuffer, at: Long): Int {
+        if (!isOpen) throw ClosedChannelException()
         require(at >= 0)
         if (!dst.hasRemaining()) return 0
         if (at >= length) return -1
         val limit = dst.limit()
         val max = minOf(dst.remaining().toLong(), length - at).toInt()
         dst.limit(dst.position() + max)
-        var count = 0
         try {
-            while (dst.hasRemaining()) {
-                val n = file.read(dst, offset + at + count)
-                if (n <= 0) break
-                count += n
-            }
+            if (pages != null) pages.read(dst, at, max) else readStored(at, dst)
         } finally {
             dst.limit(limit)
         }
-        return if (count == 0) -1 else count
+        return max
     }
 
     override fun read(dsts: Array<out ByteBuffer>, offset: Int, length: Int): Long {
@@ -78,9 +103,9 @@ class AssetSlice(assets: AssetManager, name: String) : FileChannel() {
 
     override fun implCloseChannel() {
         try {
-            stream.close()
+            pages?.close()
         } finally {
-            afd.close()
+            file.close()
         }
     }
 
@@ -111,8 +136,11 @@ class AssetSlice(assets: AssetManager, name: String) : FileChannel() {
         throw UnsupportedOperationException()
 }
 
-class Terrain(assets: AssetManager) {
-    private val src = AssetSlice(assets, "terrain.bin")
+class Terrain internal constructor(private val src: AssetSlice) : Closeable {
+    constructor(assets: AssetManager) : this(AssetSlice(assets, "terrain.bin"))
+    private val predicted: Boolean
+    private val grid: TerrainGrid?
+    override fun close() = src.close()
     private val index = HashMap<Int, Pair<Int, Int>>()
     private val cache =
         object : LinkedHashMap<Int, ShortArray>(24, .75f, true) {
@@ -122,10 +150,31 @@ class Terrain(assets: AssetManager) {
 
     init {
         val header = ByteBuffer.wrap(src.bytes(0, 8))
-        check(header.int == 0x4844454d)
+        val format = header.int
+        grid = when (format) {
+            0x48444533 -> TerrainGrid()
+            0x48444534 -> TerrainGrid(compact = true)
+            else -> null
+        }
+        predicted = when (format) {
+            0x4844454d -> false // HDEM
+            0x48444532 -> true  // HDE2
+            0x48444533, 0x48444534 -> false // HDE3/HDE4 share the same samples and lattice.
+            else -> throw IOException("Header elevasi tidak valid")
+        }
         val size = header.int
+        check(size in 1..87000)
         val entries = ByteBuffer.wrap(src.bytes(8, size * 12))
-        repeat(size) { index[entries.int] = Pair(entries.int, entries.int) }
+        var end = 8 + size * 12
+        repeat(size) {
+            val id = entries.int
+            val start = entries.int
+            val bytes = entries.int
+            check(start == end && bytes in 1..1048576 && start.toLong() + bytes <= src.size())
+            check(index.put(id, start to bytes) == null)
+            end += bytes
+        }
+        check(end.toLong() == src.size())
     }
 
     val count
@@ -142,37 +191,71 @@ class Terrain(assets: AssetManager) {
             return it
         }
         val (start, length) = index[id] ?: return null
+        if (grid != null) {
+            val heights = grid.decode(src.bytes(start.toLong(), length))
+            cache[id] = heights
+            return heights
+        }
         val raw = ByteArray(131072)
         DataInputStream(InflaterInputStream(src.bytes(start.toLong(), length).inputStream())).use {
             it.readFully(raw)
         }
         val heights = ShortArray(65536)
+        val previous = if (predicted) IntArray(256) else null
         var v = 0
         for (i in heights.indices) {
-            if (i % 256 == 0) v = 0
-            v += (raw[i].toInt() and 255) + (raw[i + 65536].toInt() shl 8)
+            val column = i and 255
+            if (column == 0) v = 0
+            val bits = (raw[i].toInt() and 255) or ((raw[i + 65536].toInt() and 255) shl 8)
+            if (previous == null) v += bits.toShort().toInt()
+            else {
+                // The first sample of each row is an absolute height in HDEM.
+                // Its vertical residual follows the same rule as the other columns.
+                previous[column] += (bits ushr 1) xor -(bits and 1)
+                v += previous[column]
+            }
             heights[i] = v.toShort()
         }
         cache[id] = heights
         return heights
     }
 
-    fun elevation(p: Geo): Double? {
+    fun elevation(p: Geo): Double? = surfaceHeight(p, false)?.let { kotlin.math.round(it) }
+
+    /** The 3D renderer keeps sub-metre interpolation until rasterisation.
+     * Leave legacy numerical outputs and recorded elevations unchanged. */
+    internal fun surfaceHeight(p: Geo, seamless: Boolean = true): Double? {
         for (z in intArrayOf(12, 10)) {
             val xx = tileX(p.lon, z)
             val yy = tileY(p.lat, z)
             val x = floor(xx).toInt()
             val y = floor(yy).toInt()
             val h = tile(z, x, y) ?: continue
-            val fx = ((xx - x) * 256 - .5).coerceIn(0.0, 254.999)
-            val fy = ((yy - y) * 256 - .5).coerceIn(0.0, 254.999)
+            val u = (xx - x) * 256 - .5
+            val v = (yy - y) * 256 - .5
+            if (seamless && (u < 0 || v < 0 || u >= 255 || v >= 255)) {
+                val ix = floor(u).toInt()
+                val iy = floor(v).toInt()
+                fun corner(i: Int, j: Int): Short {
+                    if (i in 0..255 && j in 0..255) return h[j*256+i]
+                    val adjacent = tile(z,x+(i shr 8),y+(j shr 8))
+                    return adjacent?.get((j and 255)*256 + (i and 255))
+                        ?: h[j.coerceIn(0,255)*256 + i.coerceIn(0,255)]
+                }
+                val dx = u-ix
+                val dy = v-iy
+                return (1-dy)*(corner(ix,iy)*(1-dx)+corner(ix+1,iy)*dx) +
+                    dy*(corner(ix,iy+1)*(1-dx)+corner(ix+1,iy+1)*dx)
+            }
+            val fx = u.coerceIn(0.0, 254.999)
+            val fy = v.coerceIn(0.0, 254.999)
             val row = fy.toInt() * 256 + fx.toInt()
             val dx = fx - fx.toInt()
             val dy = fy - fy.toInt()
             val value =
                 (1 - dy) * (h[row] * (1 - dx) + h[row + 1] * dx) +
                     dy * (h[row + 256] * (1 - dx) + h[row + 257] * dx)
-            return kotlin.math.round(value)
+            return value
         }
         return null
     }

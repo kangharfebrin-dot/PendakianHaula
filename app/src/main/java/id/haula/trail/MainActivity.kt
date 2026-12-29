@@ -52,6 +52,8 @@ enum class Screen {
     PEAK,
     ROUTES,
     ROUTE,
+    EXPLORE,
+    FIELD,
     PIN,
     PINS,
     HISTORY,
@@ -73,6 +75,7 @@ data class Destination(
     val extra: String = "",
     val at: Geo? = null,
     val key: String = uid(),
+    val proposal: Plan? = null,
 )
 
 class Hub(app: Application) : AndroidViewModel(app) {
@@ -86,7 +89,7 @@ class Hub(app: Application) : AndroidViewModel(app) {
     var busy by mutableStateOf("")
     var message by mutableStateOf("")
     var confirm by mutableStateOf<Prompt?>(null)
-    var draft = emptyList<Geo>()
+    internal var draft = Sketch()
     var mapCenter = Geo(-2.8, 118.0)
     var mapZoom = 4
     var exportWriter: ((OutputStream) -> Unit)? = null

@@ -34,6 +34,8 @@ data class Live(
     val interval: Int = 6,
     val barometric: Boolean = false,
     val powerSave: Boolean = false,
+    // Monotonic timestamp of a usable sample. Never persist across sessions or reboots.
+    val acceptedAt: Long? = null,
 )
 
 fun Context.battery() =
@@ -141,6 +143,7 @@ class TrackService : Service(), LocationListener, SensorEventListener {
     private var lastSignal = 0L
     private var lastCallback = 0L
     private var lastRebind = 0L
+    private val acquisition = Acquisition()
     private var lastAlert = 0L
     private var lowWarned = false
     private var signalWarned = false
@@ -404,6 +407,7 @@ class TrackService : Service(), LocationListener, SensorEventListener {
                         store.live.value =
                             live.copy(
                                 status = "Dijeda",
+                                acceptedAt = null,
                                 speed = 0.0,
                                 autoStopped = false,
                                 powerSave = powerSaveOn(),
@@ -447,6 +451,7 @@ class TrackService : Service(), LocationListener, SensorEventListener {
                 store.live.value =
                     live.copy(
                         status = "Dijeda",
+                        acceptedAt = null,
                         speed = 0.0,
                         autoStopped = false,
                         powerSave = powerSaveOn(),
@@ -490,9 +495,11 @@ class TrackService : Service(), LocationListener, SensorEventListener {
                 autoStopped = false,
                 offRoute = false,
                 accuracy = null,
+                acceptedAt = null,
                 powerSave = powerSaveOn(),
             )
-        requestGps(gpsInterval(h, store.data.profile, false, false, battery()))
+        acquisition.reset(nowElapsed)
+        requestGps(1)
         notifications.notify(77, notice())
     }
 
@@ -502,7 +509,8 @@ class TrackService : Service(), LocationListener, SensorEventListener {
         lastRebind = SystemClock.elapsedRealtime()
         store.live.value = live.copy(interval = interval)
         try {
-            gps.removeUpdates(this)
+            // Update the existing provider/listener pair without tearing down a
+            // satellite search when switching between acquisition and cruise.
             if (Build.VERSION.SDK_INT >= 31) {
                 val req =
                     LocationRequest.Builder(interval * 1000L)
@@ -561,8 +569,9 @@ class TrackService : Service(), LocationListener, SensorEventListener {
         val b = battery()
         val screenOff = !power.isInteractive
         val idle = !screenOff && !stale && elapsed - lastMove > 180000L
-        val target = gpsInterval(h, settings, idle, live.offRoute, b)
-        if (target != interval && (!screenOff || target < interval)) {
+        val normal = gpsInterval(h, settings, idle, live.offRoute, b)
+        val target = acquisition.seconds(elapsed, normal, b in 0..settings.lowBattery)
+        if (target != interval && (!screenOff || target < interval || interval == 1)) {
             requestGps(target)
         } else if (stale && gpsOn() && elapsed - lastRebind > max(90000L, interval * 4000L)) {
             requestGps(interval)
@@ -599,11 +608,15 @@ class TrackService : Service(), LocationListener, SensorEventListener {
     override fun onProviderDisabled(provider: String) {
         needSegment = true
         offCount = 0
-        store.live.value = live.copy(status = "GPS nonaktif", accuracy = null, speed = 0.0, offRoute = false)
+        store.live.value = live.copy(status = "GPS nonaktif", accuracy = null, speed = 0.0, offRoute = false, acceptedAt = null)
     }
 
     override fun onProviderEnabled(provider: String) {
-        store.live.value = live.copy(status = "Menunggu GPS")
+        if (running && session?.paused == false) {
+            acquisition.reset(SystemClock.elapsedRealtime())
+            if (interval != 1) requestGps(1)
+        }
+        store.live.value = live.copy(status = "Menunggu GPS", acceptedAt = null)
     }
 
     @Deprecated("Legacy Android")
@@ -679,6 +692,7 @@ class TrackService : Service(), LocationListener, SensorEventListener {
         val p = Geo(location.latitude, location.longitude, altitude, location.time, startSegment)
         val reason = filterFix(last, p, accuracy, interval, stepState)
         if (!p.valid()) return
+        acquisition.sample(elapsed, reason == null || reason == "Diam", accuracy)
         val sample =
             Sample(
                 hike = h.id,
@@ -717,6 +731,7 @@ class TrackService : Service(), LocationListener, SensorEventListener {
                 store.live.value =
                     live.copy(
                         fix = stationaryFix,
+                        acceptedAt = ts,
                         progress = match,
                         offRoute = offCount >= 2,
                         autoStopped = auto,
@@ -733,7 +748,7 @@ class TrackService : Service(), LocationListener, SensorEventListener {
                     )
             } else
                 store.live.value =
-                    live.copy(status = reason, accuracy = accuracy, powerSave = powerSaveOn())
+                    live.copy(status = reason, accuracy = accuracy, powerSave = powerSaveOn(), acceptedAt = null)
             store.change(sample) { it }
             return
         }
@@ -779,6 +794,7 @@ class TrackService : Service(), LocationListener, SensorEventListener {
                 interval,
                 usingBaro,
                 powerSaveOn(),
+                acceptedAt = ts,
             )
         val delta = if (wasAuto) 0L else (elapsed - lastTick).coerceAtLeast(0L)
         lastTick = elapsed

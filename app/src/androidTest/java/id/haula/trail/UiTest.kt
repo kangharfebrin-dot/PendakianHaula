@@ -45,6 +45,7 @@ class UiTest {
     private fun text(label: String) = app.onNodeWithText(label)
 
     private fun click(label: String) {
+        awaitText(label)
         text(label).performSemanticsAction(SemanticsActions.OnClick)
         app.waitForIdle()
     }
@@ -118,12 +119,15 @@ class UiTest {
         awaitText("Garis kontur")
         click("Selesai")
         click("Rekam")
+        awaitText("Periksa perangkat")
         scroll("Periksa perangkat").performSemanticsAction(SemanticsActions.OnClick)
         awaitText("Diagnostik")
         scroll("Elevasi").assertIsDisplayed()
         back()
         click("Saya")
+        awaitText("Cadangan lokal")
         scroll("Cadangan lokal").performSemanticsAction(SemanticsActions.OnClick)
+        awaitText("ZIP terenkripsi")
         text("ZIP terenkripsi").assertIsDisplayed()
     }
 }

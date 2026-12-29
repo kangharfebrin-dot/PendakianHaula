@@ -1,0 +1,69 @@
+package id.haula.trail
+
+import kotlin.math.*
+
+/** All distances here are physical screen pixels relative to the *visible* centre.
+ * Preserve doubles up to the final subtraction, especially at street-level zoom. */
+internal const val MIN_ZOOM = 3.0
+internal const val MAX_ZOOM = 20.0
+internal fun signedAngle(degrees: Double): Double {
+    val d = degrees % 360.0
+    return when {
+        d > 180 -> d - 360
+        d < -180 -> d + 360
+        else -> d
+    }
+}
+
+internal data class MapPlane(val center: Geo, val zoom: Double, val angle: Double, val tile: Int) {
+    // The last level magnifies the native archive. It never requests nonexistent tiles.
+    val level get() = zoom.toInt().coerceIn(3, 19)
+    val scale = tile * 2.0.pow(zoom)
+    val x = tileX(center.lon, 0)
+    val y = tileY(center.lat, 0)
+    val cosA = cos(angle * RAD)
+    val sinA = sin(angle * RAD)
+    fun metersPerPixel(at: Geo) = cos(at.lat * RAD) * (2 * PI * EARTH) / scale
+
+    fun px(p: Geo) = ((tileX(p.lon, 0) - x) * cosA - (tileY(p.lat, 0) - y) * sinA) * scale
+    fun py(p: Geo) = ((tileX(p.lon, 0) - x) * sinA + (tileY(p.lat, 0) - y) * cosA) * scale
+
+    private fun geo(u: Double, v: Double) = Geo(
+        (atan(sinh(PI * (1 - 2 * v.coerceIn(0.0, 1.0)))) / RAD).coerceIn(-85.0, 85.0),
+        u.coerceIn(0.0, 1.0) * 360 - 180,
+    )
+
+    fun at(dx: Double, dy: Double) =
+        geo(x + (dx * cosA + dy * sinA) / scale, y + (dy * cosA - dx * sinA) / scale)
+
+    /** Solve for the centre that carries the old focal point onto the new one.
+     * Use the clamped scale in the inverse, so panning still works at both limits. */
+    fun transform(oldX: Double, oldY: Double, newX: Double, newY: Double,
+                  toZoom: Double = zoom, toAngle: Double = angle): MapPlane {
+        if (!toZoom.isFinite() || !toAngle.isFinite() ||
+            !oldX.isFinite() || !oldY.isFinite() || !newX.isFinite() || !newY.isFinite()) return this
+        val z = toZoom.coerceIn(MIN_ZOOM, MAX_ZOOM)
+        val a = signedAngle(toAngle)
+        val factor = tile * 2.0.pow(z)
+        val c = cos(a * RAD)
+        val s = sin(a * RAD)
+        val u = (oldX * cosA + oldY * sinA) / scale - (newX * c + newY * s) / factor
+        val v = (oldY * cosA - oldX * sinA) / scale - (newY * c - newX * s) / factor
+        return MapPlane(if (u == 0.0 && v == 0.0) center else geo(x + u, y + v), z, a, tile)
+    }
+
+    fun pan(dx: Double, dy: Double) = transform(0.0, 0.0, dx, dy)
+
+    fun fits(p: Geo, w: Int, h: Int) =
+        abs(px(p)) <= w * .34 && abs(py(p)) <= h * .27
+
+    fun barLength(maxPixels: Float): Int {
+        val span = maxPixels * metersPerPixel(center)
+        val base = 10.0.pow(floor(log10(max(1.0, span))))
+        return (base * when {
+            span >= base * 5 -> 5
+            span >= base * 2 -> 2
+            else -> 1
+        }).roundToInt()
+    }
+}

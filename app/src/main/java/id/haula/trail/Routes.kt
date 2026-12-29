@@ -1,6 +1,5 @@
 package id.haula.trail
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -25,10 +24,19 @@ fun RouteLibrary() {
     val data = lib
     var q by rememberSaveable { mutableStateOf("") }
     var favorite by rememberSaveable { mutableStateOf(false) }
-    val routes =
-        data.trails
-            .filter { it.name.contains(q, true) && (!favorite || it.starred) }
-            .sortedByDescending { it.imported }
+    var sort by rememberSaveable { mutableIntStateOf(0) }
+    val routes = remember(data.trails, q, favorite, sort) {
+        val term = q.trim()
+        val matches = data.trails.filter { t ->
+            (!favorite || t.starred) && (t.name.contains(term, true) || t.note.contains(term, true) ||
+                t.pins.any { it.name.contains(term, true) })
+        }
+        when (sort) {
+            1 -> matches.sortedBy { it.name.lowercase() }
+            2 -> matches.sortedByDescending { it.pins.size }
+            else -> matches.sortedByDescending { it.imported }
+        }
+    }
     Column {
         Top(
             "Koleksi jalur",
@@ -55,25 +63,39 @@ fun RouteLibrary() {
                 item {
                     Column(verticalArrangement = gap) {
                         Field("Cari jalur", q) { q = it }
-                        Choices(listOf("Semua", "Favorit"), if (favorite) 1 else 0) {
-                            favorite = it == 1
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) {
+                                Choices(listOf("Semua", "Favorit"), if (favorite) 1 else 0) { favorite = it == 1 }
+                            }
+                            val labels = listOf("Terbaru", "Nama", "Banyak pos")
+                            var menu by remember { mutableStateOf(false) }
+                            Box {
+                                Link(labels[sort]) { menu = true }
+                                DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                                    labels.forEachIndexed { i, name ->
+                                        DropdownMenuItem(text = { Txt(name) }, onClick = { sort = i; menu = false })
+                                    }
+                                }
+                            }
                         }
+                        if (routes.isEmpty()) Sub("Jalur, catatan, atau nama pos tidak ditemukan.")
                     }
                 }
             items(routes, key = { it.id }) { t ->
-                val stats = remember(t) { t.points.stats() }
+                val index by rememberRouteIndex(t.points)
+                val stats = index?.totals
                 Panel(click = { v.push(Screen.ROUTE, t.id) }) {
                     Item(
                         t.name,
                         dateText(t.imported) + " • ${t.pins.size} titik",
                         if (t.starred) I.Star else I.Route,
-                        km(stats.distance),
+                        stats?.let { km(it.distance) }.orEmpty(),
                     )
-                    if (t.points.size > 1) {
-                        Gauge(1, 1, Clay)
+                    if (t.points.size > 1 && stats != null) {
+                        index?.let { RouteSparkline(it) }
                         Metrics(
-                            "Naik" to meters(stats.up),
-                            "Turun" to meters(stats.down),
+                            "Naik" to meters(stats.up.takeIf { index?.verticalKnown == true }),
+                            "Turun" to meters(stats.down.takeIf { index?.verticalKnown == true }),
                             "Tertinggi" to meters(stats.high),
                         )
                     }
@@ -90,7 +112,6 @@ fun RoutePage(id: String) {
     val db = repo
     val data = lib
     val t = data.trail(id) ?: return
-    val s = remember(t.points) { t.points.stats() }
     val fit = remember(t) { t.points.ifEmpty { t.pins.map { it.at } } }
     val valid = t.points.size >= 2
     var rename by remember { mutableStateOf(false) }
@@ -110,49 +131,12 @@ fun RoutePage(id: String) {
             Title(t.name, Modifier.weight(1f))
             Glyph(I.Edit, "Ganti nama") { rename = true }
         }
-        Box(Modifier.fillMaxWidth().height(234.dp).clip(round)) {
-            MapSurface(
-                Scene(
-                    data.profile,
-                    reference = t.points,
-                    pins = t.pins,
-                    secondary = other?.points.orEmpty(),
-                ),
-                Modifier.fillMaxSize(),
-                fit.firstOrNull() ?: v.mapCenter,
-                12,
-                fit + other?.points.orEmpty(),
-                simple = true,
-            )
-            Box(Modifier.align(Alignment.TopEnd).padding(9.dp)) {
-                Glyph(I.OpenInFull, "Buka peta", card) { v.push(Screen.MAP, t.id, compare) }
-            }
-        }
+        RouteOverview(t, fit, other)
         if (valid) {
-            Panel {
-                Metrics(
-                    "Jarak" to km(s.distance),
-                    "Naik" to meters(s.up),
-                    "Turun" to meters(s.down),
-                )
-                ItineraryPanel(t)
-                ElevationChart(t.points, inspect = { at -> v.push(Screen.MAP, id = t.id, at = at) })
-                Sub("${s.segments} segmen • ${t.points.size} titik jalur • ${t.pins.size} waypoint")
-                if (s.duration > 0) Sub("Waktu rekaman • " + clock(s.duration))
-                if (s.segments > 1)
-                    Note(
-                        "Segmen terputus ditampilkan apa adanya. Periksa celah rute sebelum mengikutinya.",
-                        true,
-                    )
-                if (t.points.any { it.ele == null })
-                    Note(
-                        "Ada ketinggian yang tidak diketahui. Total naik dan turun dapat kurang lengkap.",
-                        true,
-                    )
-            }
             Action("Ikuti jalur", I.Navigation, orange = true) {
                 if (data.current != null) v.root(Screen.TRACK) else v.push(Screen.PREP, extra = id)
             }
+            AlongRoutePanel(t)
             Action("Buat rencana dari jalur", I.EventNote, alt = true) {
                 v.push(Screen.EDIT_PLAN, extra = "trail:$id")
             }
@@ -184,12 +168,19 @@ fun RoutePage(id: String) {
         if (t.pins.isNotEmpty()) {
             Section("Waypoint")
             Panel {
-                t.pins.take(30).forEach { p ->
+                var search by rememberSaveable { mutableStateOf("") }
+                var cap by rememberSaveable { mutableIntStateOf(30) }
+                if (t.pins.size > 8) Field("Cari nama atau jenis pos", search) { search = it; cap = 30 }
+                val matches = remember(t.pins, search) {
+                    t.pins.filter { it.name.contains(search, true) || it.type.contains(search, true) }
+                }
+                if (matches.isEmpty()) Sub("Tidak ada pos yang cocok.")
+                matches.take(cap).forEach { p ->
                     Item(p.name, p.type + " • " + coords(p.at), I.Place, meters(p.at.ele)) {
                         v.push(Screen.MAP, id = t.id, extra = p.name, at = p.at)
                     }
                 }
-                if (t.pins.size > 30) Sub("Semua ${t.pins.size} titik terlihat di peta.")
+                if (matches.size > cap) Link("Lihat pos lainnya • ${matches.size - cap} tersisa") { cap += 30 }
             }
         }
         Panel {
@@ -232,78 +223,6 @@ fun RoutePage(id: String) {
     if (rename) AskText("Ganti nama", t.name, { rename = false }) { db.save(t.copy(name = it)) }
     if (editNote)
         AskText("Catatan jalur", t.note, { editNote = false }) { db.save(t.copy(note = it)) }
-}
-
-@Composable
-fun RouteEditor(d: Destination) {
-    val v = hub
-    val db = repo
-    var points by remember { mutableStateOf(v.draft) }
-    var name by remember { mutableStateOf(false) }
-    var map by remember { mutableStateOf<HaulaMap?>(null) }
-    fun add(at: Geo) {
-        points =
-            points +
-                at.copy(start = points.isEmpty(), ele = db.terrain?.elevation(at), estimated = true)
-        v.draft = points
-    }
-    fun finish() {
-        v.draft = emptyList()
-        v.back()
-    }
-    BackHandler {
-        if (points.isEmpty()) finish()
-        else
-            v.ask("Tinggalkan sketsa?", "Titik yang belum disimpan akan hilang.", "Keluar") {
-                finish()
-            }
-    }
-    Column {
-        Top(
-            "Gambar jalur",
-            action = {
-                Glyph(I.Undo, "Batalkan titik terakhir") {
-                    points = points.dropLast(1)
-                    v.draft = points
-                }
-            },
-        )
-        Box(Modifier.weight(1f)) {
-            MapSurface(
-                Scene(lib.profile, reference = points),
-                Modifier.fillMaxSize(),
-                d.at ?: v.mapCenter,
-                v.mapZoom,
-                tap = { add(it) },
-                hold = { add(it) },
-                ready = { map = it },
-            )
-            Box(Modifier.align(Alignment.TopCenter).padding(12.dp)) {
-                Tag("Ketuk untuk menandai titik", Deep, Lime)
-            }
-        }
-        Column(Modifier.padding(16.dp), verticalArrangement = gap) {
-            Sub(
-                "Garis lurus antartitik, tanpa validasi jalur. Periksa medan sebelum digunakan.",
-                color = warn,
-            )
-            Action("Simpan " + km(points.stats().distance), I.Check, enabled = points.size >= 2) {
-                name = true
-            }
-        }
-    }
-    if (name)
-        AskText("Nama sketsa", close = { name = false }) { title ->
-            val t =
-                Trail(
-                    title,
-                    points,
-                    note = "Sketsa manual. Garis antartitik belum divalidasi terhadap medan.",
-                )
-            db.save(t)
-            v.draft = emptyList()
-            v.replace(Screen.ROUTE, t.id)
-        }
 }
 
 @Composable

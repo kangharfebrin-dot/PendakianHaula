@@ -367,29 +367,26 @@ fun Dashboard(h: Hike) {
     val peaks by db.peaks.collectAsStateWithLifecycle()
     val expanded = mapExpansion()
     var heading by rememberSaveable { mutableStateOf(false) }
-    val gps = live.fix
+    val safe = currentRecordedPosition(live) && !h.paused
+    val gps = live.fix.takeIf { safe }
     var tab by rememberSaveable { mutableIntStateOf(data.profile.trackingScreen) }
     var follow by rememberSaveable { mutableStateOf(true) }
+    val trackCamera = rememberMapCamera()
+    var guides by rememberSaveable { mutableStateOf(true) }
+    var rings by rememberSaveable { mutableStateOf(false) }
     val t = data.trail(h.trail)
     var layers by remember { mutableStateOf(false) }
     val track = if (back.isNotEmpty()) back else t?.points.orEmpty()
     val pin = data.pins.firstOrNull { it.id == h.targetPin }
     val stops by rememberStops(t)
-    val match = live.progress
+    val match = live.progress.takeIf { safe }
     val upcoming = if (match != null && back.isEmpty() && !live.offRoute) nextStop(stops,track,match) else null
     val pos = pin?.at ?: if (live.offRoute) match?.closestPoint else match?.next
     val routeLabel = if (back.isEmpty()) "GPX" else "jejak pulang"
-    val safe =
-        live.status !in
-            listOf(
-                "Sinyal hilang",
-                "GPS nonaktif",
-                "Akurasi rendah",
-                "Menunggu GPS",
-                "Lonjakan GPS",
-            )
     val clipboard = LocalClipboardManager.current
     val warning = !safe || live.offRoute
+    val stale = !safe && live.fix != null
+    val stateText = if (stale && !h.paused && live.acceptedAt != null) "Menunggu posisi baru" else live.status
     DisposableEffect(Unit) {
         onDispose { if (db.data.current == null) v.touchLocked = false }
     }
@@ -401,8 +398,8 @@ fun Dashboard(h: Hike) {
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = tight) {
                 Box(Modifier.size(10.dp).background(if (warning) Clay else accent, CircleShape))
-                Txt(live.status, 13, if (warning) warn else accent, bold, Modifier.weight(1f))
-                Txt("± " + meters(live.accuracy), 12, muted, bold)
+                Txt(stateText, 13, if (warning) warn else accent, bold, Modifier.weight(1f))
+                Txt("± " + meters(live.accuracy.takeIf { safe }), 12, muted, bold)
                 Ic(I.BatteryFull, accent, 17)
                 Txt(if (live.battery >= 0) "${live.battery}%" else "—", 12, muted)
                 Glyph(I.Lock, "Kunci layar sentuh", card, sz = 36) { v.touchLocked = true }
@@ -437,11 +434,12 @@ fun Dashboard(h: Hike) {
                         live.points,
                         pins = if (profile.showPins) data.pins + t?.pins.orEmpty() else emptyList(),
                         peaks = if (profile.showPeaks) peaks else emptyList(),
-                        position = gps,
-                        accuracy = live.accuracy,
+                        position = live.fix,
+                        lastKnown = stale,
+                        accuracy = live.accuracy.takeIf { safe },
                         target = pin?.at,
-                        off = live.offRoute,
-                        dark = card.luminance() < .4f,
+                        off = safe && live.offRoute,
+                        dark = card.luminance() < .4f, guides = guides, rings = rings,
                     )
                 MapSurface(
                     scene,
@@ -451,6 +449,8 @@ fun Dashboard(h: Hike) {
                     track,
                     follow,
                     heading = heading,
+                    onTurn = { heading = false },
+                    camera = trackCamera,
                     onPan = { follow = false },
                 )
                 Column(Modifier.align(Alignment.CenterStart).padding(12.dp),verticalArrangement=tight) {
@@ -471,7 +471,9 @@ fun Dashboard(h: Hike) {
                         follow = true
                     }
                 }
-                if (live.offRoute)
+                if (stale) Box(Modifier.align(Alignment.TopCenter).padding(12.dp)) {
+                    Tag("Posisi terakhir • " + dateText(live.fix!!.time, "HH:mm:ss"), Deep, Lime)
+                } else if (live.offRoute)
                     Box(Modifier.align(Alignment.TopCenter).padding(12.dp)) {
                         Tag("Di luar $routeLabel • " + meters(match?.offset), white, bad)
                     }
@@ -502,7 +504,7 @@ fun Dashboard(h: Hike) {
                                     else "—"),
                             )
                             Metrics(
-                                "Saat ini" to (num(live.speed * 3.6, 1) + " km/j"),
+                                "Saat ini" to (if (safe) num(live.speed * 3.6, 1) + " km/j" else "—"),
                                 "Rata-rata" to
                                     (if (h.moving > 0) num(h.length * 3600 / h.moving, 1) + " km/j"
                                     else "—"),
@@ -538,8 +540,45 @@ fun Dashboard(h: Hike) {
                             ElevationChart(live.points)
                             Metrics("Total naik" to meters(h.up), "Total turun" to meters(h.down))
                             if (track.isNotEmpty()) {
-                                Cap("Rencana")
-                                ElevationChart(track, covered = match?.covered, inspect = { at -> v.push(Screen.MAP, h.id, at = at) })
+                                Cap(if (back.isEmpty()) "Rencana" else "Jalur pulang")
+                                val index by rememberRouteIndex(track)
+                                val route = index
+                                if (route != null) {
+                                    val here = if (match != null && !live.offRoute) route.locateMatch(match) else null
+                                    var cursor by rememberSaveable { mutableDoubleStateOf(-1.0) }
+                                    val location = if (cursor >= 0) route.point(cursor) else here
+                                    RouteChart(route, location) { cursor = it.index }
+                                    if (here != null) {
+                                        val leg = route.segment(here.segment)
+                                        val label = if (route.segments > 1) "Sisa segmen" else "Sisa jalur"
+                                        Metrics(label to km(leg.end.along-here.along), "Naik lagi" to meters((leg.end.up-here.up).takeIf { route.verticalKnown }),
+                                            "Turun lagi" to meters((leg.end.down-here.down).takeIf { route.verticalKnown }))
+                                        val bends by rememberBends(route)
+                                        val next = bends?.aheadOf(here)
+                                        if (next != null) {
+                                            val left = next.point.along - here.along
+                                            Sub("Bentuk GPX • ${next.label} ${num(abs(next.angle),0)}° dalam ${trailDistance(left)}")
+                                        }
+                                        val hill = route.climbAhead(here)
+                                        if (hill != null) {
+                                            val rest = hill.end.up - max(here.up,hill.start.up)
+                                            val whenText = if (here.along >= hill.start.along) "Sedang menanjak"
+                                                else "Tanjakan dalam " + meters(hill.start.along - here.along)
+                                            Sub(whenText + "  •  " + meters(rest) + " naik hingga ujung tanjakan")
+                                        }
+                                        if (here.segment < route.segments-1)
+                                            Note("GPX terputus di akhir segmen. Periksa kelanjutan jalur.", true)
+                                    }
+                                    if (cursor >= 0 && location != null) {
+                                        Item("Titik pilihan • ${km(location.along)}",
+                                            meters(location.at.ele) + " • " + percentGrade(route.slope(location)), I.Place) {
+                                            v.push(Screen.MAP, h.id, at = location.at)
+                                        }
+                                        Link("Kembali ke posisi rekaman") { cursor = -1.0 }
+                                    }
+                                    if (back.isEmpty() && t != null)
+                                        Link("Jelajahi jalur") { v.push(Screen.EXPLORE, t.id, location?.index?.toString().orEmpty()) }
+                                }
                             }
                         }
                     else -> {
@@ -590,7 +629,7 @@ fun Dashboard(h: Hike) {
                     )
                     Gauge(match.covered, match.total, if (live.offRoute) bad else accent)
                 }
-                Timing(h, live)
+                Timing(h, if (safe) live else live.copy(fix = null, speed = 0.0, barometric = false))
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -628,7 +667,7 @@ fun Dashboard(h: Hike) {
         TouchLockOverlay { v.touchLocked = false }
     }
     }
-    if (layers) LayerDialog { layers = false }
+    if (layers) LayerDialog(if (track.size > 1) guides else null, { guides = it }, rings, { rings = it }) { layers = false }
 }
 
 @Composable
@@ -666,11 +705,12 @@ private fun TouchLockOverlay(onUnlock: () -> Unit) {
                             onPress = {
                                 val job =
                                     scope.launch {
-                                        val steps = 22
-                                        for (i in 1..steps) {
-                                            delay(50)
-                                            progress = i / steps.toFloat()
-                                        }
+                                        // Elapsed display time is independent of the animator scale.
+                                        val first = withFrameNanos { it }
+                                        do {
+                                            val held = withFrameNanos { it } - first
+                                            progress = (held / 1_100_000_000f).coerceIn(0f,1f)
+                                        } while (progress < 1f)
                                         onUnlock()
                                     }
                                 try {

@@ -1,6 +1,200 @@
-# Haula 2.0.0 • 23 Desember 2026
+# Haula 3.2.1 • Hasil verifikasi 29 Desember 2026
 
-- APK rilis `out/Haula.apk` berukuran 1.985.080.862 byte. Nama paket `id.haula.trail`, versionCode 3. SHA-256 `7ceae71cd84117f6048fe05721144ef62d199c95a0a8056458f1bd81e7fe0d5a`.
+[APK bertanda tangan](out/Haula.apk) · [SHA-256](out/Haula.apk.sha256) · [40 gambar uji](out/pratinjau-3.2.1/index.html)
+
+**97,625 MB** (97.625.478 byte). Berkurang 96.408 byte (0,099%) dari [3.2.0 kode 9](.local/previous/Haula-3.2.0-code9.apk).
+
+## Identitas dan isi
+
+| Bagian | 3.2.0 kode 9 | 3.2.1 kode 10 |
+| --- | ---: | ---: |
+| APK bertanda tangan | 97.721.886 | 97.625.478 |
+| Peta Indonesia | 61.610.476 | 61.610.476 |
+| Medan | 32.037.796 | 32.037.796 |
+| DEX terkompresi | 1.726.759 | 1.754.474 |
+| Font di dalam APK | 176.288 | 79.125 |
+
+Semua angka dinyatakan dalam byte. Peta dan medan tetap dapat dibaca secara acak. Pengecilan sumber daya rilis aktif dan font yang sama dikompresi tanpa kehilangan isi. Sembilan berkas audio diverifikasi terpisah. Pemeriksaan membandingkan 166 aset nonprofil, sertifikat, izin, penyelarasan dan hash. Paket tetap `id.haula.trail`, SDK minimum 28, target 36. Manifest tidak memiliki izin INTERNET. Tidak ada dependensi atau migrasi basis data baru.
+
+SHA-256 APK 3.2.1 adalah `266abe45fcf9c847312cebeb5cc8e995f9d0d9f4a6bdebca945ea681e3483a56`.
+
+### Kesetaraan data
+
+Pemeriksa Kotlin membuka dua arsip HMP1 128 KiB. Setelah dekompresi, seluruh 93.786.558 byte peta cocok dengan SHA-256 `6cd421d5fb6632b5ab67a3e244d128de8f07709ce7ed1dd02d150e8508935e80`. Pada uji lokal dengan arsip di RAM, median waktu untuk 3.000 blok adalah 29,75 ms pada versi lama dan 29,91 ms pada versi baru. Untuk 300 blok tersebar hasilnya 227,96 dan 228,33 ms. Pengukuran ini hanya mencakup pembacaan arsip di komputer.
+
+## Pengujian di komputer
+
+**119 pengujian komputer lulus**, 0 gagal, 0 dilewati. Lint mencatat 0 kesalahan dan 31 peringatan. Tidak ada pemasangan USB, perubahan pengaturan HP atau uji GPS fisik pada versi ini.
+
+- 79 pengujian logika lokal, 30 pengujian Android melalui Robolectric API 34 dan 10 pengujian pada data nasional. Paket uji perangkat berhasil dikompilasi. Skrip pemeriksa jalur lokal membaca 1.899.366 blok dan menghitung 7.577.795 titik geometri serta 602.554 rekaman titik lokasi.
+- Waktu simulasi diuji pada 24, 30, 60, 90, 120 dan 144 Hz dengan kepadatan hingga 100.001 titik, termasuk pergantian laju, waktu tersendat, titik ganda, titik ujung pecahan dan celah. Pada uji layar, posisi mengikuti 15 sampel waktu berturut-turut. Angka ini menguji logika gerak dengan jam terkontrol dan tidak mengukur FPS pada HP.
+- Uji sentuhan menggabungkan pan, cubit dan putar, pergantian jari, ketukan setelah rotasi, tombol utara, klik aksesibilitas, pembesaran satu tangan, tampilan mendatar dan pemulihan kamera. Cakupan piksel diuji setelah pemuatan dengan memperhitungkan pembulatan RGB_565. Penanda tangga dan jembatan diuji di dua tingkat zoom, dua palet serta sambungan dua ubin sintetis.
+- Medan 3D diuji dalam mode biasa, layar penuh dan mendatar. Contoh [gambar HD](out/pratinjau-3.2.1/medan-hd.png) memakai 1.488 × 1.720 piksel dan medan 284 × 284 sel. Uji dengan dan tanpa kontur mengubah 568.155 piksel dan mempertahankan 6.262 piksel inti garis GPX. Dua segmen tetap terpisah. Pembatalan render, pemulihan sudut, batas memori gambar dan ketajaman setelah pergeseran diuji.
+- Katalog pengembangan berada di luar paket. 502 tautan lokal beserta filter, pencarian, pembukaan rincian dan reset diuji secara terprogram. Tampilan di peramban belum ditinjau secara visual.
+- Perintah untuk mengulang build dan pengujian tersedia di [README](README.md). Pengujian menggunakan aset, perangkat pengembangan dan dependensi yang sudah tersedia. Rujukan eksternal hanya dibaca.
+
+## Belum diuji pada 3.2.1
+
+Perlu perangkat fisik untuk mengukur waktu bingkai, kelancaran layar 120 Hz, suhu, baterai, tekanan memori, pemutaran panjang serta cakupan sentuhan dan TalkBack. Penerimaan GNSS nyata di vegetasi rapat, perekaman saat terkunci dan ketepatan medan di lapangan belum diuji. Kecepatan visual tidak mengubah titik GPS asli. Resolusi gambar tidak meningkatkan ketelitian sumber elevasi. Pembaruan langsung di atas instalasi pengguna belum dijalankan. Kecocokan paket, sertifikat dan skema tidak membuktikan keberadaan setiap catatan di HP. [Pengujian Motorola yang terdahulu](UJI-MOTOROLA-3.2.0.md) memakai versi 3.2.0.
+
+---
+
+## Arsip Haula 3.2.0 • Hasil verifikasi 28 Desember 2026
+
+[APK bertanda tangan](.local/previous/Haula-3.2.0-code9.apk) · [SHA-256](.local/previous/Haula-3.2.0-code9.apk.sha256) · [Galeri 32 tampilan](out/pratinjau-3.2.0/index.html) · [Daftar pengujian](out/pratinjau-3.2.0/hasil-uji.html) · [Panduan](PANDUAN.md) · [Fitur](FITUR.md) · [Rujukan dan lisensi](SUMBER.md)
+
+## Hasil rilis
+
+**97,72 MB atau 97.721.886 byte**. Hemat 225.280 byte (0,230%) terhadap [Haula 3.1.0 kode 8](.local/previous/Haula-3.1.0-code8.apk), yaitu APK yang tersedia di awal pekerjaan. MB menggunakan 1.000.000 byte. Angka ini mengukur berkas pemasang bertanda tangan, di luar ruang instalasi dan penyimpanan pribadi.
+
+| Bagian di dalam APK | 3.1.0 kode 8 (byte) | 3.2.0 kode 9 (byte) | Selisih (byte) |
+| --- | ---: | ---: | ---: |
+| Peta HMP1 | 61.918.402 | 61.610.476 | −307.926 |
+| Medan HDE4 | 32.037.796 | 32.037.796 | 0 |
+| DEX terkompresi | 1.648.995 | 1.726.759 | +77.764 |
+| Aset lain, sumber daya, struktur ZIP dan tanda tangan | 2.341.973 | 2.346.855 | +4.882 |
+| **Total** | **97.947.166** | **97.721.886** | **−225.280** |
+
+- Nama paket `id.haula.trail`, SDK minimum 28, target 36, versi 3.2.0 kode 9. Verifikasi tanda tangan dan penyelarasan lulus. Sertifikat rilis dan daftar izin sama dengan 3.1.0. Tidak ada izin `android.permission.INTERNET`.
+- SHA-256 rilis 3.2.0 adalah `8e6a6ad1c031b38657ae6b7f57140ffe32d3325d3fe3a7bbcfef43a2b92ac5b5`. Acuan 3.1.0 adalah `f4b43bcb0bb50fa8b99945ceb46b662e58baccbb402f8f0b2998341d0030fac0`.
+- [Pembanding APK](scripts/Compare-Release.ps1) memeriksa 166 aset. Peta dan medan diperiksa terhadap hash rilis. Aset lain, font dan sembilan suara lokal dipertahankan. Tidak ada paket peta kedua atau berkas kredensial dan basis data yang terdeteksi oleh pemeriksaan nama entri.
+- Skema Room versi 1, model, pengelola penyimpanan, kode pencadangan, parser GPX, manifest dan daftar dependensi sama dengan salinan awal. Uji Room dan pemulihan memakai data sintetis. APK sebelumnya disimpan terpisah. Tidak dilakukan perubahan pada HP atau akun.
+
+## Perbaikan peta dan rincian jalur
+
+1. Sebelum perbaikan, gerakan jari vertikal 82 piksel di pratinjau menggeser pusat kotak peta dari y=243 ke y=177. Posisi geografis berpindah 0 m. Setelah perbaikan, pada layar uji 390 × 820, pusat kotak bertahan di y=263 dan kamera bergerak sekitar 388 m pada zoom uji. Tinggi pratinjau ikut berubah. Angka sebelum dan sesudah dibandingkan dari pergeseran dalam tiap pengujian.
+2. [Uji sentuhan](app/src/hostUi/java/id/haula/trail/TrailScreenTest.kt) mencakup geser vertikal dan horizontal, akhir gestur dan pembatalan, gulir halaman di luar peta, ketuk garis GPX, zoom dua jari, pengembalian tampilan dan pemulihan kamera saat berpindah halaman. Posisi baru dalam simulasi rekaman tidak menarik kembali peta yang sudah digeser. Tombol ikuti memusatkan kembali peta.
+3. Dalam penjelajah, perpindahan ke layar penuh mempertahankan tampilan Mapsforge dan dimensi penyangga gambar. Uji memeriksa dimensi dan pusat peta. Galeri berasal dari tampilan aplikasi dengan grafis native dan Robolectric API 34 di komputer. Uji tidak mengukur seluruh bingkai selama transisi.
+4. Pengujian mencakup potongan yang dimulai dan berakhir di tengah garis panjang, segmen terputus, titik berulang, elevasi kosong, tanjakan, belokan, jeda dan zona waktu, riwayat berisi sampel GPS yang ditolak, kontrol arah, alat tanpa izin GPS, serta indeks sintetis 150.000 titik. [Pengujian proyeksi](app/src/test/java/id/haula/trail/ProjectedTrackTest.kt) memeriksa arah balik, garis terputus, blok di luar layar dan patok pada GPX jarang dan rapat.
+5. [Indeks tampilan](app/src/main/java/id/haula/trail/ProjectedTrack.kt) mengelompokkan proyeksi per 128 titik. Blok yang tidak memotong layar dilewati. Titik, tikungan, batas segmen dan elevasi asli tidak dikurangi.
+6. Uji layar membaca [GPX simulasi](app/src/test/resources/Simulasi-Penjelajah.gpx) dengan parser aplikasi. Ada 181 titik, dua segmen, lima tanjakan dan dua penanda sintetis. [Uji ekspor dan impor ulang](app/src/test/java/id/haula/trail/RouteIndexTest.kt) membandingkan setiap titik dan data isi penanda. Waktu pembuatan dan ID lokal berada di luar format GPX. Konfirmasi menyimpan S2 menampilkan satu penanda. Salinan berisi 69 titik dan “Batu besar”. Ruas 500 m pertama tidak memuat penanda. Jalur sumber tetap sama di kedua uji. Pengujian membaca berkas lokal tanpa melalui pemilih berkas Android di HP. Contoh tidak masuk dalam APK.
+
+## Pengecilan tanpa pengurangan peta
+
+- [Pembuat arsip](scripts/trail-map.mjs) mencoba kompresi zlib tingkat 9 dengan tiga pilihan memori per blok dan menyimpan aliran terkecil. [Pembaca](app/src/main/java/id/haula/trail/MapPages.kt) mendukung 64 dan 128 KiB. Cache isi tetap sekitar 3 MiB. Ada 716 blok baru. Batas ini hanya mencakup halaman peta terurai.
+- [Perbandingan kedua peta](scripts/compare-trails.mjs) pada aset yang diekstrak langsung dari kedua APK bertanda tangan memeriksa panjang dan seluruh **93.786.558 byte** setelah dekompresi. SHA-256 identik `6cd421d5fb6632b5ab67a3e244d128de8f07709ce7ed1dd02d150e8508935e80`. Medan tidak diganti. SHA-256 peta terkemas dan medan tersimpan di [trail.sha256](scripts/trail.sha256).
+- Pemeriksaan sumber nasional dan acuan 2.1 mencakup 1.899.366 blok, 602.554 rekaman titik lokasi dan 7.577.795 titik geometri. Perbandingan dengan 3.0.0 mempertahankan 545.875 rekaman garis lama beserta 81.278 tambahan dari 3.1.0 dalam 7.606 blok. Ini hitungan rekaman dengan pengulangan ubin. Tidak ada penambahan data geografis baru pada 3.2.0.
+- [Uji nasional](app/src/fullMapTest/java/id/haula/trail/NationalDataTest.kt) memeriksa titik dan tengah sisi jalur terhadap medan pembanding, termasuk 548.249 bagian jalur. Terdapat 14.606.914 pemeriksaan elevasi. Uji lain membandingkan setiap sampel medan ringkas dengan data acuan, pembacaan bersamaan, zoom, aliran air, akses dan kerusakan arsip.
+- Pengukuran pada komputer memakai [pembaca Kotlin yang sama](scripts/BenchMap.java) dari build rilis sebelum optimasi Android. Kedua peta diambil dari APK dan disimpan di RAM. Pembaca menghasilkan isi identik, termasuk saat permintaan melintasi batas blok. Dengan cache isi 3 MiB yang kosong saat awal setiap putaran, dua pemanasan dan delapan pengukuran bergantian, median 3.000 akses berkelompok berubah dari 20,69 menjadi 29,63 milidetik (66 menjadi 52 pembacaan halaman). Untuk 300 lompatan berjauhan, median berubah dari 145,82 menjadi 226,65 milidetik (419 menjadi 316 pembacaan). Blok lebih besar menambah sekitar 0,27 milidetik per lompatan pada pengujian ini. Pengukuran mencakup dekompresi, penyalinan dan pengecekan isi. Kecepatan penyimpanan HP, penggambaran layar dan kelancaran geser pada perangkat nyata belum diukur. Setelah `assembleRelease`, jalankan `./scripts/Compare-Release.ps1 -MeasureMap` untuk mengulang.
+
+## Hasil uji komputer dan batasnya
+
+- Gradle 8.14.8 berjalan dengan `--offline`, JDK 21 dan SDK yang sudah ada. 98 pengujian lulus, 0 gagal, 0 galat, 0 dilewati. Rinciannya 67 pengujian unit, 10 pengujian nasional dan 21 pengujian host. Android Lint pada debug menghasilkan 0 galat dan 31 peringatan, sama jumlahnya dengan catatan 3.1.0. Peringatan mencakup 9 terkait versi SDK, alat dan dependensi, 14 konvensi parameter Compose, 6 saran KTX, 1 penggunaan ruang penyimpanan dan 1 batas API sumber daya. Pemeriksaan rilis juga lulus. Tidak dipasang alat atau dependensi baru.
+- Pengujian UI memakai data contoh dalam ruang aplikasi uji, dengan tampilan 320 × 520, 320 × 600, 390 × 820 dan 740 × 360. Kode uji perangkat berhasil dikompilasi. Tidak ada APK yang dipasang ke perangkat atau emulator.
+- **Belum diuji langsung** pada Motorola Edge 60 Fusion untuk versi ini, termasuk pembaruan di atas instalasi pribadi, kelancaran fling panjang, respons zoom nyata, rotasi dengan sensor, keterbacaan di luar ruangan, GPS di gedung dan vegetasi rapat, layar terkunci, daya selama pendakian, akurasi klinometer, kompas, dan dukungan barometer. Uji lama pada perangkat di arsip berikut tidak membuktikan perilaku rilis ini.
+- Peta, estimasi waktu, simulasi arah, perkiraan cahaya dan titik air tetap perlu dipadukan dengan informasi kondisi lapangan. Aplikasi tidak mengambil cuaca, status jalur atau izin dari internet, tidak menghitung jalur aman otomatis dan tidak menghubungi siapa pun.
+
+## Arsip Haula 3.1.0 • Verifikasi 28 Desember 2026
+
+[APK Haula 3.1.0](.local/previous/Haula-3.1.0-code8.apk) • Kode 8 • `id.haula.trail` • [SHA-256](.local/previous/Haula-3.1.0-code8.apk.sha256) • [Pratinjau lokal](out/pratinjau-3.1.0/index.html)
+
+### Ukuran berkas rilis
+
+Pengukuran membandingkan kedua APK yang sudah ditandatangani. Satu MB desimal berarti 1.000.000 byte. Kolom DEX menunjukkan besar kode saat tersimpan di APK.
+
+| Komponen dalam byte | 3.0.0 kode 7 | 3.1.0 kode 8 | Perubahan |
+| --- | ---: | ---: | ---: |
+| Peta Indonesia | 57.306.337 | 61.918.402 | +4.612.065 |
+| Medan | 35.899.990 | 32.037.796 | −3.862.194 |
+| DEX | 3.216.548 | 1.648.995 | −1.567.553 |
+| Lainnya, termasuk tanda tangan dan penyelarasan | 2.347.587 | 2.341.973 | −5.614 |
+| **Seluruh APK** | **98.770.462** | **97.947.166** | **−823.296** |
+
+Hasil akhir **97,95 MB**, berkurang **0,83%**. Pengemasan DEX menggunakan opsi bawaan plugin Android. Android bisa memerlukan ruang tambahan dan waktu untuk menyiapkan kode saat pemasangan. Ukuran aplikasi setelah instalasi, penggunaan RAM, waktu buka awal dan konsumsi baterai belum diukur di HP.
+
+- SHA-256 versi 3.1.0 kode 8 adalah `f4b43bcb0bb50fa8b99945ceb46b662e58baccbb402f8f0b2998341d0030fac0`.
+- Acuan versi 3.0.0 kode 7 disimpan di [arsip lokal](.local/previous/Haula-3.0.0-code7.apk) dengan SHA-256 `dd00aad1be87684e1c2967550caf6838962bb96450276cb9288314669266eb61`.
+- [Pemeriksaan rilis](scripts/Compare-Release.ps1) memverifikasi kedua tanda tangan, sertifikat pembaruan yang sama, penyelarasan APK, paket, versi dan izin yang tidak berubah. Tidak ada izin `INTERNET`. Pemeriksaan mencakup 166 aset termasuk peta dan medan, keberadaan profil DEX, kesamaan font dan sembilan berkas suara. Kedua berkas geografi dapat dibaca langsung dari APK.
+- Tidak ada dependensi atau izin baru. Skema Room `id.haula.trail.TrailDb/1.json` identik dengan salinan awal. Seluruh pengujian dijalankan di komputer menggunakan data lokal atau sintetis, tanpa memasang apa pun ke HP.
+
+### Apa yang bertambah di peta
+
+[Perbandingan dua arsip HMP1](scripts/compare-trails.mjs) menguraikan arsip lama dan baru serta memeriksa hash versi terkemas dan terurai. Seluruh **1.899.366 blok** ditinjau. Kamus, latar hingga zoom 11, penanda perairan, **602.554 rekaman POI** dan **545.875 rekaman objek lama** tetap cocok. Untuk tiap blok dan tingkat zoom, setiap rekaman lama ditemukan dengan isi dan urutan yang sama.
+
+- Ada **81.278 rekaman tambahan** di **7.606 blok**. Rinciannya 37.676 rekaman anak sungai dan 43.602 rekaman jalan kecil. Sebanyak 742 dari tambahan ini memiliki tag jembatan. Hitungan menyertakan pengulangan antarblok, sehingga tidak mewakili jumlah jalan atau sungai unik.
+- [Pemeriksa data asli](scripts/verify-trails.mjs) lulus terhadap sumber nasional dan peta 2.1.0. Dari 627.153 rekaman akhir terdapat 536.312 rekaman yang dilindungi untuk pendakian dan 9.563 objek penunjang lama. Sebanyak 530.377 rekaman dengan tag jalur utama sudah termasuk dalam jumlah yang dilindungi.
+- Pembaca peta diuji pada sampel **1.972 ubin zoom 14** sekitar 220 gunung. Pembandingan dengan peta sumber mencakup 6.640 rekaman anak sungai dan 10.570 rekaman akses. Pada sampel label, 124 representasi katalog ganda dikeluarkan dari lapisan gambar dasar dan 59 rekaman lain tetap tampil di data gambar. Pembacaan POI asli tidak berubah.
+- Arsip peta terurai menjadi 93.786.558 byte dalam 1.432 halaman. [Pembuatan ulang lokal](scripts/Build-Trails.ps1) dari salinan sumber menghasilkan hash identik untuk peta terurai, peta terkemas, indeks pelindung elevasi, data HDE3 dan HDE4. [Hash rilis](scripts/trail.sha256) diperiksa lagi pada aset APK.
+
+### Medan dan kinerja
+
+- [Pengujian data nasional](app/src/fullMapTest/java/id/haula/trail/NationalDataTest.kt) membandingkan **399.310.848** sampel dari **6.093 ubin**. Seluruh nilai HDE4 hasil pembacaan sama persis dengan HDE3 dari 3.0.0. Pengujian kerusakan data juga memeriksa penolakan blok terpotong atau berubah dan pembacaan ulang blok sehat.
+- Sebanyak 16.802.780 sel terlindungi cocok dengan sumber medan sebelum pemadatan 3.0.0. Pemeriksaan elevasi jalur meliputi 7.577.795 titik dan 7.029.119 titik tengah ruas. Seluruh 14.606.914 pembacaan tersedia dan cocok.
+- Dalam satu putaran JVM di komputer ini, jumlah waktu baca dan penguraian 6.093 ubin adalah 6.154 ms untuk HDE3 dan 10.166 ms untuk HDE4, atau sekitar 1,01 dan 1,67 ms per ubin. Ini mengukur pembacaan saat ubin belum tersedia dalam cache, termasuk biaya penguraian. Hasil bergantung pada komputer dan beban proses lain. Penghematan ukuran dibayar dengan waktu penguraian yang lebih lama.
+
+### Hasil pengujian komputer
+
+Dengan cache dependensi yang tersedia, Gradle 8.14.8 berjalan memakai `--offline -PfullMapTest=true -PhostUi=true`. Tugas `testDebugUnitTest`, `lintDebug`, `assembleRelease` dan `assembleDebugAndroidTest` berhasil. **72 dari 72 tes lulus** di 15 kelas. Tidak ada tes dilewati. Versi sebelumnya mencatat 45 tes. Lint Android menemukan **0 kesalahan dan 31 peringatan**. Jumlah dan kategori peringatan sama dengan acuan. Terdapat 14 temuan penempatan parameter Modifier, 6 saran ekstensi KTX, 9 pemberitahuan terkait versi perkakas, dependensi atau target API, satu pemeriksaan versi SDK yang tidak lagi diperlukan dan satu catatan perhitungan ruang penyimpanan.
+
+| Cakupan | Yang diperiksa |
+| --- | --- |
+| Peta dan GPX | Baca nasional, ketahanan arsip, perbesaran, pergantian lapisan, penegasan garis, tampilan siang dan malam, titik berdekatan, label, impor dan ekspor GPX, jeda antarsegmen, elevasi yang kosong. |
+| Pengukuran | Jarak, arah, batal, ulang, titik ganda, batas sampel profil, penyimpanan sketsa terpisah dan kecocokan GPX semula. |
+| Lokasi dekat jalur | Jarak sepanjang garis, jarak tegak lurus, jalur bolak-balik, celah GPX, pemilihan radius, pembukaan hasil di peta serta kembali dari alat ukur. |
+| Persiapan | Persediaan, aturan, zona tas, urut berat, stok dan kedaluwarsa, tunda, centang, batal dan rencana yang berlangsung beberapa hari. |
+| GPS | Batas kedaluwarsa posisi, sinyal multiband, pemulihan, jeda, layar mati simulasi dan enam jam waktu layanan simulasi. Data berasal dari pengujian lokal. |
+| Data lama | [Tes pemulihan](app/src/hostUi/java/id/haula/trail/LocalDataTest.kt) memakai JSON sintetis tanpa kolom baru, penyimpanan Room, pencadangan dan pemulihan ZIP terenkripsi. Dibandingkan profil, inventaris, checklist yang sudah dicentang, rencana, rute tersegmentasi, rekaman beserta sampel, penanda serta isi berkas lampiran sintetis. |
+
+[Uji UI](app/src/hostUi/java/id/haula/trail/TrailScreenTest.kt) menggunakan Robolectric API 34 dengan grafis native, area 320 × 520, 320 × 600, 390 × 820 dan 740 × 360 dp. Pemeriksaan membandingkan warna garis saat penegasan aktif dan mati serta menunggu bingkai peta stabil. Posisi enam tombol pada peta dari detail GPX diperiksa sebelum, selama dan setelah layar penuh. [Galeri](out/pratinjau-3.1.0/index.html) berisi 15 gambar hasil render, terpisah dari paket aplikasi. Seluruh 15 PNG identik pada dua putaran uji terakhir.
+
+### Batas pengujian
+
+- **Versi 3.1.0 belum dipasang atau dijalankan di HP.** Pemasangan di atas data pribadi asli, migrasi di Android 17, pengujian instrumen, pembacaan GPX lewat pemilih berkas Android serta tampilan pada Motorola belum dicoba. Paket pengujian perangkat hanya dikompilasi.
+- Belum ada pengukuran GPS fisik di bawah vegetasi rapat, di dalam ruangan atau saat berjalan dengan layar terkunci. Sensor, alarm, suara, pemulihan setelah sistem mematikan proses dan ketahanan baterai di perangkat asli belum diverifikasi. Perubahan status sinyal tidak meningkatkan kemampuan antena.
+- Uji host tidak bisa memastikan kelancaran gambar saat peta digeser, diputar, diperbesar cepat atau dipakai lama di GPU HP. Belum ada audit pembaca layar dan semua ukuran huruf.
+- Data peta memakai sumber lokal yang sama. Detail tambahan terbatas pada blok terpilih. Periksa akses, perubahan jalur, air dan kondisi lapangan secara mandiri. Sketsa dan pencarian sekitar jalur tidak menghasilkan rute jalan otomatis. [Panduan penggunaan](PANDUAN.md) dan [asal data beserta lisensi](SUMBER.md) menjelaskan cakupan ini.
+
+---
+
+## Arsip Haula 3.0.0 • Uji Motorola dan pembaruan GPS
+
+[APK rilis](.local/previous/Haula-3.0.0-code7.apk) versi 3.0.0 kode 7, paket `id.haula.trail`, **98.770.462 byte** atau 98,77 MB desimal. [SHA-256](.local/previous/Haula-3.0.0-code7.apk.sha256) `dd00aad1be87684e1c2967550caf6838962bb96450276cb9288314669266eb61`. Peta, elevasi dan seluruh fitur offline tetap satu paket. Sertifikat sama dengan rilis sebelumnya, verifikasi tanda tangan dan penyelarasan lulus, tanpa izin INTERNET. Sumber rujukan GPS dan batasan fisik tercantum di [SUMBER.md](SUMBER.md).
+
+## Pemeriksaan pada Motorola Edge 60 Fusion • Android 17
+
+- Pemasangan 3.0.0 kode 6 melalui USB berhasil langsung dari versi 2.0.1. Tanda tangan, waktu instalasi awal dan lokasi direktori data tetap sama. Hash APK pada HP cocok dengan APK kode 6. Aplikasi utama dibuka dan merender tampilan. Isi pribadi tidak dibaca.
+- Kode 6 diuji melalui paket QA terpisah dengan peta dan medan yang sama. Dua belas tes instrumentasi lulus dalam satu rangkaian. Uji meliputi tampilan 37 tujuan navigasi memakai data contoh, pencarian, peralatan, checklist, logistik, biaya, simulasi tas, layar penuh, kunci sentuh, mode malam, kompas, ekspor GPX/CSV/PNG, pembacaan data medan, 3D dan pemulihan cadangan lokal. Dua tes tambahan lulus untuk impor foto sintetis, pemutaran sembilan klip pada volume pemutar nol, ketersediaan LED belakang dan pola SOS. Sinyal SOS tidak dipancarkan.
+- Layar privat pada HP menguji kestabilan peta dalam 12 kondisi termasuk perpindahan zoom 11–12, pergeseran peta, posisi simulasi, rotasi 45° dan 137°, kembali ke utara dan tema gelap. Seusai tampilan stabil, 0 penggambaran ulang tambahan terdeteksi saat data tidak berubah. Sensor akselerometer, magnetometer, vektor rotasi serta giroskop menghasilkan data. Android tidak melaporkan sensor tekanan pada unit ini.
+- Saat pengujian awal, halaman Diagnostik memerlukan dukungan peluncur izin pada layar privat dan notifikasi perekaman memerlukan tujuan untuk membuka aplikasi uji. Kedua masalah tersebut diperbaiki dalam konfigurasi uji. Pengujian diulang. Tidak ada perubahan izin aplikasi utama untuk pengujian.
+- Pada kode 6, uji GPS asli dengan layar menyala menerima satu posisi. Mulai, jeda, lanjut, akhiri, serta simpan berhasil. Percobaan berikutnya selama 106 detik menyertakan periode layar terkunci. Layanan tetap aktif dan menahan wake lock, tetapi tidak ada pembacaan posisi selama percobaan itu. Uji penerimaan posisi saat terkunci gagal.
+- Kode 7 meminta pembaruan per detik saat pencarian. Uji GPS asli memverifikasi interval awal dan jeda, lanjut serta akhiri. Selama 77 detik dengan layar menyala tidak ada posisi yang diterima. Hasilnya 0 sampel mentah dan 0 titik ditolak. Tes yang mensyaratkan penerimaan posisi gagal. Penerimaan di ruangan atau vegetasi rapat belum terbukti membaik.
+- Di kode 7, tiga tes antarmuka dan dua tes alur menyeluruh lulus, termasuk 37 halaman dan ekspor. USB terputus di tengah pengujian peta.
+- Lokasi dikembalikan ke kondisi awal nonaktif setelah tes. Pada 28 Desember 2026, setelah USB tersambung kembali, kode 7 berhasil dipasang sebagai pembaruan kode 6. SHA-256 APK terpasang cocok dengan rilis. Waktu instalasi pertama serta identitas direktori data pengguna utama tetap sama. Isi data pribadi tidak diperiksa. Kedua paket uji `id.haula.trail.qa` dan `id.haula.trail.qa.test` dihapus. ADB mengonfirmasi paket utama dan aktivitas peluncur tetap terdaftar. Tidak ada pengujian GPS tambahan saat pemasangan ini.
+- Hasil di HP tidak mengukur akurasi absolut dalam hutan atau ruangan, gerak selama perjalanan panjang, ketahanan baterai, maupun pemulihan setelah reboot fisik. Pemeriksaan layar memastikan halaman bisa dibuka, belum mencakup setiap kemungkinan pilihan dan kombinasi perangkat.
+
+## Verifikasi kode 7
+
+- Gradle `assembleRelease --offline` berhasil. Build debug dengan `-PfullMapTest=true -PhostUi=true` dan pemeriksaan `testDebugUnitTest lintDebug` berhasil. Semua 45 tes komputer lulus tanpa ada yang dilewati. Android lint melaporkan 0 kesalahan dan 31 peringatan. `apksigner`, `zipalign`, perbandingan 166 aset dan sembilan klip suara lulus.
+- Permintaan GPS saat pencarian awal dan pemulihan dapat dipercepat sampai satu detik. Indikator satelit, warna oranye untuk posisi terakhir dan batas waktu pratinjau membantu membedakan pencarian dari posisi baru. Lokasi dari cache hanya untuk pratinjau. Rincian ada dalam [panduan GPS](PANDUAN.md).
+- Hash peta dan medan sama dengan kode 6 di bawah. Arsip kode 6 tersimpan di `.local/previous/Haula-3.0.0-code6.apk`.
+
+## Arsip pemeriksaan kode 6 sebelum pengujian USB
+
+[Haula kode 6](.local/previous/Haula-3.0.0-code6.apk) berukuran **98.770.462 byte** (98,77 MB desimal). Batas rilis 100.000.000 byte berlaku setelah penandatanganan. Selisih terhadap APK 2.1.0 berukuran 496.578.078 byte adalah 397.807.616 byte (80,11%). Ukuran instalasi, cache dan data pemilik di HP akan berbeda.
+
+- Paket `id.haula.trail`, kode versi 6. [SHA-256](.local/previous/Haula-3.0.0-code6.apk.sha256) `737b2eb7f6eaa4cee3ec6133bbafcebae739e6cfd912b4a5ead1124fd778bd20`. Tanda tangan dan penyelarasan 16 KiB lulus pemeriksaan. Sertifikat dan daftar izin sama dengan 2.1.0. Manifest akhir tidak meminta izin INTERNET.
+- Aset peta 57.306.337 byte dan medan 35.899.990 byte cocok dengan hash acuan pada saat itu. Keduanya berada di APK dan mendukung akses langsung. Pemeriksaan 166 aset serta sembilan klip suara lulus. Indeks 21.193 nama puncak, 3.141 titik pendukung dan ikhtisar tetap ada. Aset pengguna tidak ditambahkan ke berkas instalasi.
+- `node scripts/verify-trails.mjs` serta `node scripts/verify-trails.mjs --compare-v2` menguji sumber nasional dan hasil versi 2.1.0. Rentang wilayah dan kelompok zoom 0–11 utuh. Di 1.899.366 blok detail, data 602.554 rekaman titik dan 536.312 rekaman jalur yang dikenali identik sampai ke setiap byte, termasuk koordinat, tag, urutan dan zoom asal. Di antaranya terdapat 530.377 rekaman kategori `path`, `track`, `steps`, `footway` atau `bridleway`. Hitungan mencakup pengulangan antarblok, sehingga jumlah jalur unik tidak diketahui.
+- Mulai zoom 12, latar memakai tingkat 11 di bawah jalur dan titik detail. Jalan lokal, gedung, sungai dan unsur latar lain berkurang. Jalur akses yang hanya diberi label jalan umum di sumber bisa tidak muncul. Lihat [aturan pemilihan](SUMBER.md).
+- [Uji nasional](app/src/fullMapTest/java/id/haula/trail/NationalDataTest.kt) membuka 1.349 halaman terkompresi, mencocokkan hash peta virtual, menguji pembacaan serentak serta 208 kombinasi dari 26 lokasi dan delapan zoom. Semua 6.093 ubin medan dan 399.310.848 sampel dibandingkan dengan model lama. Seluruh 16.802.780 sampel yang dilindungi sama persis. Di luar area perlindungan, batas selisih per sampel terhadap model lama adalah 45 m pada zoom 10 dan 14 m pada zoom 12. Angka tersebut tidak mengukur kesalahan terhadap medan asli.
+- Mapsforge membaca 548.249 bagian dari 536.312 rekaman jalur. Uji arsip menonaktifkan sementara penyaringan berdasarkan batas tampilan agar bagian yang melintasi tepi blok ikut dihitung. Pada 7.577.795 titik garis dan 7.029.119 titik tengah ruas, pembaca elevasi Haula mengembalikan nilai yang sama dengan model sebelumnya. Dari 14.606.914 pemeriksaan ini, tidak ada yang kehilangan nilai. Penyaringan tampilan saat aplikasi digunakan tetap aktif.
+- `gradle -PhostUi=true -PfullMapTest=true testDebugUnitTest assembleRelease lintDebug assembleDebugAndroidTest --continue --offline` berhasil. 42 tes komputer lulus tanpa ada yang dilewati. Lint Android melaporkan 0 kesalahan dan 31 peringatan. Pengujian antarmuka dan layanan rekaman memakai Robolectric. Uji GPX mencakup segmen terpisah, waktu, ketinggian valid dan pengisian ketinggian yang hilang.
+- Motorola tidak terdeteksi oleh ADB. APK 3.0.0 belum dipasang dan belum diuji di HP. Kelancaran peta saat digeser dan diputar, kedipan layar, daya tahan baterai, sensor, GPS layar terkunci dan pembaruan dengan data pribadi masih memerlukan pemeriksaan fisik.
+
+## Arsip Haula 2.1.0
+
+- APK bertanda tangan [Haula-2.1.0.apk](.local/previous/Haula-2.1.0.apk) berukuran **496.578.078 byte**. Batas rilis 500.000.000 byte. Ukuran sebelumnya 1.985.097.246 byte. Penghematan 1.488.519.168 byte atau 74,98%. Angka ini berlaku untuk file APK. Ruang instalasi dan data pengguna berbeda.
+- Paket `id.haula.trail`, versionCode 5. [SHA-256](.local/previous/Haula-2.1.0.apk.sha256) `8bdc1b7e5ca7fad17985e5ea755a54ef6d865d549c29ab97fc89fb6323e46026`. Pemeriksaan apksigner dan zipalign 16 KiB lulus. Tanda tangan pembaruan cocok dengan rilis 1.x dan 2.0.1 dan izin sama dengan versi 2.0.1. Manifest tidak meminta izin INTERNET.
+- Dua entri aset nasional di APK cocok dengan [hash rilis](scripts/compact.sha256) dan dapat diakses melalui offset berkas. Peta 402.931.845 byte, elevasi 88.082.057 byte, sisanya 5.564.176 byte. Data lokal lain yang diperiksa, termasuk indeks 21.193 nama puncak, 3.141 titik kegiatan luar ruang, peta ikhtisar dan sembilan klip WAV, tetap tersedia. Profil optimasi kode Android dibangun ulang.
+- `node scripts/verify-map.mjs` membandingkan sumber dan hasil pengemasan. Dua kelompok zoom terbawah tetap identik. Dari 1.899.366 blok detail, 56.055 blok disunting dengan menyaring 45.266.391 rekaman poligon bangunan generik tanpa identitas. Seluruh 602.554 rekaman POI dan 6.463.580 rekaman jalan, termasuk 530.377 rekaman kategori jalur, tetap ada. Hitungan ini mencakup pengulangan objek antarblok peta. Urutan dan isi data yang dipertahankan cocok hingga tiap byte.
+- `scripts/compact-terrain.mjs` memverifikasi hasil kompresi semua 6.093 ubin. Sebanyak 399.310.848 sampel tetap sama pada resolusi asli. Tidak ada pemotongan wilayah maupun penurunan tingkat zoom.
+- Gradle `-PhostUi=true -PfullMapTest=true assembleRelease testDebugUnitTest lintDebug --offline` berhasil. Android lint melaporkan 0 kesalahan dan 31 peringatan.
+- Pengujian akhir `-PhostUi=true -PfullMapTest=true testDebugUnitTest --offline` selesai dengan 38 dari 38 tes lulus, tanpa tes dilewati. Pengujian memakai komputer tanpa emulator. Pembaca APK memverifikasi 9.675 blok terkompresi, seluruh sampel medan, dan 182 kombinasi dari 26 lokasi serta tujuh tingkat perbesaran. Hash peta virtual sama dengan hasil pemrosesan sumber. Pengujian layanan GPS dan UI menggunakan Robolectric.
+- Belum dipasang pada Motorola untuk versi 2.1.0. USB tidak terdeteksi saat pengecekan. Kelancaran saat menggeser dan memutar peta, kedipan, daya tahan baterai, dan hasil di lapangan belum diverifikasi pada HP.
+
+## Haula 2.0.0 • 23 Desember 2026
+
+- APK rilis saat itu berukuran 1.985.080.862 byte. Nama paket `id.haula.trail`, versionCode 3. SHA-256 `7ceae71cd84117f6048fe05721144ef62d199c95a0a8056458f1bd81e7fe0d5a`.
 - Build Gradle dengan `-PhostUi=true testDebugUnitTest assembleRelease lintDebug --continue --offline` berhasil. Android lint melaporkan 0 kesalahan dan 33 peringatan. Hasil zipalign dan verifikasi tanda tangan lulus. Sertifikat sama dengan rilis 1.x.
 - Izin INTERNET tidak tercantum dalam manifest APK. Izin CAMERA untuk LED diminta saat menyalakan senter atau SOS. Hash peta Indonesia, data medan, tampilan nasional, indeks puncak, titik pendakian dan sembilan klip suara di APK cocok dengan berkas sumber.
 - 29 dari 29 tes komputer lulus pada pengujian akhir tanpa emulator. Ini termasuk tes layar darurat, sakelar suara, simulasi tas, mode layar penuh, rotasi dan lapisan peta. Simulasi antarmuka tidak menguji sensor fisik. Tes layanan mencakup pemulihan layanan, jeda, keluar jalur, panduan pulang, enam jam virtual dengan sampel buatan tiap 30 detik, pengingat dan pembacaan kembali 726 titik termasuk bagian awal. Tes tambahan memeriksa migrasi JSON lama, pilihan carrier, penggunaan alat, GPS adaptif, pengingat, posisi waypoint dan perkiraan waktu matahari.
@@ -8,7 +202,7 @@
 
 ## Haula 1.0.1 • 23 Desember 2026
 
-- [APK rilis](out/Haula.apk) berukuran 1.983.908.902 byte, paket `id.haula.trail`, kode versi 2. Verifikasi apksigner, zipalign, izin tanpa INTERNET dan [SHA-256](out/Haula.apk.sha256) lulus. Sertifikat cocok dengan versi 1.0.0. Isi peta, medan, ikhtisar, daftar puncak dan lokasi dalam APK cocok dengan kelima berkas sumber.
+- APK rilis saat itu berukuran 1.983.908.902 byte, paket `id.haula.trail`, kode versi 2. Verifikasi apksigner, zipalign, izin tanpa INTERNET dan [SHA-256](.local/previous/Haula-3.2.0-code9.apk.sha256) lulus. Sertifikat cocok dengan versi 1.0.0. Isi peta, medan, ikhtisar, daftar puncak dan lokasi dalam APK cocok dengan kelima berkas sumber.
 - Pada 1.0.0, peta yang didiamkan di tingkat zoom 9 pada emulator beresolusi 1220 × 2712 masih menghasilkan 86 bingkai tambahan selama enam detik. Sebagian area peta terlihat kosong bergantian. Mapsforge memakai buffer persegi untuk rotasi, sedangkan cache hanya berkapasitas 42 potongan. Haula kini memakai buffer persegi panjang dan kapasitas yang mengikuti jumlah potongan yang perlu ditampilkan.
 - Pada Motorola Edge 60 Fusion Android 17, salinan uji terpisah memakai layar privat Android 1220 × 2712 dengan peta nasional lengkap. Setelah stabil, tidak ada gambar ulang tambahan selama 1,2 detik per kondisi pada tampilan nasional, zoom 9, sesudah digeser, medan Lawu, tombol perbesaran dan perubahan penanda posisi sintetis. Pengukuran sebelum dan sesudah memakai perangkat, durasi dan penghitung yang berbeda.
 - Delapan dari sembilan tes perangkat lulus, termasuk render peta, medan 3D, GPX, cadangan, inventaris, pengeluaran, pencarian koordinat dan lokasi. Satu tes menu lapisan gagal pada jendela dialog di layar privat. Menu kemudian dipindah ke panel dalam aplikasi. Koneksi USB dilepas sebelum tes perangkat terakhir. Uji ulang panel ini lulus di komputer dengan Robolectric, termasuk perubahan lapisan, diagnostik dan cadangan. Tes perangkat tidak membaca data pribadi Haula dan tidak mengubah penyedia GPS.

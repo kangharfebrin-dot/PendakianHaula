@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Haula · Katalog fitur pendakian</title>
+<style>
+*{box-sizing:border-box}
+:root{--forest:#113f35;--ink:#172f27;--dim:#4c655d;--line:#d7e0d6;--lime:#d2ee9a;--paper:#fffefa;--rust:#964220}
+body{margin:0;color:var(--ink);background:#f2f4ed;font:16px/1.55 system-ui,"Segoe UI",sans-serif}
+.wrap{max-width:1060px;margin:auto;padding:0 30px}
+header{background:var(--forest);color:#fff;position:relative;overflow:hidden;padding:30px 0 50px}
+header .wrap{position:relative;z-index:1}
+header svg{position:absolute;right:0;bottom:0;height:100%;opacity:.4}
+nav,.flex,.meta,summary,.filters,footer{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+nav{justify-content:space-between;font-size:.84rem;letter-spacing:.06em}
+.brand{font-weight:800;color:var(--lime);letter-spacing:.28em}
+h1{font-size:clamp(2rem,4.6vw,3.3rem);margin:.9em 0 10px;line-height:1.1;letter-spacing:-.045em}
+header p{max-width:600px;margin:10px 0 0;color:#e1ecdc}
+header a{color:#fff}
+a{color:#165447;text-underline-offset:.22em;overflow-wrap:anywhere}
+a:hover{color:var(--rust)}header a:hover{color:var(--lime)}
+button,input,select{font:inherit;color:inherit;border:1px solid var(--line);border-radius:10px;background:var(--paper);min-height:44px;padding:8px 13px}
+button,select,summary{cursor:pointer}
+button:hover,select:hover{border-color:var(--forest)}
+button[aria-pressed=true]{background:var(--forest);color:#fff;border-color:var(--forest)}
+button:focus-visible,select:focus-visible,summary:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #d8753d;outline-offset:3px}
+.controls{position:relative;margin-top:-20px;padding:22px;border:1px solid var(--line);background:var(--paper);border-radius:20px;box-shadow:0 7px 20px #27433608}
+.flex,.filters{gap:8px}
+.flex button,label,.meta{font-weight:600;font-size:.86rem}
+label{color:var(--dim);display:block}
+input,select{font-size:.94rem;display:block;font-weight:400;color:var(--ink);width:100%;min-width:0;margin-top:4px}
+.filters{display:grid;grid-template-columns:1fr .8fr .9fr 1.5fr;margin-top:12px}
+.filters label{min-width:0}
+.controls>label{margin-top:18px}
+.meta{padding:16px 4px;gap:9px;color:var(--dim);justify-content:flex-end}
+.meta button{border:0;background:transparent;padding:4px 7px;color:var(--forest);text-decoration:underline;text-underline-offset:4px}
+output{margin-right:auto}
+article,#empty{background:var(--paper);border:1px solid var(--line);border-radius:15px;margin-bottom:10px;scroll-margin:18px}
+article:target,article:hover{border-color:#85a597}
+summary{list-style:none;display:grid;grid-template-columns:52px 1fr auto 22px;align-items:start;gap:18px;padding:21px 23px;border-radius:15px}
+summary::-webkit-details-marker{display:none}
+summary:after{content:"+";font-size:1.45rem;line-height:1.2;color:var(--forest);text-align:center}
+details[open] summary:after{content:"−"}
+.code{font-family:ui-monospace,monospace;font-weight:700;border-radius:9px;background:#edf1e8;text-align:center;padding:5px;color:var(--forest)}
+[data-kind=P] .code{background:var(--lime)}
+.summary strong{font-size:1.15rem;line-height:1.3;letter-spacing:-.02em;display:block;margin:3px 0 7px}
+.summary small{color:var(--dim);font-size:.79rem;display:block;font-weight:600}
+.summary b{opacity:.45;margin:0 3px}
+.intro,p,.files,li{font-size:.94rem}.intro{display:block;color:var(--dim)}
+.state{font-weight:650;font-size:.78rem;display:inline-block;padding:5px 11px;border-radius:20px;color:#485850;background:#ecf0eb}
+[data-status=Tersedia] .state{color:var(--forest);background:#d4f0e3}
+[data-status=Sebagian] .state{color:#75380d;background:#ffe6cc}
+article section{margin:0 25px 25px 93px;padding:16px 0 0;border-top:1px solid var(--line)}
+h3{font-size:.92rem;margin:17px 0 3px}h3:first-child{margin-top:0}
+p,ul{margin:0 0 10px}ul{padding-left:19px}
+.files{display:flex;gap:6px;flex-wrap:wrap}.files a{padding:4px 8px;background:#eef2ec;border-radius:6px;font-size:.8rem}
+.note{padding:12px 15px;background:#f0f6e9;border-left:3px solid var(--forest)}
+footer{padding:25px 0 50px;font-size:.87rem;color:var(--dim)}
+#empty{padding:30px}footer p{max-width:780px}
+@media(max-width:750px){
+.wrap{padding:0 14px}header{padding-top:20px}header svg{opacity:.16}
+.filters{grid-template-columns:1fr 1fr;gap:11px}.controls{padding:15px}
+summary{grid-template-columns:auto 1fr 24px;gap:9px 10px;padding:16px}
+.state{grid-row:1;grid-column:2;justify-self:start}summary:after{grid-row:1;grid-column:3}
+.summary{grid-column:1/-1;grid-row:2}.code{font-size:.83rem;padding:5px 9px}
+article section{margin:0 16px 17px}output{width:100%}.meta{justify-content:flex-start}
+.flex button{font-size:.82rem;padding:7px 10px}button,select{overflow:hidden;text-overflow:ellipsis}
+}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style></head>
+<body><header id="atas">
+<svg aria-hidden="true" viewBox="0 0 520 320" fill="none" stroke="#9ec995" stroke-width="1.1">
+<path transform="translate(0 0)" d="M-3 332C94 200 55 77 239 86S414 12 503 -81"/><path transform="translate(9 8)" d="M-3 332C94 200 55 77 239 86S414 12 503 -81"/><path transform="translate(18 16)" d="M-3 332C94 200 55 77 239 86S414 12 503 -81"/><path transform="translate(27 24)" d="M-3 332C94 200 55 77 239 86S414 12 503 -81"/><path transform="translate(36 32)" d="M-3 332C94 200 55 77 239 86S414 12 503 -81"/><path transform="translate(45 40)" d="M-3 332C94 200 55 77 239 86S414 12 503 -81"/><path transform="translate(54 48)" d="M-3 332C94 200 55 77 239 86S414 12 503 -81"/><path transform="translate(63 56)" d="M-3 332C94 200 55 77 239 86S414 12 503 -81"/><path transform="translate(72 64)" d="M-3 332C94 200 55 77 239 86S414 12 503 -81"/><path transform="translate(81 72)" d="M-3 332C94 200 55 77 239 86S414 12 503 -81"/><path transform="translate(90 80)" d="M-3 332C94 200 55 77 239 86S414 12 503 -81"/><path transform="translate(99 88)" d="M-3 332C94 200 55 77 239 86S414 12 503 -81"/><path transform="translate(108 96)" d="M-3 332C94 200 55 77 239 86S414 12 503 -81"/><path transform="translate(117 104)" d="M-3 332C94 200 55 77 239 86S414 12 503 -81"/><path transform="translate(126 112)" d="M-3 332C94 200 55 77 239 86S414 12 503 -81"/><path transform="translate(135 120)" d="M-3 332C94 200 55 77 239 86S414 12 503 -81"/><path transform="translate(144 128)" d="M-3 332C94 200 55 77 239 86S414 12 503 -81"/><path transform="translate(153 136)" d="M-3 332C94 200 55 77 239 86S414 12 503 -81"/><path transform="translate(162 144)" d="M-3 332C94 200 55 77 239 86S414 12 503 -81"/>
+<path d="M355 322Q453 251 360 217T430 139T385 56" stroke="#f8daab" stroke-width="3" stroke-dasharray="8 6"/><circle cx="385" cy="56" r="7" fill="#ffe896"/></svg>
+<div class="wrap"><nav><span class="brand">HAULA</span><a href="../../RENCANA-FITUR.md">Rencana lengkap ↗</a></nav>
+<h1>Fitur untuk pendakian</h1>
+<p>10 prioritas awal dan 25 gagasan dari riset. Telusuri manfaat, cara menguji, berkas Kotlin terkait dan rujukan tiap fitur.</p>
+</div></header>
+<main class="wrap">
+<div class="controls">
+<div class="flex" role="group" aria-label="Kelompok usulan"><button data-kind="" aria-pressed="true">Semua 35</button><button data-kind="P" aria-pressed="false">Prioritas 10</button><button data-kind="B" aria-pressed="false">Tambahan 25</button></div>
+<label>Cari fitur atau sumber<input type="search" id="search" autocomplete="off" placeholder="Coba GPX, kontur, B06 atau Trail Sense"></label>
+<div class="filters">
+<label>Bidang<select id="group"><option value="">Semua bidang</option><option>GPS dan rekaman</option><option>Perjalanan</option><option>Peta dan medan</option><option>Jalur dan GPX</option><option>Peralatan dan riwayat</option></select></label>
+<label>Upaya<select id="level"><option value="">Semua tingkat</option><option>Ringan</option><option>Sedang</option><option>Besar</option></select></label>
+<label>Status 3.2.1<select id="status"><option value="">Semua status</option><option>Tersedia</option><option>Sebagian</option><option>Rencana</option></select></label>
+<label>Repositori atau dokumen<select id="source"><option value="">Semua sumber</option><option>GSUI5051/TrailScope</option><option>JulianFreu/footprints</option><option>OSMAndApp/OsmAnd</option><option>OpenTracksApp/OpenTracks</option><option>andreynovikov/trekarta</option><option>barbeau/gpstest</option><option>google/open-location-code</option><option>gpxstudio/gpx.studio</option><option>kylecorry31/Trail-Sense</option><option>rotadsr/web-gpx-library</option><option>Dokumentasi</option></select></label>
+</div></div>
+<div class="meta"><output id="count" aria-live="polite">35 dari 35 fitur</output><button id="toggle">Buka atau tutup rincian</button><button id="clear">Atur ulang</button></div>
+<div id="empty" hidden>Tidak ada fitur yang cocok. Hapus kata kunci atau atur ulang pilihan.</div>
+<article id="P01" data-kind="P" data-level="Sedang" data-group="GPS dan rekaman" data-source="barbeau/gpstest|Dokumentasi" data-status="Rencana">
+<details><summary><span class="code">P01</span><span class="summary"><small>GPS dan rekaman <b> / </b> Sedang</small><strong>Perbaikan dan diagnosis GPS Motorola</strong><span class="intro">Temukan pada tahap mana posisi berhenti tersedia. Simpan ringkasan uji tanpa koordinat.</span></span><span class="state">Rencana</span></summary>
+<section>
+<h3>Rancangan</h3><p>Pisahkan waktu mulai pencarian, status satelit, titik Android, alasan penolakan, dan titik yang benar-benar tersimpan. Tambahkan uji diam terhadap acuan yang diketahui.</p>
+<h3>Cara menguji</h3><p>Uji langit terbuka dan area tertutup. Jika tidak ada sampel, tampilkan “belum mendapat posisi” dan biarkan jarak tetap nol.</p>
+<h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/TrackService.kt">TrackService.kt</a> <a href="../../app/src/main/java/id/haula/trail/Acquisition.kt">Acquisition.kt</a> <a href="../../app/src/main/java/id/haula/trail/SignalStatus.kt">SignalStatus.kt</a> <a href="../../app/src/main/java/id/haula/trail/Sensors.kt">Sensors.kt</a></p>
+<h3>Rujukan</h3><ul><li><a href="RISET.md#g01">G01</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/barbeau/gpstest/blob/master/LOGGING.md#L22-L41">GPSTest · catatan penerimaan</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/barbeau/gpstest/blob/master/LICENSE">Apache-2.0</a></li><li><a href="RISET.md#g02">G02</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/barbeau/gpstest/blob/master/ACCURACY.md#L1-L18">GPSTest · titik acuan</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/barbeau/gpstest/blob/master/LICENSE">Apache-2.0</a></li><li><a href="RISET.md#d11">D11</a> · <a target="_blank" rel="noreferrer noopener" href="https://developer.android.com/reference/android/location/GnssStatus">Android · laporan satelit</a></li><li><a href="RISET.md#d12">D12</a> · <a target="_blank" rel="noreferrer noopener" href="https://developer.android.com/reference/android/location/GnssStatus.Callback">Android · posisi awal</a></li><li><a href="RISET.md#d13">D13</a> · <a target="_blank" rel="noreferrer noopener" href="https://developer.android.com/reference/android/location/Location">Android · akurasi posisi</a></li></ul>
+</section></details></article>
+<article id="P02" data-kind="P" data-level="Sedang" data-group="GPS dan rekaman" data-source="barbeau/gpstest|Dokumentasi" data-status="Rencana">
+<details><summary><span class="code">P02</span><span class="summary"><small>GPS dan rekaman <b> / </b> Sedang</small><strong>Peta kualitas sinyal GPS sepanjang perjalanan</strong><span class="intro">Tandai mutu posisi per ruas memakai akurasi yang dilaporkan dan umur sampel. Tampilkan kualitas sinyal satelit sebagai data terpisah bila tersedia.</span></span><span class="state">Rencana</span></summary>
+<section>
+<h3>Rancangan</h3><p>Rekaman lama punya akurasi dan waktu. Data satelit historis tidak tersedia. Mulai dari akurasi posisi dan celah rekaman.</p>
+<h3>Cara menguji</h3><p>Putuskan garis saat data terputus. Sediakan pola selain warna dan kategori “tidak diketahui”.</p>
+<h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/Storage.kt">Storage.kt</a> <a href="../../app/src/main/java/id/haula/trail/History.kt">History.kt</a> <a href="../../app/src/main/java/id/haula/trail/MapEngine.kt">MapEngine.kt</a> <a href="../../app/src/main/java/id/haula/trail/SignalStatus.kt">SignalStatus.kt</a></p>
+<h3>Rujukan</h3><ul><li><a href="RISET.md#g01">G01</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/barbeau/gpstest/blob/master/LOGGING.md#L22-L41">GPSTest · catatan penerimaan</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/barbeau/gpstest/blob/master/LICENSE">Apache-2.0</a></li><li><a href="RISET.md#d11">D11</a> · <a target="_blank" rel="noreferrer noopener" href="https://developer.android.com/reference/android/location/GnssStatus">Android · laporan satelit</a></li><li><a href="RISET.md#d13">D13</a> · <a target="_blank" rel="noreferrer noopener" href="https://developer.android.com/reference/android/location/Location">Android · akurasi posisi</a></li></ul>
+</section></details></article>
+<article id="P03" data-kind="P" data-level="Besar" data-group="Perjalanan" data-source="Dokumentasi" data-status="Rencana">
+<details><summary><span class="code">P03</span><span class="summary"><small>Perjalanan <b> / </b> Besar</small><strong>Navigasi jalur naik dan turun yang bertumpuk</strong><span class="intro">Gunakan urutan titik, arah dan riwayat gerak untuk membedakan perjalanan pergi dan pulang pada lintasan yang sama.</span></span><span class="state">Rencana</span></summary>
+<section>
+<h3>Rancangan</h3><p>Gunakan kecocokan sebelumnya, urutan segmen dan arah gerak. Pastikan perjalanan pulang tidak melompat ke jalur naik yang berimpit.</p>
+<h3>Cara menguji</h3><p>Lewati pos yang sama dua kali. Pos berikutnya benar pada kedua arah. Saat ragu, tawarkan pilihan arah manual.</p>
+<h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/GeoTools.kt">GeoTools.kt</a> <a href="../../app/src/main/java/id/haula/trail/TrackService.kt">TrackService.kt</a> <a href="../../app/src/main/java/id/haula/trail/FieldTools.kt">FieldTools.kt</a> <a href="../../app/src/main/java/id/haula/trail/Navigation.kt">Navigation.kt</a></p>
+<h3>Rujukan</h3><ul><li><a href="RISET.md#d18">D18</a> · <a target="_blank" rel="noreferrer noopener" href="https://support.coros.com/hc/en-us/articles/360039841072-Using-Navigation-Features">COROS · arah navigasi</a></li></ul>
+</section></details></article>
+<article id="P04" data-kind="P" data-level="Sedang" data-group="Perjalanan" data-source="Dokumentasi" data-status="Rencana">
+<details><summary><span class="code">P04</span><span class="summary"><small>Perjalanan <b> / </b> Sedang</small><strong>Pencatatan waktu tiba dan berangkat dari setiap pos secara otomatis</strong><span class="intro">Kembangkan pengingat mendekati pos menjadi catatan kunjungan yang dapat disunting.</span></span><span class="state">Rencana</span></summary>
+<section>
+<h3>Rancangan</h3><p>Beri jarak masuk dan keluar yang berbeda, waktu tunggu, serta status ragu untuk data GPS yang jarang. Simpan catatan kunjungan terpisah dari waypoint.</p>
+<h3>Cara menguji</h3><p>Diam di batas area pos tidak menghasilkan kedatangan ganda. Kunjungan ulang tetap tercatat dan bisa dikoreksi.</p>
+<h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/TrackService.kt">TrackService.kt</a> <a href="../../app/src/main/java/id/haula/trail/FieldTools.kt">FieldTools.kt</a> <a href="../../app/src/main/java/id/haula/trail/Models.kt">Models.kt</a> <a href="../../app/src/main/java/id/haula/trail/History.kt">History.kt</a></p>
+<h3>Rujukan</h3><ul><li><a href="RISET.md#d04">D04</a> · <a target="_blank" rel="noreferrer noopener" href="https://docs.locusmap.app/doku.php/manual%3Auser_guide%3Afunctions%3Apoi_alert">Locus Map · alarm titik</a></li></ul>
+</section></details></article>
+<article id="P05" data-kind="P" data-level="Besar" data-group="Perjalanan" data-source="GSUI5051/TrailScope|Dokumentasi" data-status="Rencana">
+<details><summary><span class="code">P05</span><span class="summary"><small>Perjalanan <b> / </b> Besar</small><strong>Estimasi waktu berdasarkan kemampuan mendakimu sendiri</strong><span class="intro">Pelajari laju jalan dari rekaman pribadi menurut kemiringan, arah dan waktu istirahat. Tampilkan banyaknya contoh pendukung.</span></span><span class="state">Rencana</span></summary>
+<section>
+<h3>Rancangan</h3><p>Gunakan perjalanan selesai yang waktu dan elevasinya memadai. Abaikan jeda dan perjalanan ganda saat menghitung pola laju.</p>
+<h3>Cara menguji</h3><p>Jika data belum cukup, pakai pengaturan laju manual. Bandingkan perkiraan dengan waktu aktual dari perjalanan yang tidak dipakai untuk menghitung laju.</p>
+<h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/RouteTiming.kt">RouteTiming.kt</a> <a href="../../app/src/main/java/id/haula/trail/RouteSchedule.kt">RouteSchedule.kt</a> <a href="../../app/src/main/java/id/haula/trail/History.kt">History.kt</a> <a href="../../app/src/main/java/id/haula/trail/FieldTools.kt">FieldTools.kt</a></p>
+<h3>Rujukan</h3><ul><li><a href="RISET.md#g15">G15</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/GSUI5051/TrailScope/blob/main/README.md#L70-L72">TrailScope · statistik per bagian</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/GSUI5051/TrailScope/blob/main/LICENSE">MIT</a></li><li><a href="RISET.md#d08">D08</a> · <a target="_blank" rel="noreferrer noopener" href="https://training.caltopo.com/all_users/objects/existing-lines">CalTopo · profil dan medan</a></li></ul>
+</section></details></article>
+<article id="P06" data-kind="P" data-level="Besar" data-group="Peta dan medan" data-source="Dokumentasi" data-status="Sebagian">
+<details><summary><span class="code">P06</span><span class="summary"><small>Peta dan medan <b> / </b> Besar</small><strong>Peta kemiringan medan dan peningkatan tampilan 3D</strong><span class="intro">Hitung kemiringan permukaan dari data medan bawaan dan sinkronkan sorotan dengan profil serta peta 3D.</span></span><span class="state">Sebagian</span></summary>
+<section><p class="note">Medan 3D HD, garis kontur, profil dan gestur sudah ditambahkan. Lapisan kemiringan medan 2D serta verifikasi perangkat masih terbuka.</p>
+<h3>Rancangan</h3><p>Hitung per ubin sesuai resolusi sumber dan batasi ukuran cache. Gunakan indeks jalur yang sama untuk memilih titik di peta 3D dan grafik.</p>
+<h3>Cara menguji</h3><p>Bedakan kemiringan lereng dari kemiringan sepanjang GPX. Tandai area tanpa data dan hindari ketelitian semu saat diperbesar.</p>
+<h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/TerrainGrid.kt">TerrainGrid.kt</a> <a href="../../app/src/main/java/id/haula/trail/TerrainScene.kt">TerrainScene.kt</a> <a href="../../app/src/main/java/id/haula/trail/TerrainView.kt">TerrainView.kt</a> <a href="../../app/src/main/java/id/haula/trail/Relief.kt">Relief.kt</a> <a href="../../app/src/main/java/id/haula/trail/RouteIndex.kt">RouteIndex.kt</a></p>
+<h3>Rujukan</h3><ul><li><a href="RISET.md#d07">D07</a> · <a target="_blank" rel="noreferrer noopener" href="https://training.caltopo.com/all_users/tools/measure">CalTopo · informasi titik</a></li><li><a href="RISET.md#d08">D08</a> · <a target="_blank" rel="noreferrer noopener" href="https://training.caltopo.com/all_users/objects/existing-lines">CalTopo · profil dan medan</a></li></ul>
+</section></details></article>
+<article id="P07" data-kind="P" data-level="Besar" data-group="Perjalanan" data-source="gpxstudio/gpx.studio" data-status="Rencana">
+<details><summary><span class="code">P07</span><span class="summary"><small>Perjalanan <b> / </b> Besar</small><strong>Tracking pendakian beberapa hari</strong><span class="intro">Satukan sesi jalan, istirahat dan bermalam dalam satu perjalanan dengan laporan per hari.</span></span><span class="state">Rencana</span></summary>
+<section>
+<h3>Rancangan</h3><p>Kelompokkan beberapa sesi dengan identitas perjalanan yang sama. Pisahkan rekap harian dari data titik asli.</p>
+<h3>Cara menguji</h3><p>Uji lintas tengah malam dan buka ulang saat kemah. Jeda tidak menambah jarak dan jejak antarsesi tidak tersambung otomatis.</p>
+<h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/Models.kt">Models.kt</a> <a href="../../app/src/main/java/id/haula/trail/Storage.kt">Storage.kt</a> <a href="../../app/src/main/java/id/haula/trail/Journey.kt">Journey.kt</a> <a href="../../app/src/main/java/id/haula/trail/TrackService.kt">TrackService.kt</a> <a href="../../app/src/main/java/id/haula/trail/History.kt">History.kt</a> <a href="../../app/src/main/java/id/haula/trail/Backup.kt">Backup.kt</a></p>
+<h3>Rujukan</h3><ul><li><a href="RISET.md#d06">D06</a> · <a target="_blank" rel="noreferrer noopener" href="https://gpx.studio/help/toolbar/merge">gpx.studio · gabungkan berkas</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/gpxstudio/gpx.studio/blob/main/LICENSE">MIT</a></li></ul>
+</section></details></article>
+<article id="P08" data-kind="P" data-level="Sedang" data-group="Perjalanan" data-source="Dokumentasi" data-status="Rencana">
+<details><summary><span class="code">P08</span><span class="summary"><small>Perjalanan <b> / </b> Sedang</small><strong>Perhitungan waktu putar balik dinamis</strong><span class="intro">Bandingkan waktu pulang dari posisi terkini dengan target tiba, sisa cahaya dan cadangan pilihan pengguna.</span></span><span class="state">Rencana</span></summary>
+<section>
+<h3>Rancangan</h3><p>Tampilkan usulan batas baru disertai panjang rute pulang, waktu istirahat dan asumsi. Minta konfirmasi sebelum mengubah alarm yang dipasang.</p>
+<h3>Cara menguji</h3><p>Pertahankan alarm manual. Jika rute pulang terputus atau posisi sudah usang, jelaskan mengapa perkiraan belum tersedia.</p>
+<h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/RouteTiming.kt">RouteTiming.kt</a> <a href="../../app/src/main/java/id/haula/trail/Safety.kt">Safety.kt</a> <a href="../../app/src/main/java/id/haula/trail/FieldTools.kt">FieldTools.kt</a> <a href="../../app/src/main/java/id/haula/trail/TrackService.kt">TrackService.kt</a></p>
+<h3>Rujukan</h3><ul><li><a href="RISET.md#d19">D19</a> · <a target="_blank" rel="noreferrer noopener" href="https://www8.garmin.com/manuals/webhelp/GUID-BD965919-30AA-4EB5-95D7-A899658C50EB/EN-US/GUID-E3FEFEA4-EDF3-4257-8D38-DF3C15AEEB8F.html">Garmin Enduro · pengingat matahari terbenam</a></li></ul>
+</section></details></article>
+<article id="P09" data-kind="P" data-level="Besar" data-group="GPS dan rekaman" data-source="Dokumentasi" data-status="Rencana">
+<details><summary><span class="code">P09</span><span class="summary"><small>GPS dan rekaman <b> / </b> Besar</small><strong>Pemulihan rekaman ketika aplikasi berhenti mendadak</strong><span class="intro">Perluas pemulihan yang ada dengan pratinjau titik terakhir yang tersimpan, status jeda, durasi hilang dan pilihan lanjut atau akhiri.</span></span><span class="state">Rencana</span></summary>
+<section>
+<h3>Rancangan</h3><p>Gunakan titik terakhir yang sudah masuk penyimpanan dan status sesi yang tercatat. Uji proses mati dan pemulihan cadangan pada data sintetis.</p>
+<h3>Cara menguji</h3><p>Simulasikan proses terhenti dan HP menyala ulang. Rekaman sebelumnya utuh, tanpa titik ganda atau garis melintasi celah.</p>
+<h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/Storage.kt">Storage.kt</a> <a href="../../app/src/main/java/id/haula/trail/MainActivity.kt">MainActivity.kt</a> <a href="../../app/src/main/java/id/haula/trail/TrackService.kt">TrackService.kt</a> <a href="../../app/src/main/java/id/haula/trail/Backup.kt">Backup.kt</a></p>
+<h3>Rujukan</h3><ul><li><a href="RISET.md#d20">D20</a> · <a target="_blank" rel="noreferrer noopener" href="https://developer.android.com/develop/background-work/services/fgs/handle-user-stopping">Android · penghentian oleh pengguna</a></li></ul>
+</section></details></article>
+<article id="P10" data-kind="P" data-level="Sedang" data-group="Perjalanan" data-source="Dokumentasi" data-status="Rencana">
+<details><summary><span class="code">P10</span><span class="summary"><small>Perjalanan <b> / </b> Sedang</small><strong>Dashboard tracking yang bisa kamu susun sendiri</strong><span class="intro">Pilih angka yang ditampilkan, urutan, ukuran dan tata letak untuk tiap mode jalan.</span></span><span class="state">Rencana</span></summary>
+<section>
+<h3>Rancangan</h3><p>Sediakan urutan kartu per profil jalan. Jika tidak ada pilihan, pertahankan tampilan yang sudah dipakai.</p>
+<h3>Cara menguji</h3><p>Uji layar kecil dan mendatar. Kualitas posisi, jeda dan kendali berhenti tetap dapat dijangkau. Sediakan pengaturan ulang.</p>
+<h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/Tracking.kt">Tracking.kt</a> <a href="../../app/src/main/java/id/haula/trail/Models.kt">Models.kt</a> <a href="../../app/src/main/java/id/haula/trail/Personal.kt">Personal.kt</a></p>
+<h3>Rujukan</h3><ul><li><a href="RISET.md#d05">D05</a> · <a target="_blank" rel="noreferrer noopener" href="https://docs.locusmap.app/doku.php?id=manual%3Auser_guide%3Atracks%3Arecording%3Atrainingmanager">Locus Map · laporan berkala</a></li></ul>
+</section></details></article>
+<article id="B01" data-kind="B" data-level="Sedang" data-group="GPS dan rekaman" data-source="Dokumentasi|barbeau/gpstest" data-status="Rencana">
+<details><summary><span class="code">B01</span><span class="summary"><small>GPS dan rekaman <b> / </b> Sedang</small><strong>Tandai pos dari beberapa bacaan GPS</strong><span class="intro">Saat berhenti di pos atau lokasi kemah, ambil beberapa sampel sebelum menyimpan satu penanda. Tampilkan jumlah, sebaran dan umur sampel.</span></span><span class="state">Rencana</span></summary>
+<section>
+<h3>Rancangan</h3><p>Ambil posisi segar selama pengguna diam. Tampilkan perkiraan pusat dan sebaran. Simpan setelah konfirmasi, tanpa menambah jarak atau mengubah jejak.</p>
+<h3>Cara menguji</h3><p>Tanpa posisi, tombol simpan hasil otomatis tetap nonaktif. Satu bacaan tidak disebut rata-rata. Sebaran kecil tidak berarti posisi pasti akurat.</p>
+<h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/LocationSearch.kt">LocationSearch.kt</a> <a href="../../app/src/main/java/id/haula/trail/Acquisition.kt">Acquisition.kt</a> <a href="../../app/src/main/java/id/haula/trail/Routes.kt">Routes.kt</a> <a href="../../app/src/main/java/id/haula/trail/SignalStatus.kt">SignalStatus.kt</a></p>
+<h3>Rujukan</h3><ul><li><a href="RISET.md#d01">D01</a> · <a target="_blank" rel="noreferrer noopener" href="https://www8.garmin.com/manuals/webhelp/GUID-5724F4C0-7557-4C51-BF07-54A567FA4600/EN-US/GUID-DC65C2FC-0EA3-4182-9B6D-8DB8E4125B56.html">Garmin GPSMAP 67 · rata-rata waypoint</a></li><li><a href="RISET.md#g02">G02</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/barbeau/gpstest/blob/master/ACCURACY.md#L1-L18">GPSTest · titik acuan</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/barbeau/gpstest/blob/master/LICENSE">Apache-2.0</a></li><li><a href="RISET.md#d13">D13</a> · <a target="_blank" rel="noreferrer noopener" href="https://developer.android.com/reference/android/location/Location">Android · akurasi posisi</a></li></ul>
+</section></details></article>
+<article id="B02" data-kind="B" data-level="Sedang" data-group="GPS dan rekaman" data-source="OSMAndApp/OsmAnd|barbeau/gpstest" data-status="Rencana">
+<details><summary><span class="code">B02</span><span class="summary"><small>GPS dan rekaman <b> / </b> Sedang</small><strong>Tinjau titik GPS yang tersaring</strong><span class="intro">Ketuk lonjakan pada riwayat untuk melihat waktu, perkiraan akurasi, kecepatan dan alasan penyaringan.</span></span><span class="state">Rencana</span></summary>
+<section>
+<h3>Rancangan</h3><p>Baca sampel lokal yang tersedia dan sediakan perbandingan jejak tersimpan dengan simulasi ambang lain. Batasi simulasi pada laporan.</p>
+<h3>Cara menguji</h3><p>Mengubah ambang pratinjau tidak mengubah sampel asli, total perjalanan, filter saat merekam, atau ekspor standar. Periode tanpa data terlihat sebagai celah.</p>
+<h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/Storage.kt">Storage.kt</a> <a href="../../app/src/main/java/id/haula/trail/History.kt">History.kt</a> <a href="../../app/src/main/java/id/haula/trail/RouteChart.kt">RouteChart.kt</a> <a href="../../app/src/main/java/id/haula/trail/TrackService.kt">TrackService.kt</a></p>
+<h3>Rujukan</h3><ul><li><a href="RISET.md#d02">D02</a> · <a target="_blank" rel="noreferrer noopener" href="https://osmand.net/docs/user/map/tracks/track-context-menu/?current-os=android">OsmAnd · filter GPS</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/osmandapp/OsmAnd/blob/master/LICENSE">GPL-3.0</a></li><li><a href="RISET.md#g01">G01</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/barbeau/gpstest/blob/master/LOGGING.md#L22-L41">GPSTest · catatan penerimaan</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/barbeau/gpstest/blob/master/LICENSE">Apache-2.0</a></li></ul>
+</section></details></article>
+<article id="B03" data-kind="B" data-level="Ringan" data-group="GPS dan rekaman" data-source="kylecorry31/Trail-Sense" data-status="Rencana">
+<details><summary><span class="code">B03</span><span class="summary"><small>GPS dan rekaman <b> / </b> Ringan</small><strong>Catat lokasi terakhir ada sinyal seluler</strong><span class="intro">Saat masih mendapat sinyal telepon, tekan satu tombol untuk menandai tempat dan jamnya. Ini berguna saat kembali menyusuri jalur yang sama.</span></span><span class="state">Rencana</span></summary>
+<section>
+<h3>Rancangan</h3><p>Gunakan penanda pribadi bertanggal dan konfirmasi manual. Jika GPS usang, minta lokasi dari peta. Tidak perlu membaca status kartu SIM.</p>
+<h3>Cara menguji</h3><p>Saat sinyal seluler hilang, penanda tetap dapat dibuka offline. Tulis waktu pengamatan dan jangan menyatakan sinyal masih tersedia sekarang.</p>
+<h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/Tracking.kt">Tracking.kt</a> <a href="../../app/src/main/java/id/haula/trail/Models.kt">Models.kt</a> <a href="../../app/src/main/java/id/haula/trail/Routes.kt">Routes.kt</a> <a href="../../app/src/main/java/id/haula/trail/MapUI.kt">MapUI.kt</a></p>
+<h3>Rujukan</h3><ul><li><a href="RISET.md#g03">G03</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/kylecorry31/Trail-Sense/blob/main/site/src/user-guide/guide_tool_paths.md#L36-L39">Trail Sense · lintasan</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/kylecorry31/Trail-Sense/blob/main/LICENSE">MIT</a></li></ul>
+</section></details></article>
+<article id="B04" data-kind="B" data-level="Sedang" data-group="Perjalanan" data-source="Dokumentasi" data-status="Rencana">
+<details><summary><span class="code">B04</span><span class="summary"><small>Perjalanan <b> / </b> Sedang</small><strong>Peringatan saat dekat titik pribadi</strong><span class="intro">Pilih penanda pribadi yang ingin diingatkan, misalnya simpang atau lokasi air, meski sedang merekam tanpa GPX.</span></span><span class="state">Rencana</span></summary>
+<section>
+<h3>Rancangan</h3><p>Selama rekaman aktif gunakan posisi segar, radius pilihan, dan batas keluar yang lebih besar dari batas masuk. Sediakan mode satu kali dan jeda ulang.</p>
+<h3>Cara menguji</h3><p>Jangan bunyikan peringatan berulang saat posisi melompat di batas radius. Peringatan menunjukkan kedekatan garis lurus, bukan akses ke lokasi.</p>
+<h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/TrackService.kt">TrackService.kt</a> <a href="../../app/src/main/java/id/haula/trail/FieldTools.kt">FieldTools.kt</a> <a href="../../app/src/main/java/id/haula/trail/Safety.kt">Safety.kt</a> <a href="../../app/src/main/java/id/haula/trail/Models.kt">Models.kt</a></p>
+<h3>Rujukan</h3><ul><li><a href="RISET.md#d04">D04</a> · <a target="_blank" rel="noreferrer noopener" href="https://docs.locusmap.app/doku.php/manual%3Auser_guide%3Afunctions%3Apoi_alert">Locus Map · alarm titik</a></li></ul>
+</section></details></article>
+<article id="B05" data-kind="B" data-level="Ringan" data-group="Peta dan medan" data-source="google/open-location-code" data-status="Rencana">
+<details><summary><span class="code">B05</span><span class="summary"><small>Peta dan medan <b> / </b> Ringan</small><strong>Plus Code lengkap untuk lokasi</strong><span class="intro">Ketik kode lokasi lengkap untuk melihat kotak area di peta atau salin kode lokasi pos tanpa layanan pencarian alamat.</span></span><span class="state">Rencana</span></summary>
+<section>
+<h3>Rancangan</h3><p>Konversi lokal dua arah berdasarkan spesifikasi. Tampilkan batas area dan pusatnya. Versi awal menolak kode pendek yang tidak punya acuan.</p>
+<h3>Cara menguji</h3><p>Uji contoh standar, titik di batas sel dan kode salah. Konversi balik harus menghasilkan area yang memuat titik awal. Jangan menyalin ke papan klip tanpa tindakan pengguna.</p>
+<h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/MapSearch.kt">MapSearch.kt</a> <a href="../../app/src/main/java/id/haula/trail/FieldKit.kt">FieldKit.kt</a> <a href="../../app/src/main/java/id/haula/trail/GeoTools.kt">GeoTools.kt</a></p>
+<h3>Rujukan</h3><ul><li><a href="RISET.md#g08">G08</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/google/open-location-code/blob/main/README.md#L7-L28">Open Location Code · Plus Code</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/google/open-location-code/blob/main/LICENSE">Apache-2.0</a></li></ul>
+</section></details></article>
+<article id="B06" data-kind="B" data-level="Ringan" data-group="Jalur dan GPX" data-source="rotadsr/web-gpx-library|GSUI5051/TrailScope" data-status="Tersedia">
+<details><summary><span class="code">B06</span><span class="summary"><small>Jalur dan GPX <b> / </b> Ringan</small><strong>Pos langsung di grafik elevasi</strong><span class="intro">Lihat posisi tiap pos pada profil. Ketuk tanda pos untuk memeriksa jarak, elevasi, dan letaknya di peta.</span></span><span class="state">Tersedia</span></summary>
+<section><p class="note">Profil Jelajahi Jalur menampilkan penanda pos dan tombol nama pos. Ketukan memindahkan pilihan di peta. Ruas menyaring pos menurut segmen dan jarak.</p>
+<h3>Rancangan</h3><p>Gunakan proyeksi pos yang sudah dihitung untuk tab Pos. Gambar tanda berdasarkan jarak dan segmen, lalu kelompokkan label yang bertumpuk.</p>
+<h3>Cara menguji</h3><p>Pada GPX simulasi, Pos Cemara berada di S1 dan Batu besar di S2. Ketika S2 diperbesar, hanya penanda S2 yang aktif. Ketukan memindahkan kursor yang sama di peta.</p>
+<h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/RouteChart.kt">RouteChart.kt</a> <a href="../../app/src/main/java/id/haula/trail/RouteExplorer.kt">RouteExplorer.kt</a> <a href="../../app/src/main/java/id/haula/trail/Navigation.kt">Navigation.kt</a> <a href="../../app/src/main/java/id/haula/trail/FieldTools.kt">FieldTools.kt</a></p>
+<h3>Rujukan</h3><ul><li><a href="RISET.md#g13">G13</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/rotadsr/web-gpx-library/blob/main/README.md#L112-L115">GPX Library · pos di grafik</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/rotadsr/web-gpx-library/blob/main/LICENSE">MIT</a></li><li><a href="RISET.md#g15">G15</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/GSUI5051/TrailScope/blob/main/README.md#L70-L72">TrailScope · statistik per bagian</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/GSUI5051/TrailScope/blob/main/LICENSE">MIT</a></li></ul>
+</section></details></article>
+<article id="B07" data-kind="B" data-level="Sedang" data-group="Jalur dan GPX" data-source="GSUI5051/TrailScope|Dokumentasi" data-status="Rencana">
+<details><summary><span class="code">B07</span><span class="summary"><small>Jalur dan GPX <b> / </b> Sedang</small><strong>Ruas otomatis antarpos dan perubahan lereng</strong><span class="intro">Pilih pembagian dari pos ke pos atau dari satu perubahan lereng ke perubahan berikutnya, selain jarak tetap yang sudah ada.</span></span><span class="state">Rencana</span></summary>
+<section>
+<h3>Rancangan</h3><p>Tambahkan pilihan ke tab Ruas. Gunakan batas segmen GPX sebagai pemisah wajib. Abaikan lonjakan kecil saat membentuk ruas dari perubahan lereng.</p>
+<h3>Cara menguji</h3><p>Jumlah panjang semua ruas sama dengan panjang jalur valid. Pos yang berjauhan di dua sisi celah tidak pernah diberi waktu lintas penghubung.</p>
+<h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/RouteIndex.kt">RouteIndex.kt</a> <a href="../../app/src/main/java/id/haula/trail/RoutePanels.kt">RoutePanels.kt</a> <a href="../../app/src/main/java/id/haula/trail/FieldTools.kt">FieldTools.kt</a></p>
+<h3>Rujukan</h3><ul><li><a href="RISET.md#g15">G15</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/GSUI5051/TrailScope/blob/main/README.md#L70-L72">TrailScope · statistik per bagian</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/GSUI5051/TrailScope/blob/main/LICENSE">MIT</a></li><li><a href="RISET.md#d08">D08</a> · <a target="_blank" rel="noreferrer noopener" href="https://training.caltopo.com/all_users/objects/existing-lines">CalTopo · profil dan medan</a></li></ul>
+</section></details></article>
+<article id="B08" data-kind="B" data-level="Sedang" data-group="Jalur dan GPX" data-source="rotadsr/web-gpx-library" data-status="Rencana">
+<details><summary><span class="code">B08</span><span class="summary"><small>Jalur dan GPX <b> / </b> Sedang</small><strong>Bandingkan profil beberapa alternatif</strong><span class="intro">Bandingkan dua atau tiga rute menuju puncak pada satu grafik. Pilih sumbu kilometer atau persentase progres.</span></span><span class="state">Rencana</span></summary>
+<section>
+<h3>Rancangan</h3><p>Perluas perbandingan dua jalur yang ada. Beri warna dan pola tiap rute, legenda yang bisa dimatikan, serta pilihan menyorot ruas. Jangan menganggap persentase sama berarti posisi geografis sama.</p>
+<h3>Cara menguji</h3><p>Uji jalur berbeda panjang dan elevasi yang kosong. Sumbu persentase tidak mengubah jarak, profil asli, atau estimasi waktu.</p>
+<h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/Routes.kt">Routes.kt</a> <a href="../../app/src/main/java/id/haula/trail/RouteChart.kt">RouteChart.kt</a> <a href="../../app/src/main/java/id/haula/trail/RouteIndex.kt">RouteIndex.kt</a> <a href="../../app/src/main/java/id/haula/trail/MapUI.kt">MapUI.kt</a></p>
+<h3>Rujukan</h3><ul><li><a href="RISET.md#g12">G12</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/rotadsr/web-gpx-library/blob/main/README.md#L104-L110">GPX Library · beberapa jalur</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/rotadsr/web-gpx-library/blob/main/LICENSE">MIT</a></li></ul>
+</section></details></article>
+<article id="B09" data-kind="B" data-level="Sedang" data-group="Jalur dan GPX" data-source="kylecorry31/Trail-Sense" data-status="Rencana">
+<details><summary><span class="code">B09</span><span class="summary"><small>Jalur dan GPX <b> / </b> Sedang</small><strong>Sunting titik di tengah sketsa</strong><span class="intro">Geser, sisipkan, atau hapus satu titik yang salah tanpa membatalkan seluruh sketsa. Pembesar membantu saat jari menutupi peta.</span></span><span class="state">Rencana</span></summary>
+<section>
+<h3>Rancangan</h3><p>Masuk ke mode sunting melalui tekan lama. Selama titik dipilih, tunjukkan pembesar dan tombol selesai. Di luar mode ini, geser harus tetap menggerakkan peta.</p>
+<h3>Cara menguji</h3><p>Pindahkan titik kedua dari lima, batalkan lalu ulangi. Empat titik lain tidak berubah. Setelah selesai, geser dan cubit peta berfungsi seperti semula.</p>
+<h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/Measure.kt">Measure.kt</a> <a href="../../app/src/main/java/id/haula/trail/MeasureScreen.kt">MeasureScreen.kt</a> <a href="../../app/src/main/java/id/haula/trail/MapEngine.kt">MapEngine.kt</a></p>
+<h3>Rujukan</h3><ul><li><a href="RISET.md#g05">G05</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/kylecorry31/Trail-Sense/blob/main/site/src/user-guide/guide_tool_map.md#L57-L68">Trail Sense · sketsa</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/kylecorry31/Trail-Sense/blob/main/LICENSE">MIT</a></li></ul>
+</section></details></article>
+<article id="B10" data-kind="B" data-level="Sedang" data-group="Jalur dan GPX" data-source="gpxstudio/gpx.studio|rotadsr/web-gpx-library" data-status="Rencana">
+<details><summary><span class="code">B10</span><span class="summary"><small>Jalur dan GPX <b> / </b> Sedang</small><strong>Gabung GPX tanpa menyambung celah</strong><span class="intro">Satukan file jalur naik, menuju kemah, dan pulang sebagai satu salinan multi-segmen. Atur urutannya sebelum menyimpan.</span></span><span class="state">Rencana</span></summary>
+<section>
+<h3>Rancangan</h3><p>Pertahankan semua penanda, waktu, elevasi dan penanda awal segmen. Periksa batas jumlah titik termasuk waypoint agar salinan dapat diimpor kembali.</p>
+<h3>Cara menguji</h3><p>Gabungkan dua ujung yang jauh, ekspor lalu impor ulang. Jarak perpindahan yang tidak direkam tidak ikut dihitung. Jika batas terlampaui, hentikan tanpa memotong titik.</p>
+<h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/Gpx.kt">Gpx.kt</a> <a href="../../app/src/main/java/id/haula/trail/Routes.kt">Routes.kt</a> <a href="../../app/src/main/java/id/haula/trail/RouteIndex.kt">RouteIndex.kt</a> <a href="../../app/src/main/java/id/haula/trail/Models.kt">Models.kt</a></p>
+<h3>Rujukan</h3><ul><li><a href="RISET.md#d06">D06</a> · <a target="_blank" rel="noreferrer noopener" href="https://gpx.studio/help/toolbar/merge">gpx.studio · gabungkan berkas</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/gpxstudio/gpx.studio/blob/main/LICENSE">MIT</a></li><li><a href="RISET.md#g12">G12</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/rotadsr/web-gpx-library/blob/main/README.md#L104-L110">GPX Library · beberapa jalur</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/rotadsr/web-gpx-library/blob/main/LICENSE">MIT</a></li></ul>
+</section></details></article>
+<article id="B11" data-kind="B" data-level="Sedang" data-group="Peta dan medan" data-source="andreynovikov/trekarta|rotadsr/web-gpx-library|Dokumentasi" data-status="Tersedia">
+<details><summary><span class="code">B11</span><span class="summary"><small>Peta dan medan <b> / </b> Sedang</small><strong>Bedakan tangga dan jembatan di peta</strong><span class="intro">Pada zoom dekat, kenali tangga melalui garis berpalang dan jembatan melalui garis ganda. Ketuk untuk melihat atribut peta.</span></span><span class="state">Tersedia</span></summary>
+<section><p class="note">Pada z16–19 dan pembesaran akhir z20, tangga memakai palang dan jembatan memakai garis ganda. Ketukan dekat atribut menampilkan keterangannya jika garis tidak didahului pilihan GPX atau penanda.</p>
+<h3>Rancangan</h3><p>Baca atribut garis dari ubin yang sudah dimuat. Pertahankan prioritas garis GPX dan batas penyorotan privat. Gunakan gaya yang tetap terbaca pada mode malam.</p>
+<h3>Cara menguji</h3><p>Uji ubin bersebelahan, putaran dan dua tingkat zoom. Hindari label ganda pada sambungan ubin. Gambar harus berhenti berubah setelah interaksi selesai.</p>
+<h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/TrailLines.kt">TrailLines.kt</a> <a href="../../app/src/main/java/id/haula/trail/MapSymbols.kt">MapSymbols.kt</a> <a href="../../app/src/main/java/id/haula/trail/MapEngine.kt">MapEngine.kt</a> <a href="../../app/src/main/java/id/haula/trail/NationalMap.kt">NationalMap.kt</a></p>
+<h3>Rujukan</h3><ul><li><a href="RISET.md#g10">G10</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/andreynovikov/trekarta/blob/master/README.md#L15-L32">Trekarta · mode pendakian</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/andreynovikov/trekarta/blob/master/LICENSE">GPL-3.0</a></li><li><a href="RISET.md#g11">G11</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/rotadsr/web-gpx-library/blob/main/README.md#L25-L34">GPX Library · informasi medan</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/rotadsr/web-gpx-library/blob/main/LICENSE">MIT</a></li><li><a href="RISET.md#d16">D16</a> · <a target="_blank" rel="noreferrer noopener" href="https://wiki.openstreetmap.org/wiki/Tag:highway%3Dsteps">OpenStreetMap · tangga</a></li><li><a href="RISET.md#d17">D17</a> · <a target="_blank" rel="noreferrer noopener" href="https://wiki.openstreetmap.org/wiki/Key:bridge">OpenStreetMap · jembatan</a></li></ul>
+</section></details></article>
+<article id="B12" data-kind="B" data-level="Sedang" data-group="Peta dan medan" data-source="rotadsr/web-gpx-library|Dokumentasi" data-status="Sebagian">
+<details><summary><span class="code">B12</span><span class="summary"><small>Peta dan medan <b> / </b> Sedang</small><strong>Periksa batas akses di dekat GPX</strong><span class="intro">Tampilkan ruas sekitar GPX yang ditandai privat atau akses khusus tujuan. Bedakan atribut yang terpetakan dari izin pendakian aktual.</span></span><span class="state">Sebagian</span></summary>
+<section><p class="note">Ketuk dekat ruas untuk melihat tanda privat, larangan atau akses khusus tujuan jika tersedia. Pemeriksaan otomatis sepanjang GPX masih direncanakan.</p>
+<h3>Rancangan</h3><p>Penyorotan Haula sudah melewati garis privat. Tambahkan panel inspeksi dan tanda khusus tanpa membuat ruas itu tampak sebagai jalur yang disarankan.</p>
+<h3>Cara menguji</h3><p>Jika jalan privat sejajar dengan GPX, jangan menyatakan pengguna melewatinya tanpa kecocokan yang jelas. Sediakan status “akses tidak diketahui” saat data kosong.</p>
+<h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/TrailLines.kt">TrailLines.kt</a> <a href="../../app/src/main/java/id/haula/trail/NationalMap.kt">NationalMap.kt</a> <a href="../../app/src/main/java/id/haula/trail/RouteExplorer.kt">RouteExplorer.kt</a> <a href="../../app/src/main/java/id/haula/trail/AlongRoute.kt">AlongRoute.kt</a></p>
+<h3>Rujukan</h3><ul><li><a href="RISET.md#g11">G11</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/rotadsr/web-gpx-library/blob/main/README.md#L25-L34">GPX Library · informasi medan</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/rotadsr/web-gpx-library/blob/main/LICENSE">MIT</a></li><li><a href="RISET.md#d14">D14</a> · <a target="_blank" rel="noreferrer noopener" href="https://wiki.openstreetmap.org/wiki/Key:access">OpenStreetMap · akses</a></li></ul>
+</section></details></article>
+<article id="B13" data-kind="B" data-level="Besar" data-group="Peta dan medan" data-source="rotadsr/web-gpx-library|Dokumentasi" data-status="Rencana">
+<details><summary><span class="code">B13</span><span class="summary"><small>Peta dan medan <b> / </b> Besar</small><strong>Tinjau perpotongan jalur dan anak sungai</strong><span class="intro">Sebelum berangkat, lihat calon perpotongan GPX dengan garis anak sungai. Ketuk satu lokasi untuk melihat peta di sekitarnya.</span></span><span class="state">Rencana</span></summary>
+<section>
+<h3>Rancangan</h3><p>Periksa hanya ubin di sekitar jalur. Gabungkan hasil di tepi ubin dan tampilkan informasi jembatan jika atributnya berkaitan. Cakupan aliran air tidak merata.</p>
+<h3>Cara menguji</h3><p>Lewati celah GPX dan dua garis yang sekadar berdekatan. Tanpa atribut jembatan, tampilkan “jembatan belum diketahui”. Jangan menyimpulkan debit, kelayakan menyeberang atau ketersediaan air.</p>
+<h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/NationalMap.kt">NationalMap.kt</a> <a href="../../app/src/main/java/id/haula/trail/TrailLines.kt">TrailLines.kt</a> <a href="../../app/src/main/java/id/haula/trail/RouteIndex.kt">RouteIndex.kt</a> <a href="../../app/src/main/java/id/haula/trail/AlongRoute.kt">AlongRoute.kt</a></p>
+<h3>Rujukan</h3><ul><li><a href="RISET.md#g11">G11</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/rotadsr/web-gpx-library/blob/main/README.md#L25-L34">GPX Library · informasi medan</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/rotadsr/web-gpx-library/blob/main/LICENSE">MIT</a></li><li><a href="RISET.md#d17">D17</a> · <a target="_blank" rel="noreferrer noopener" href="https://wiki.openstreetmap.org/wiki/Key:bridge">OpenStreetMap · jembatan</a></li></ul>
+</section></details></article>
+<article id="B14" data-kind="B" data-level="Ringan" data-group="Peta dan medan" data-source="OSMAndApp/OsmAnd" data-status="Tersedia">
+<details><summary><span class="code">B14</span><span class="summary"><small>Peta dan medan <b> / </b> Ringan</small><strong>Lingkar jarak dari pusat peta</strong><span class="intro">Tampilkan cincin jarak dari posisi pilihan, misalnya 100, 250 dan 500 meter, ketika mencari lokasi sekitar pos atau kemah.</span></span><span class="state">Tersedia</span></summary>
+<section><p class="note">Aktifkan Lingkar jarak di Lapisan peta. Dua lingkaran muncul dari z11 dan mengikuti skala di pusat peta.</p>
+<h3>Rancangan</h3><p>Tambahkan lingkaran opsional pada bidikan pusat peta. Skala mengikuti lintang dan zoom. Bedakan jarak lurus dari jarak menyusuri GPX.</p>
+<h3>Cara menguji</h3><p>Bandingkan satu titik pada cincin dengan alat Ukur pada beberapa skala. Ukuran tetap sesuai setelah rotasi dan pusat peta tidak kembali ke GPS saat digeser.</p>
+<h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/MapEngine.kt">MapEngine.kt</a> <a href="../../app/src/main/java/id/haula/trail/MapProbe.kt">MapProbe.kt</a> <a href="../../app/src/main/java/id/haula/trail/GeoTools.kt">GeoTools.kt</a> <a href="../../app/src/main/java/id/haula/trail/Measure.kt">Measure.kt</a></p>
+<h3>Rujukan</h3><ul><li><a href="RISET.md#d03">D03</a> · <a target="_blank" rel="noreferrer noopener" href="https://osmand.net/docs/user/widgets/radius-ruler/">OsmAnd · penggaris radial</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/osmandapp/OsmAnd/blob/master/LICENSE">GPL-3.0</a></li></ul>
+</section></details></article>
+<article id="B15" data-kind="B" data-level="Sedang" data-group="Peta dan medan" data-source="Dokumentasi" data-status="Rencana">
+<details><summary><span class="code">B15</span><span class="summary"><small>Peta dan medan <b> / </b> Sedang</small><strong>Arah hadap lereng di titik bidik</strong><span class="intro">Lihat arah perkiraan turunnya permukaan tanah di satu titik, beserta jarak antarsampel medan.</span></span><span class="state">Rencana</span></summary>
+<section>
+<h3>Rancangan</h3><p>Hitung arah penurunan dari elevasi titik sekitar pusat. Bedakan arah lereng dari arah kompas HP dan arah jalan. Tidak perlu menambah ubin nasional.</p>
+<h3>Cara menguji</h3><p>Uji permukaan miring ke timur, lereng datar dan batas data. Jika sampel tidak cukup atau hampir datar, tampilkan “arah belum dapat ditentukan”.</p>
+<h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/TerrainGrid.kt">TerrainGrid.kt</a> <a href="../../app/src/main/java/id/haula/trail/MapProbe.kt">MapProbe.kt</a> <a href="../../app/src/main/java/id/haula/trail/FieldKit.kt">FieldKit.kt</a> <a href="../../app/src/main/java/id/haula/trail/TerrainScene.kt">TerrainScene.kt</a></p>
+<h3>Rujukan</h3><ul><li><a href="RISET.md#d07">D07</a> · <a target="_blank" rel="noreferrer noopener" href="https://training.caltopo.com/all_users/tools/measure">CalTopo · informasi titik</a></li><li><a href="RISET.md#d08">D08</a> · <a target="_blank" rel="noreferrer noopener" href="https://training.caltopo.com/all_users/objects/existing-lines">CalTopo · profil dan medan</a></li></ul>
+</section></details></article>
+<article id="B16" data-kind="B" data-level="Ringan" data-group="Jalur dan GPX" data-source="OpenTracksApp/OpenTracks" data-status="Rencana">
+<details><summary><span class="code">B16</span><span class="summary"><small>Jalur dan GPX <b> / </b> Ringan</small><strong>Peringatan GPX ganda saat impor</strong><span class="intro">Kenali berkas yang sudah pernah disimpan meski nama filenya berubah. Tawarkan buka jalur yang ada atau simpan salinan.</span></span><span class="state">Rencana</span></summary>
+<section>
+<h3>Rancangan</h3><p>Bandingkan urutan koordinat, awal segmen, waktu dan atribut penting. Gunakan identitas ekspor jika tersedia, lalu periksa isi dan perbedaan waypoint.</p>
+<h3>Cara menguji</h3><p>File identik yang diganti nama memicu peringatan. Arah terbalik, waktu baru atau pos tambahan tidak boleh ditimpa maupun disatukan diam-diam.</p>
+<h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/Gpx.kt">Gpx.kt</a> <a href="../../app/src/main/java/id/haula/trail/MainActivity.kt">MainActivity.kt</a> <a href="../../app/src/main/java/id/haula/trail/Routes.kt">Routes.kt</a> <a href="../../app/src/main/java/id/haula/trail/Models.kt">Models.kt</a></p>
+<h3>Rujukan</h3><ul><li><a href="RISET.md#g09">G09</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/OpenTracksApp/OpenTracks/blob/main/README.md#L64-L74">OpenTracks · identitas ekspor</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/OpenTracksApp/OpenTracks/blob/main/LICENSE">Apache-2.0</a></li></ul>
+</section></details></article>
+<article id="B17" data-kind="B" data-level="Sedang" data-group="Jalur dan GPX" data-source="rotadsr/web-gpx-library" data-status="Rencana">
+<details><summary><span class="code">B17</span><span class="summary"><small>Jalur dan GPX <b> / </b> Sedang</small><strong>Zona privasi sebelum ekspor GPX</strong><span class="intro">Tentukan area pribadi berbentuk lingkaran. Lihat bagian yang akan dihapus dari salinan GPX. Pengguna juga bisa memilih menyembunyikan waktu dan catatan.</span></span><span class="state">Rencana</span></summary>
+<section>
+<h3>Rancangan</h3><p>Periksa juga garis yang melintasi area walau kedua ujungnya di luar. Pisahkan segmen dan hapus waypoint sensitif dari salinan. Jangan sertakan pusat zona atau nama sensitif dalam metadata.</p>
+<h3>Cara menguji</h3><p>Buka ulang salinan uji. Tidak ada titik, garis penghubung, waypoint, atau teks yang dipilih untuk disembunyikan. Jika semua titik hilang, batalkan ekspor. File asli tetap utuh.</p>
+<h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/Gpx.kt">Gpx.kt</a> <a href="../../app/src/main/java/id/haula/trail/History.kt">History.kt</a> <a href="../../app/src/main/java/id/haula/trail/Routes.kt">Routes.kt</a> <a href="../../app/src/main/java/id/haula/trail/MapUI.kt">MapUI.kt</a></p>
+<h3>Rujukan</h3><ul><li><a href="RISET.md#g14">G14</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/rotadsr/web-gpx-library/blob/main/README.md#L156-L170">GPX Library · zona privasi</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/rotadsr/web-gpx-library/blob/main/LICENSE">MIT</a></li></ul>
+</section></details></article>
+<article id="B18" data-kind="B" data-level="Ringan" data-group="Peta dan medan" data-source="kylecorry31/Trail-Sense" data-status="Rencana">
+<details><summary><span class="code">B18</span><span class="summary"><small>Peta dan medan <b> / </b> Ringan</small><strong>Kelompok penanda per gunung</strong><span class="intro">Kelompokkan pos, tempat parkir dan titik lain per gunung atau perjalanan. Tampilkan satu kelompok tanpa menghapus sisanya.</span></span><span class="state">Rencana</span></summary>
+<section>
+<h3>Rancangan</h3><p>Gunakan identitas penanda untuk keanggotaan kelompok. Mulai dengan pengelompokan yang sudah dapat diturunkan dari perjalanan, lalu simpan pilihan pribadi sebagai data opsional.</p>
+<h3>Cara menguji</h3><p>Menonaktifkan satu kelompok tidak menghilangkan tujuan navigasi aktif. Cadangan lama tetap terbaca dan penanda tanpa kelompok tetap terlihat.</p>
+<h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/Models.kt">Models.kt</a> <a href="../../app/src/main/java/id/haula/trail/Routes.kt">Routes.kt</a> <a href="../../app/src/main/java/id/haula/trail/MapUI.kt">MapUI.kt</a> <a href="../../app/src/main/java/id/haula/trail/Backup.kt">Backup.kt</a></p>
+<h3>Rujukan</h3><ul><li><a href="RISET.md#g04">G04</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/kylecorry31/Trail-Sense/blob/main/site/src/user-guide/guide_tool_beacons.md#L85-L93">Trail Sense · penanda</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/kylecorry31/Trail-Sense/blob/main/LICENSE">MIT</a></li></ul>
+</section></details></article>
+<article id="B19" data-kind="B" data-level="Sedang" data-group="Peralatan dan riwayat" data-source="JulianFreu/footprints" data-status="Rencana">
+<details><summary><span class="code">B19</span><span class="summary"><small>Peralatan dan riwayat <b> / </b> Sedang</small><strong>Putar ulang dua pendakian bersamaan</strong><span class="intro">Bandingkan dua rekaman di jalur yang sama, dimulai dari menit nol. Lihat bagian ketika waktu perjalanan mulai berbeda.</span></span><span class="state">Rencana</span></summary>
+<section>
+<h3>Rancangan</h3><p>Gunakan waktu relatif pada setiap rekaman. Sediakan pilihan untuk menyertakan jeda. Informasi yang hilang tidak diisi dengan posisi rekaan.</p>
+<h3>Cara menguji</h3><p>Uji durasi berbeda dan satu rekaman yang terputus. Penanda berhenti pada titik terakhir tiap sesi. Jika tidak ada waktu yang valid, nonaktifkan pemutaran berdasarkan waktu.</p>
+<h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/History.kt">History.kt</a> <a href="../../app/src/main/java/id/haula/trail/MapEngine.kt">MapEngine.kt</a> <a href="../../app/src/main/java/id/haula/trail/RouteChart.kt">RouteChart.kt</a> <a href="../../app/src/main/java/id/haula/trail/RouteIndex.kt">RouteIndex.kt</a></p>
+<h3>Rujukan</h3><ul><li><a href="RISET.md#g16">G16</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/JulianFreu/footprints/blob/main/README.md#L6-L14">Footprints · putar ulang</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/JulianFreu/footprints/blob/main/LICENSE">MIT</a></li></ul>
+</section></details></article>
+<article id="B20" data-kind="B" data-level="Sedang" data-group="Peralatan dan riwayat" data-source="kylecorry31/Trail-Sense" data-status="Rencana">
+<details><summary><span class="code">B20</span><span class="summary"><small>Peralatan dan riwayat <b> / </b> Sedang</small><strong>Perkirakan tinggi objek dengan klinometer</strong><span class="intro">Masukkan jarak mendatar dan ukur sudut ke dasar serta puncak objek. Lihat sketsa sederhana dan perkiraan tinggi.</span></span><span class="state">Rencana</span></summary>
+<section>
+<h3>Rancangan</h3><p>Klinometer sekarang hanya menampilkan besar kemiringan HP. Tambahkan acuan arah bidik beserta tanda atas dan bawah, lalu tahan dua bacaan. Sediakan masukan manual.</p>
+<h3>Cara menguji</h3><p>Uji objek virtual dengan sudut atas 45°, dasar 0° dan jarak 10 m. Hasil mendekati 10 m. Tolak jarak nol dan sudut sangat dekat vertikal.</p>
+<h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/FieldSensors.kt">FieldSensors.kt</a> <a href="../../app/src/main/java/id/haula/trail/FieldMath.kt">FieldMath.kt</a> <a href="../../app/src/main/java/id/haula/trail/FieldKit.kt">FieldKit.kt</a></p>
+<h3>Rujukan</h3><ul><li><a href="RISET.md#g07">G07</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/kylecorry31/Trail-Sense/blob/main/site/src/user-guide/guide_tool_clinometer.md#L39-L54">Trail Sense · klinometer</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/kylecorry31/Trail-Sense/blob/main/LICENSE">MIT</a></li></ul>
+</section></details></article>
+<article id="B21" data-kind="B" data-level="Ringan" data-group="Peta dan medan" data-source="kylecorry31/Trail-Sense" data-status="Rencana">
+<details><summary><span class="code">B21</span><span class="summary"><small>Peta dan medan <b> / </b> Ringan</small><strong>Mode salin jalur ke kertas</strong><span class="intro">Bekukan tampilan peta dengan lintasan, utara, skala dan pos pilihan untuk memudahkan pembuatan sketsa cadangan di kertas.</span></span><span class="state">Rencana</span></summary>
+<section>
+<h3>Rancangan</h3><p>Sediakan gaya garis kontras dan kunci gerakan peta sementara. Tetap tampilkan atribusi sumber serta cara keluar. Tidak perlu mengubah kecerahan sistem.</p>
+<h3>Cara menguji</h3><p>Sentuhan biasa tidak menggeser peta dalam mode salin. Tombol kembali mengembalikan kamera dan semua lapisan. Rekaman aktif tetap berjalan.</p>
+<h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/MapUI.kt">MapUI.kt</a> <a href="../../app/src/main/java/id/haula/trail/MapEngine.kt">MapEngine.kt</a> <a href="../../app/src/main/java/id/haula/trail/MapCamera.kt">MapCamera.kt</a></p>
+<h3>Rujukan</h3><ul><li><a href="RISET.md#g06">G06</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/kylecorry31/Trail-Sense/blob/main/site/src/user-guide/guide_tool_map.md#L75-L87">Trail Sense · jiplak peta</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/kylecorry31/Trail-Sense/blob/main/LICENSE">MIT</a></li></ul>
+</section></details></article>
+<article id="B22" data-kind="B" data-level="Sedang" data-group="Peralatan dan riwayat" data-source="Dokumentasi" data-status="Rencana">
+<details><summary><span class="code">B22</span><span class="summary"><small>Peralatan dan riwayat <b> / </b> Sedang</small><strong>Kilometer per pasang sepatu</strong><span class="intro">Setelah perjalanan, pilih sepatu yang benar-benar dipakai. Lihat total kilometer dan atur jarak pengingat pemeriksaan tiap pasang.</span></span><span class="state">Rencana</span></summary>
+<section>
+<h3>Rancangan</h3><p>Kaitkan ID alat pada daftar bawaan dengan pemakaian yang dikonfirmasi di jurnal. Tambahkan opsi pembagian jarak bila berganti sepatu. Pertahankan pengingat hari dan jumlah penggunaan yang sudah ada.</p>
+<h3>Cara menguji</h3><p>Menyunting jurnal dua kali tidak menggandakan jarak. Sepatu cadangan yang tidak dipakai tidak memperoleh kilometer. Riwayat tetap terbaca meski nama barang diubah.</p>
+<h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/Models.kt">Models.kt</a> <a href="../../app/src/main/java/id/haula/trail/History.kt">History.kt</a> <a href="../../app/src/main/java/id/haula/trail/Gear.kt">Gear.kt</a> <a href="../../app/src/main/java/id/haula/trail/Loadout.kt">Loadout.kt</a></p>
+<h3>Rujukan</h3><ul><li><a href="RISET.md#d09">D09</a> · <a target="_blank" rel="noreferrer noopener" href="https://support.strava.com/en-us/articles/15401878-how-do-i-manage-shoe-mileage-notifications-on-strava">Strava · jarak sepatu</a></li><li><a href="RISET.md#d10">D10</a> · <a target="_blank" rel="noreferrer noopener" href="https://support.garmin.com/en-IN/?faq=9EtB5L0OA26gp56Yv9tyH9">Garmin Connect · riwayat perlengkapan</a></li></ul>
+</section></details></article>
+<article id="B23" data-kind="B" data-level="Sedang" data-group="Perjalanan" data-source="Dokumentasi" data-status="Rencana">
+<details><summary><span class="code">B23</span><span class="summary"><small>Perjalanan <b> / </b> Sedang</small><strong>Ringkasan perjalanan berkala</strong><span class="intro">Setiap jarak atau durasi yang dipilih, dapatkan ringkasan jarak, waktu bergerak, total naik dan baterai tanpa membuka menu statistik.</span></span><span class="state">Rencana</span></summary>
+<section>
+<h3>Rancangan</h3><p>Awali dengan notifikasi lokal dan getaran pilihan pengguna. Pembacaan angka dengan suara hanya jika suara bahasa Indonesia tersedia sepenuhnya offline. Gunakan layanan rekam yang ada.</p>
+<h3>Cara menguji</h3><p>Jeda tidak memicu laporan ganda. Tidak ada unduhan suara. Jika notifikasi ditolak, tampilkan status dalam aplikasi dan jangan menjanjikan pesan saat layar terkunci.</p>
+<h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/FieldTools.kt">FieldTools.kt</a> <a href="../../app/src/main/java/id/haula/trail/TrackService.kt">TrackService.kt</a> <a href="../../app/src/main/java/id/haula/trail/Personal.kt">Personal.kt</a> <a href="../../app/src/main/java/id/haula/trail/Tracking.kt">Tracking.kt</a></p>
+<h3>Rujukan</h3><ul><li><a href="RISET.md#d05">D05</a> · <a target="_blank" rel="noreferrer noopener" href="https://docs.locusmap.app/doku.php?id=manual%3Auser_guide%3Atracks%3Arecording%3Atrainingmanager">Locus Map · laporan berkala</a></li></ul>
+</section></details></article>
+<article id="B24" data-kind="B" data-level="Ringan" data-group="Peralatan dan riwayat" data-source="rotadsr/web-gpx-library" data-status="Rencana">
+<details><summary><span class="code">B24</span><span class="summary"><small>Peralatan dan riwayat <b> / </b> Ringan</small><strong>Tindak lanjuti rencana yang sudah lewat</strong><span class="intro">Saat membuka beranda, tautkan rencana lewat tanggal ke rekaman terkait, jadwal ulang, atau tandai batal.</span></span><span class="state">Rencana</span></summary>
+<section>
+<h3>Rancangan</h3><p>Tawarkan pasangan berdasarkan identitas rencana yang tercatat. Untuk rekaman bebas, tampilkan pilihan manual. Jaga riwayat dan isi checklist asli.</p>
+<h3>Cara menguji</h3><p>Dua rencana di tanggal yang sama tidak boleh digabung otomatis. Membatalkan rencana tidak mengurangi stok dan tidak mengubah riwayat penggunaan barang.</p>
+<h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/Home.kt">Home.kt</a> <a href="../../app/src/main/java/id/haula/trail/Planning.kt">Planning.kt</a> <a href="../../app/src/main/java/id/haula/trail/Models.kt">Models.kt</a> <a href="../../app/src/main/java/id/haula/trail/History.kt">History.kt</a></p>
+<h3>Rujukan</h3><ul><li><a href="RISET.md#g17">G17</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/rotadsr/web-gpx-library/blob/main/README.md#L60-L67">GPX Library · rencana terlewat</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/rotadsr/web-gpx-library/blob/main/LICENSE">MIT</a></li></ul>
+</section></details></article>
+<article id="B25" data-kind="B" data-level="Besar" data-group="Peta dan medan" data-source="andreynovikov/trekarta|rotadsr/web-gpx-library|Dokumentasi" data-status="Rencana">
+<details><summary><span class="code">B25</span><span class="summary"><small>Peta dan medan <b> / </b> Besar</small><strong>Ringkasan jenis jalur dan data yang belum diketahui</strong><span class="intro">Tinjau bagian GPX yang cocok dengan jalan setapak, tangga, atau jalur kendaraan. Sertakan panjang yang belum dapat dikenali.</span></span><span class="state">Rencana</span></summary>
+<section>
+<h3>Rancangan</h3><p>Hitung menurut panjang ruas yang cocok, bukan jumlah ubin. Tampilkan tracktype hanya jika ada pada garis terkait. Jangan mengubahnya menjadi skor kesulitan pendakian.</p>
+<h3>Cara menguji</h3><p>Uji dua jalan sejajar, persilangan dan segmen kosong. Panjang kategori termasuk “tidak diketahui” harus sama dengan panjang GPX valid. Atribut yang hilang tidak diberi nilai bawaan.</p>
+<h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/NationalMap.kt">NationalMap.kt</a> <a href="../../app/src/main/java/id/haula/trail/TrailLines.kt">TrailLines.kt</a> <a href="../../app/src/main/java/id/haula/trail/RouteIndex.kt">RouteIndex.kt</a> <a href="../../app/src/main/java/id/haula/trail/RoutePanels.kt">RoutePanels.kt</a></p>
+<h3>Rujukan</h3><ul><li><a href="RISET.md#g10">G10</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/andreynovikov/trekarta/blob/master/README.md#L15-L32">Trekarta · mode pendakian</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/andreynovikov/trekarta/blob/master/LICENSE">GPL-3.0</a></li><li><a href="RISET.md#g11">G11</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/rotadsr/web-gpx-library/blob/main/README.md#L25-L34">GPX Library · informasi medan</a> · <a target="_blank" rel="noreferrer noopener" href="https://github.com/rotadsr/web-gpx-library/blob/main/LICENSE">MIT</a></li><li><a href="RISET.md#d15">D15</a> · <a target="_blank" rel="noreferrer noopener" href="https://wiki.openstreetmap.org/wiki/Key:tracktype">OpenStreetMap · jenis jalan lintasan</a></li></ul>
+</section></details></article>
+<footer><p>Disusun 29 Desember 2026. Katalog ini berdiri sendiri di luar APK. Pencarian berjalan di perangkat. Hanya tautan rujukan eksternal yang memerlukan internet saat dibuka. Tingkat upaya merupakan perkiraan pengembangan.</p>
+<a href="RISET.md">Riset dan lisensi</a><a href="../../RENCANA-FITUR.md#kelancaran">Kriteria kelancaran</a><a href="../../FITUR.md">Fitur aplikasi</a><a href="#atas">Ke atas ↑</a></footer></main>
+<script>
+'use strict'
+const element = id => document.getElementById(id)
+const cards = Array.from(document.querySelectorAll('article'))
+const modes = Array.from(document.querySelectorAll('button[data-kind]'))
+const filters = ['group','level','status','source'].map(element)
+const search = element('search')
+const index = cards.map(card => (card.id+' '+card.textContent+' '+card.dataset.source).toLocaleLowerCase('id'))
+let mode = ''
+function filter() {
+  const words = search.value.toLocaleLowerCase('id').trim().split(/\s+/)
+  let total = 0
+  cards.forEach((card,i) => {
+    const matches = (!mode || card.dataset.kind === mode) &&
+      filters.every(f => !f.value || card.dataset[f.id].split('|').includes(f.value)) &&
+      words.every(word => index[i].includes(word))
+    card.hidden = !matches
+    if (matches) total++
+  })
+  modes.forEach(b => b.setAttribute('aria-pressed', String(mode===b.dataset.kind)))
+  element('count').textContent = total+' dari '+cards.length+' fitur'
+  element('empty').hidden = total > 0
+}
+function reset() {
+  search.value = ''
+  filters.forEach(f => { f.value = '' })
+  mode = ''
+  filter()
+}
+filters.forEach(f => f.addEventListener('change',filter))
+modes.forEach(b => b.addEventListener('click',()=>{mode=b.dataset.kind;filter()}))
+search.addEventListener('input',filter)
+element('clear').addEventListener('click',()=>{ reset(); search.focus() })
+element('toggle').addEventListener('click',()=>{
+  const shown = cards.filter(c=>!c.hidden).map(c=>c.querySelector('details'))
+  const show = shown.some(d=>!d.open)
+  shown.forEach(d=>{d.open=show})
+})
+function reveal() {
+  const node = cards.find(c=>c.id===location.hash.slice(1).toUpperCase())
+  if (!node) return
+  reset()
+  node.querySelector('details').open = true
+  node.scrollIntoView({block:'start'})
+}
+window.addEventListener('hashchange', reveal)
+filter()
+reveal()
+</script></body></html>

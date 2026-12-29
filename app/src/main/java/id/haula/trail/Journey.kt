@@ -22,43 +22,63 @@ fun Replay(id: String) {
     val h = lib.history.find { it.id==id } ?: return
     val track by produceState<List<Geo>?>(null,id) { value = db.path(id) }
     val pts = track.orEmpty()
-    var index by rememberSaveable(id) { mutableIntStateOf(0) }
-    var play by remember { mutableStateOf(false) }
-    var speed by rememberSaveable { mutableIntStateOf(1) }
-    val course = remember(pts) { Course(pts) }
-    val step = listOf(1,4,12)[speed]
-    LaunchedEffect(play,speed) {
-        while (play && index < pts.lastIndex) {
-            delay(120)
-            index = minOf(pts.lastIndex,index+step)
-        }
-        play = false
-    }
+    val index by rememberRouteIndex(pts)
     Column(Modifier.fillMaxSize()) {
         Top("Putar ulang jejak")
-        val at = pts.getOrNull(index)
-        if (at == null) {
-            if (track==null) CircularProgressIndicator() else Note("Jejak belum tersedia.")
+        val route = index
+        if (route == null) {
+            if (track == null || pts.isNotEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
+            else Note("Jejak belum tersedia.")
             return@Column
         }
-        MapSurface(
-            Scene(lib.profile, path=pts.subList(0,index+1),other=listOf(pts),position=at,dark=card.luminance()<.4f),
-            Modifier.fillMaxWidth().weight(1f),pts.first(),14,pts
-        )
-        Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=tight) {
-            Txt(h.name,17,ink,bold,lines=1)
-            Metrics("Waktu" to dateText(at.time,"HH:mm:ss"),"Jarak" to km(course.cumulative[index]),
-                "Elevasi" to meters(at.ele))
-            Slider(index.toFloat(),{ play=false; index=it.roundToInt().coerceIn(0,pts.lastIndex) },
-                valueRange=0f..maxOf(1,pts.lastIndex).toFloat())
-            Choices(listOf("1×","4×","12×"),speed) { speed=it }
-            Sub("Kecepatan mengikuti urutan sampel. Jeda dan bagian tanpa data dilewati.")
-            Action(if(play) "Jeda" else "Putar",if(play) I.Pause else I.PlayArrow) {
-                if(index>=pts.lastIndex) index=0
-                play=!play
+        var map by remember { mutableStateOf<HaulaMap?>(null) }
+        val player = rememberPlayer(route, 0.0, map, replay = true)
+        val data = player.readout
+        val at = data.at
+        val paths = remember(pts) { listOf(pts) }
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val side = maxWidth >= 600.dp && maxWidth > maxHeight
+            val panel = if (side) (maxWidth * .43f).coerceAtMost(400.dp) else 0.dp
+            val footer = if (side) 0.dp else (maxHeight * .44f).coerceAtMost(290.dp)
+            MapSurface(
+                Scene(lib.profile, other = paths, dark = card.luminance() < .4f),
+                Modifier.fillMaxSize().padding(end = panel, bottom = footer),
+                pts.first(), 14, pts, ready = { map = it },
+                onPan = player::stop, onContact = player::stop,
+            )
+            val area = if (side) Modifier.align(Alignment.CenterEnd).width(panel).fillMaxHeight()
+                else Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(footer)
+            Surface(area, color = card, shadowElevation = 6.dp) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement=tight) {
+                    Txt(h.name, 17, ink, bold, lines = 1)
+                    Metrics("Waktu" to if (at.time > 0) dateText(at.time, "HH:mm:ss") else "—",
+                        "Jarak" to trailDistance(data.along), "Elevasi" to meters(at.ele))
+                    ReplaySlider(route, player)
+                    if (route.distance > 0) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = gap,
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Action(if (player.playing) "Jeda" else "Putar",
+                                if (player.playing) I.Pause else I.PlayArrow, Modifier.weight(1f),
+                                click = player::toggle)
+                            SpeedButton(player, replay = true)
+                        }
+                        Sub("Simulasi jarak • waktu mengikuti rekaman. Celah antarsegmen dilewati.")
+                    } else Sub("Rekaman ini tidak memiliki jarak yang bisa diputar.")
+                }
             }
         }
     }
+}
+
+@Composable
+private fun ReplaySlider(route: RouteIndex, player: RoutePlayer) {
+    val current = player.head.value
+    val byDistance = route.distance > 0
+    val fraction = if (byDistance) current.along / route.distance else current.index / max(1.0, route.last)
+    Slider(fraction.toFloat().coerceIn(0f, 1f), {
+        val f = it.toDouble().coerceIn(0.0, 1.0)
+        player.seek(if (byDistance) route.at(f * route.distance) else route.point(f * route.last))
+    }, enabled = route.last > 0)
 }
 
 @Composable

@@ -4,6 +4,8 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -17,7 +19,7 @@ import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
 
 @Composable
-fun PackPage(id: String) {
+fun PackPage(id: String, initial: String = "") {
     val db = repo
     val v = hub
     val data = lib
@@ -25,13 +27,20 @@ fun PackPage(id: String) {
     val route = data.trail(p.trail)
     val stats = remember(route) { route?.points?.stats() }
     val kit = remember(p, data.gear, stats) { packing(p, data.gear, stats) }
-    var filter by rememberSaveable { mutableIntStateOf(0) }
+    var filter by rememberSaveable(id) { mutableIntStateOf(if (initial == "missing") 1 else 0) }
+    var guided by rememberSaveable(id) { mutableStateOf(initial == "guide") }
+    var order by rememberSaveable(id) { mutableIntStateOf(0) }
+    var sortMenu by remember { mutableStateOf(false) }
+    if (guided) {
+        PackSteps(p, kit) { guided = false }
+        return
+    }
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     var detail by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     val shown =
         kit.rows.filter { r ->
-            (r.key + " " + r.label).contains(query, true) &&
+            r.matches(query) &&
                 when (filter) {
                     1 -> !r.ready
                     2 -> !r.packed
@@ -39,7 +48,7 @@ fun PackPage(id: String) {
                     4 -> r.packed
                     else -> true
                 }
-        }
+        }.sortedFor(PackOrder.entries[order])
     val extra =
         (gearKinds + data.gear.map { it.kind }).distinct().sorted().filterNot { k ->
             kit.rows.any { it.key == k }
@@ -76,7 +85,12 @@ fun PackPage(id: String) {
                     }
                 }
             }
-            item { Action("Simulasi tas & daftar kekurangan", I.Backpack, alt = true) { v.push(Screen.LOADOUT, p.id) } }
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Action("Mode kemas", I.Checklist, Modifier.weight(1f)) { guided = true }
+                    Action("Simulasi tas", I.Backpack, Modifier.weight(1f), alt = true) { v.push(Screen.LOADOUT,p.id) }
+                }
+            }
             if (detail)
                 item {
                     val profile = data.profile
@@ -170,7 +184,26 @@ fun PackPage(id: String) {
                     ) {
                         filter = it
                     }
-                    Field("Cari barang", query) { query = it }
+                    Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
+                        Sub("${shown.size} dari ${kit.rows.size} barang", Modifier.weight(1f))
+                        Box {
+                            TextButton({ sortMenu = true }) {
+                                Ic(Icons.AutoMirrored.Outlined.Sort, accent, 18)
+                                Spacer(Modifier.width(5.dp))
+                                Txt(PackOrder.entries[order].label, 12, accent, bold)
+                            }
+                            DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                                PackOrder.entries.forEachIndexed { i, choice ->
+                                    DropdownMenuItem(
+                                        text = { Txt(choice.label,14,if (i == order) accent else ink) },
+                                        trailingIcon = { if (order == i) Ic(I.Check, accent) },
+                                        onClick = { order = i; sortMenu = false }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Field("Cari barang", query, hint = "Nama, merek, lokasi tas atau pemilik") { query = it }
                     if (kit.packed < kit.rows.size)
                         Link("Salin daftar yang belum dikemas") {
                             clipboard.setText(androidx.compose.ui.text.AnnotatedString(kit.outstanding(p.name)))
@@ -178,7 +211,13 @@ fun PackPage(id: String) {
                         }
                 }
             }
-            if (shown.isEmpty()) item { Note("Tidak ada barang dalam filter ini.") }
+            if (shown.isEmpty()) item {
+                Panel {
+                    Sub(if (filter == 1 && kit.ready == kit.rows.size) "Semua barang sudah siap."
+                        else "Tidak ada barang yang cocok.")
+                    Link("Tampilkan semua") { filter = 0; query = "" }
+                }
+            }
             items(shown, key = { it.key }) { r ->
                 val c = r.choice
                 Row(
@@ -198,6 +237,8 @@ fun PackPage(id: String) {
                     )
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Txt(r.key, 14, ink, bold)
+                        if (order == PackOrder.ZONE.ordinal) Sub(r.location(), color = accent)
+                        if (order == PackOrder.WEIGHT.ordinal && r.grams > 0) Sub(mass(r.grams), color = accent)
                         Sub(
                             if (r.external) "Dibawa " + c.owner
                             else if (r.item != null)
@@ -215,15 +256,7 @@ fun PackPage(id: String) {
                         Checkbox(
                             r.packed,
                             { on ->
-                                val choice =
-                                    if (r.external) c.copy(confirmed = on)
-                                    else
-                                        c.copy(
-                                            packed = on,
-                                            packedState = r.fingerprint(),
-                                            gear = r.item?.id.orEmpty(),
-                                        )
-                                db.save(p.copy(choices = p.choices + (r.key to choice)))
+                                p.packChange(r,on)?.let { db.applyPack(it) }
                             },
                         )
                     else Box(Modifier.padding(10.dp)) { Ic(I.ChevronRight, muted, 20) }

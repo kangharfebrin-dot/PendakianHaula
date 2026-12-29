@@ -1,5 +1,5 @@
 // Development-only fixture with Mapsforge zoom groups 0-7 and 8-11.
-// The release always uses the original complete file.
+// The release uses all zoom groups from the compact national archive.
 const fs=require("node:fs")
 const source=fs.openSync("mapdata/indonesia.map","r")
 const header=Buffer.alloc(8192)

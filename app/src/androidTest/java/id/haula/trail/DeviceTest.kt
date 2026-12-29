@@ -10,7 +10,6 @@ import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.mapsforge.core.model.Tile
-import org.mapsforge.map.reader.MapFile
 
 @RunWith(AndroidJUnit4::class)
 class DeviceTest {
@@ -42,7 +41,7 @@ class DeviceTest {
     fun localMapAndTerrain() {
         val p = ctx.packageManager.getPackageInfo(ctx.packageName, PackageManager.GET_PERMISSIONS)
         assertFalse(p.requestedPermissions.orEmpty().contains("android.permission.INTERNET"))
-        val map = MapFile(AssetSlice(ctx.assets, "indonesia.map"))
+        val map = NationalMap(AssetSlice(ctx.assets, "indonesia.map"))
         val points =
             listOf(
                 Geo(-7.62738, 111.1943),

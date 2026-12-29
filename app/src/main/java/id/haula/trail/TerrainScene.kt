@@ -2,239 +2,351 @@ package id.haula.trail
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import androidx.core.graphics.createBitmap
 import kotlin.math.*
 
-/**
- * Local orthographic mesh. Coordinates are metres east, south, and up. A depth buffer keeps both
- * ridges and the draped track occluded on the far side.
- */
+/** Orthographic relief in metres east, south and up. Keep one immutable height
+ * field for rotation, zoom, shading, draping and contours. No network requests. */
 class TerrainScene(
     private val terrain: Terrain,
     val center: Geo,
     val radius: Double,
     points: List<Geo>,
 ) {
-    private val n = 104
-    private val samples = FloatArray((n + 1) * (n + 1))
+    val detailed = terrain.has(12, tileX(center.lon,12).toInt(), tileY(center.lat,12).toInt())
+    internal val n = 4 * ceil(2 * radius / (if (detailed) 34.0 else 100.0) / 4).toInt().coerceIn(26,80)
+    private val row = n+1
+    private val count = row * row
+    private val samples = FloatArray(count)
+    private val light = IntArray(count)
     private val scale = 1.0 / (EARTH * RAD)
     private val longitude = scale / cos(center.lat * RAD)
     private val cell = 2 * radius / n
-    private val route = ArrayList<FloatArray>()
+    private val offset = FloatArray(row) { (it*cell-radius).toFloat() }
+    private val route: List<FloatArray>
     val low: Float
     val high: Float
-    val detailed: Boolean
-    private val tones =
-        listOf(
-            0xff2e7461,
-            0xff529566,
-            0xff8db56c,
-            0xffc1ca81,
-            0xffe7ce8e,
-            0xffc1956d,
-            0xffa47862,
-            0xffe0d6be,
-        )
+    private val tones = intArrayOf(
+        0xff2e7461.toInt(), 0xff529566.toInt(), 0xff8db56c.toInt(), 0xffc1ca81.toInt(),
+        0xffe7ce8e.toInt(), 0xffc1956d.toInt(), 0xffa47862.toInt(), 0xffe0d6be.toInt(),
+    )
 
     init {
-        detailed = terrain.has(12, tileX(center.lon, 12).toInt(), tileY(center.lat, 12).toInt())
-        for (y in 0..n) for (x in 0..n) {
-            val p =
-                Geo(
-                    center.lat + (radius - cell * y) * scale,
-                    center.lon + (cell * x - radius) * longitude,
-                )
-            samples[y * (n + 1) + x] = terrain.elevation(p)?.toFloat() ?: Float.NaN
-        }
-        require(samples.count { !it.isNaN() } > n * n / 2) {
-            "Area ini di luar cakupan data medan."
-        }
-        high = samples.filterNot { it.isNaN() }.maxOrNull() ?: 0f
-        low = samples.filterNot { it.isNaN() }.minOrNull() ?: 0f
-        route.addAll(surface(points))
-    }
-
-    private fun surface(points: List<Geo>): List<FloatArray> {
-        val coords = ArrayList<FloatArray>()
-        var fresh = true
-        for (p in points) {
-            val x = (p.lon - center.lon) / longitude
-            val y = (center.lat - p.lat) / scale
-            if (abs(x) > radius || abs(y) > radius) {
-                fresh = true
-                continue
+        var lo = Float.POSITIVE_INFINITY
+        var hi = Float.NEGATIVE_INFINITY
+        var valid = 0
+        // Traverse short strips so a wide route does not thrash the DEM page cache.
+        for (left in 0..n step 32) for (y in 0..n) for (x in left..min(left+31,n)) {
+            val p = Geo(center.lat - offset[y]*scale, center.lon + offset[x]*longitude)
+            val z = terrain.surfaceHeight(p)?.toFloat() ?: Float.NaN
+            samples[y*row+x] = z
+            if (z.isFinite()) {
+                valid++
+                lo = min(lo,z)
+                hi = max(hi,z)
             }
-            val h = terrain.elevation(p)?.toFloat() ?: continue
-            coords.add(floatArrayOf(x.toFloat(), y.toFloat(), h, if (fresh || p.start) 1f else 0f))
-            fresh = false
         }
-        return coords
+        require(valid > count/2) { "Area ini di luar cakupan data medan." }
+        low = lo
+        high = hi
+        for (i in samples.indices) {
+            val z = samples[i]
+            if (!z.isFinite()) continue
+            val x = i%row
+            val y = i/row
+            fun slope(step: Int, j: Int): Float {
+                val a = if (j > 0) samples[i-step] else Float.NaN
+                val b = if (j < n) samples[i+step] else Float.NaN
+                return when {
+                    a.isFinite() && b.isFinite() -> ((b-a)/(2*cell)).toFloat()
+                    a.isFinite() -> ((z-a)/cell).toFloat()
+                    b.isFinite() -> ((b-z)/cell).toFloat()
+                    else -> 0f
+                }
+            }
+            val east = slope(1,x)
+            val south = slope(row,y)
+            val sun = (.64f + east*.72f + south*.58f) / sqrt(1+east*east+south*south)
+            light[i] = color(z, (.46f + sun*.84f).coerceIn(.36f,1.24f))
+        }
+        route = surface(points)
     }
 
     private fun color(level: Float, shade: Float): Int {
         if (level <= 0) return 0xff50989b.toInt()
-        val h = (level / max(1600f, high) * tones.lastIndex).coerceIn(0f, tones.lastIndex - .001f)
-        val a = tones[h.toInt()].toInt()
-        val b = tones[h.toInt() + 1].toInt()
+        val h = (level / max(1600f, high) * tones.lastIndex).coerceIn(0f,tones.lastIndex-.001f)
+        val a = tones[h.toInt()]
+        val b = tones[h.toInt()+1]
         val r = h - h.toInt()
-        fun mix(u: Int, v: Int) = ((u * (1 - r) + v * r) * shade).toInt().coerceIn(0, 255)
-        return Color.rgb(
-            mix(Color.red(a), Color.red(b)),
-            mix(Color.green(a), Color.green(b)),
-            mix(Color.blue(a), Color.blue(b)),
-        )
+        fun mix(u: Int, v: Int) = ((u + r*(v-u)) * shade).toInt().coerceIn(0,255)
+        return Color.rgb(mix(Color.red(a),Color.red(b)), mix(Color.green(a),Color.green(b)),
+            mix(Color.blue(a),Color.blue(b)))
     }
 
-    fun render(angle: Float, tilt: Float, stretch: Float, zoom: Float, recorded: List<Geo> = emptyList(), fix: Geo? = null): Bitmap {
-        val w = 800
-        val h = 760
-        val rgb = IntArray(w * h)
-        val depth = FloatArray(w * h) { Float.NEGATIVE_INFINITY }
-        val co = cos(angle * RAD).toFloat()
-        val si = sin(angle * RAD).toFloat()
-        val ax = sin(tilt * RAD).toFloat()
-        val az = cos(tilt * RAD).toFloat()
-        val mult = (w * .31 / radius * zoom).toFloat()
-        val mid = (high + low) * .5f
-        fun project(x: Float, y: Float, z: Float): FloatArray {
-            val horizontal = x * co - y * si
-            val front = x * si + y * co
-            val elev = (z - mid) * stretch
-            return floatArrayOf(
-                w * .5f + horizontal * mult,
-                h * .49f + (front * ax - elev * az) * mult,
-                (front * az + elev * ax) * mult,
-            )
+    // Use the actual two triangles of each cell, not GPX altitudes or a line
+    // drawn through the mountains. An absent cell is a break, never zero height.
+    private fun heightAt(x: Double, y: Double): Float {
+        val u = ((x+radius)/cell).coerceIn(0.0,n.toDouble())
+        val v = ((y+radius)/cell).coerceIn(0.0,n.toDouble())
+        val ix = min(n-1,u.toInt())
+        val iy = min(n-1,v.toInt())
+        val i = iy*row+ix
+        val fx = (u-ix).toFloat()
+        val fy = (v-iy).toFloat()
+        val a = samples[i]
+        val c = samples[i+row+1]
+        return if (fx >= fy) a*(1-fx) + samples[i+1]*(fx-fy) + c*fy
+            else a*(1-fy) + samples[i+row]*(fy-fx) + c*fx
+    }
+
+    internal fun surface(points: List<Geo>): List<FloatArray> {
+        val coords = ArrayList<FloatArray>()
+        var fresh = true
+        var prevX = 0.0
+        var prevY = 0.0
+        var extra = 160_000
+        for (p in points) {
+            val x = (p.lon - center.lon) / longitude
+            val y = (center.lat - p.lat) / scale
+            if (p.start || abs(x) > radius || abs(y) > radius) fresh = true
+            if (abs(x) > radius || abs(y) > radius) continue
+            val steps = if (fresh) 1 else ceil(hypot(x-prevX,y-prevY)*2/cell)
+                .toInt().coerceIn(1, min(256,extra+1))
+            extra -= steps-1
+            for (j in 1..steps) {
+                val u = if (j == steps) x else prevX+(x-prevX)*j/steps
+                val v = if (j == steps) y else prevY+(y-prevY)*j/steps
+                val z = heightAt(u,v)
+                if (!z.isFinite()) { fresh = true; continue }
+                coords.add(floatArrayOf(u.toFloat(),v.toFloat(),z,if (fresh) 1f else 0f))
+                fresh = false
+            }
+            prevX = x
+            prevY = y
         }
-        fun tri(a: FloatArray, b: FloatArray, c: FloatArray, shade: Int) {
-            val dx1 = b[0] - a[0]
-            val dx2 = c[0] - a[0]
-            val dy1 = b[1] - a[1]
-            val dy2 = c[1] - a[1]
-            val determinant = dx1 * dy2 - dx2 * dy1
-            if (abs(determinant) < .00001f) return
-            val x0 = min(a[0], min(b[0], c[0])).toInt().coerceAtLeast(0)
-            val x1 = max(a[0], max(b[0], c[0])).toInt().coerceAtMost(w - 1)
-            val y0 = min(a[1], min(b[1], c[1])).toInt().coerceAtLeast(0)
-            val y1 = max(a[1], max(b[1], c[1])).toInt().coerceAtMost(h - 1)
+        return coords
+    }
+
+    // The current frame's scratch buffers stay inside the scene. Only the output
+    // bitmap escapes, so an in-flight draw never mutates an image on screen.
+    private var rgb = IntArray(0)
+    private var depth = FloatArray(0)
+    private val px = FloatArray(count+2)
+    private val py = FloatArray(count+2)
+    private val pz = FloatArray(count+2)
+    private var previous: List<Geo>? = null
+    private var recordedPath: List<FloatArray> = emptyList()
+
+    fun render(angle: Float, tilt: Float, stretch: Float, zoom: Float,
+               recorded: List<Geo> = emptyList(), fix: Geo? = null): Bitmap =
+        render(TerrainPose(angle,tilt,zoom), stretch, TerrainRaster(800,760), recorded, fix, false)
+
+    @Synchronized
+    internal fun render(
+        pose: TerrainPose, stretch: Float, raster: TerrainRaster,
+        recorded: List<Geo> = emptyList(), fix: Geo? = null, contours: Boolean = true,
+        check: () -> Unit = {},
+    ): Bitmap {
+        check()
+        val w = raster.width
+        val h = raster.height
+        val size = w*h
+        if (size > rgb.size) {
+            rgb = IntArray(size)
+            depth = FloatArray(size)
+        } else rgb.fill(0,0,size)
+        depth.fill(Float.NEGATIVE_INFINITY,0,size)
+        val co = cos(pose.angle*RAD).toFloat()
+        val si = sin(pose.angle*RAD).toFloat()
+        val ax = sin(pose.tilt*RAD).toFloat()
+        val az = cos(pose.tilt*RAD).toFloat()
+        val span = min(w,h).toFloat()
+        val mult = (span*.344/radius*pose.zoom).toFloat()
+        val mid = (high+low)*.5f
+        val cx = w*.5f + span*pose.x
+        val cy = h*.5f + span*pose.y
+        val width = max(.65f,span/800f)
+        val interval = if (contours) contourInterval(radius,pose.zoom,detailed) else 0
+        fun project(i: Int, x: Float, y: Float, z: Float) {
+            val horizontal = x*co-y*si
+            val front = x*si+y*co
+            val elev = (z-mid)*stretch
+            px[i] = cx + horizontal*mult
+            py[i] = cy + (front*ax-elev*az)*mult
+            pz[i] = (front*az+elev*ax)*mult
+        }
+        fun tri(a: Int, b: Int, c: Int, wall: Int = 0) {
+            val x0 = min(px[a],min(px[b],px[c])).toInt().coerceAtLeast(0)
+            val x1 = max(px[a],max(px[b],px[c])).toInt().coerceAtMost(w-1)
+            val y0 = min(py[a],min(py[b],py[c])).toInt().coerceAtLeast(0)
+            val y1 = max(py[a],max(py[b],py[c])).toInt().coerceAtMost(h-1)
+            if (x0 > x1 || y0 > y1) return
+            val dx1 = px[b]-px[a]
+            val dx2 = px[c]-px[a]
+            val dy1 = py[b]-py[a]
+            val dy2 = py[c]-py[a]
+            val det = dx1*dy2-dx2*dy1
+            if (abs(det) < .00001f) return
+            val ux = dy2/det
+            val uy = -dx2/det
+            val vx = -dy1/det
+            val vy = dx1/det
+            val dz1 = pz[b]-pz[a]
+            val dz2 = pz[c]-pz[a]
+            val ca = if (wall != 0) wall else light[a]
+            val cb = if (wall != 0) wall else light[b]
+            val cc = if (wall != 0) wall else light[c]
+            val ra = ca shr 16 and 255
+            val ga = ca shr 8 and 255
+            val ba = ca and 255
+            val r1 = (cb shr 16 and 255)-ra
+            val g1 = (cb shr 8 and 255)-ga
+            val b1 = (cb and 255)-ba
+            val r2 = (cc shr 16 and 255)-ra
+            val g2 = (cc shr 8 and 255)-ga
+            val b2 = (cc and 255)-ba
+            val ha = if (wall == 0) samples[a] else 0f
+            val h1 = if (wall == 0) samples[b]-ha else 0f
+            val h2 = if (wall == 0) samples[c]-ha else 0f
+            // Height gradient in screen space gives the contour a stable
+            // antialiased width, even when the slope faces away from us.
+            val slope = if (interval == 0 || wall != 0) 0f
+                else hypot(h1*ux+h2*vx,h1*uy+h2*vy)
+            val lines = slope > .00001f && slope*width < interval*1.25f
             for (y in y0..y1) {
-                val yy = y - a[1]
+                val yy = y-py[a]
+                val u0 = yy*uy
+                val v0 = yy*vy
+                var pos = y*w+x0-1
                 for (x in x0..x1) {
-                    val xx = x - a[0]
-                    val u = (xx * dy2 - yy * dx2) / determinant
-                    val v = (yy * dx1 - xx * dy1) / determinant
-                    if (u < -.0001f || v < -.0001f || u + v > 1.0001f) continue
-                    val pos = y * w + x
-                    val z = a[2] + u * (b[2] - a[2]) + v * (c[2] - a[2])
-                    if (z > depth[pos]) {
-                        depth[pos] = z
-                        rgb[pos] = shade
+                    pos++
+                    val xx = x-px[a]
+                    val u = xx*ux + u0
+                    val v = xx*vx + v0
+                    if (u < -.0001f || v < -.0001f || u+v > 1.0001f) continue
+                    val z = pz[a] + u*dz1 + v*dz2
+                    if (z <= depth[pos]) continue
+                    depth[pos] = z
+                    if (wall != 0) { rgb[pos] = wall; continue }
+                    var dim = 1f
+                    if (lines) {
+                        val elevation = ha + h1*u + h2*v
+                        val band = (elevation/interval).roundToInt()
+                        val major = band%5 == 0
+                        if (elevation > 0 && (major || slope*width*4 < interval)) {
+                            val distance = abs(elevation - band*interval)/slope
+                            val sizePx = if (major) .94f else .48f
+                            val alpha = (.5f + sizePx*width - distance).coerceIn(0f,1f)
+                            dim -= alpha * if (major) .47f else .29f
+                        }
+                    }
+                    val r = ((ra + r1*u + r2*v)*dim).toInt()
+                    val g = ((ga + g1*u + g2*v)*dim).toInt()
+                    val blue = ((ba + b1*u + b2*v)*dim).toInt()
+                    rgb[pos] = -0x1000000 or (r shl 16) or (g shl 8) or blue
+                }
+            }
+        }
+        val stride = when {
+            !raster.preview || pose.zoom >= 4 -> 1
+            n >= 220 && pose.zoom < 1.7 -> 4
+            else -> 2
+        }
+        for (y in 0..n step stride) {
+            check()
+            for (x in 0..n step stride) {
+                val index = y*row+x
+                project(index,offset[x],offset[y],samples[index])
+            }
+        }
+        fun wall(i: Int, j: Int, color: Int) {
+            val floor = low - (radius*.12 / stretch).toFloat()
+            project(count,offset[i%row],offset[i/row],floor)
+            project(count+1,offset[j%row],offset[j/row],floor)
+            tri(count,i,j,color)
+            tri(count,j,count+1,color)
+        }
+        for (y in 0 until n step stride) {
+            check()
+            for (x in 0 until n step stride) {
+                val i = y*row+x
+                val j = i+row*stride
+                if (light[i] == 0 || light[i+stride] == 0 || light[j] == 0 || light[j+stride] == 0) continue
+                tri(i,i+stride,j+stride)
+                tri(i,j+stride,j)
+                if (x == 0) wall(i,j,0xff446554.toInt())
+                if (x+stride == n) wall(i+stride,j+stride,0xff2f5348.toInt())
+                if (y == 0) wall(i,i+stride,0xff274a3f.toInt())
+                if (y+stride == n) wall(j,j+stride,0xff395b50.toInt())
+            }
+        }
+        check()
+        val result = createBitmap(w,h)
+        result.setPixels(rgb,0,w,0,0,w,h)
+        val out = android.graphics.Canvas(result)
+        val brush = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            strokeCap = android.graphics.Paint.Cap.ROUND
+            strokeJoin = android.graphics.Paint.Join.ROUND
+        }
+        val bias = max(8f, 1.7f/mult) + if (raster.preview) (stride*cell*.4f).toFloat() else 0f
+        fun visible(x: Float,y: Float,z: Float) = x >= 0f && y >= 0f && x <= w-1f && y <= h-1f &&
+            z + bias >= depth[y.roundToInt()*w + x.roundToInt()]
+        fun drawLine(line: List<FloatArray>, color: Int) {
+            val path = android.graphics.Path()
+            var pen = false
+            var lastX = 0f
+            var lastY = 0f
+            var lastZ = 0f
+            for ((index,pt) in line.withIndex()) {
+                if (index%1024 == 0) check()
+                project(count,pt[0],pt[1],pt[2])
+                val x = px[count]
+                val y = py[count]
+                val z = pz[count]
+                if (index == 0 || pt[3] != 0f || min(x,lastX) > w || max(x,lastX) < 0 ||
+                    min(y,lastY) > h || max(y,lastY) < 0) pen = false
+                else {
+                    val dx = x-lastX
+                    val dy = y-lastY
+                    val steps = ceil(max(abs(dx),abs(dy))).toInt().coerceIn(1,max(w,h)*2)
+                    for (k in 0..steps) {
+                        val t = k.toFloat()/steps
+                        val u = lastX+t*dx
+                        val v = lastY+t*dy
+                        if (visible(u,v,lastZ+t*(z-lastZ))) {
+                            if (pen) path.lineTo(u,v) else path.moveTo(u,v)
+                            pen = true
+                        } else pen = false
                     }
                 }
+                lastX=x
+                lastY=y
+                lastZ=z
             }
-        }
-        val mesh =
-            Array(samples.size) { i ->
-                project(
-                    ((i % (n + 1)) * cell - radius).toFloat(),
-                    ((i / (n + 1)) * cell - radius).toFloat(),
-                    samples[i],
-                )
-            }
-        fun wall(i: Int, j: Int, color: Int) {
-            fun base(k: Int) =
-                project(
-                    ((k % (n + 1)) * cell - radius).toFloat(),
-                    ((k / (n + 1)) * cell - radius).toFloat(),
-                    low - (radius * .12 / stretch).toFloat(),
-                )
-            val a = base(i)
-            val b = base(j)
-            tri(a, mesh[i], mesh[j], color)
-            tri(a, mesh[j], b, color)
-        }
-        for (y in 0 until n) for (x in 0 until n) {
-            val i = y * (n + 1) + x
-            val j = i + n + 1
-            val a = samples[i]
-            val b = samples[i + 1]
-            val c = samples[j + 1]
-            val d = samples[j]
-            val e = (a + b + c + d) * .25f
-            if (e.isNaN()) continue
-            val east = ((b - a + c - d) * .5 / cell).toFloat()
-            val south = ((d - a + c - b) * .5 / cell).toFloat()
-            val sun = (.64f + east * .72f + south * .58f) / sqrt(1 + east * east + south * south)
-            val shade = (.48f + sun * .82f).coerceIn(.35f, 1.26f)
-            val fill = color(e, shade)
-            tri(mesh[i], mesh[i + 1], mesh[j + 1], fill)
-            tri(mesh[i], mesh[j + 1], mesh[j], fill)
-            if (x == 0) wall(i, j, 0xff446554.toInt())
-            if (x == n - 1) wall(i + 1, j + 1, 0xff2f5348.toInt())
-            if (y == 0) wall(i, i + 1, 0xff274a3f.toInt())
-            if (y == n - 1) wall(j, j + 1, 0xff395b50.toInt())
-        }
-        val canvas = Bitmap.createBitmap(rgb, w, h, Bitmap.Config.ARGB_8888)
-        fun visiblePath(line: List<FloatArray>): android.graphics.Path {
-        val path = android.graphics.Path()
-        var last: FloatArray? = null
-        var pen = false
-        for (pt in line) {
-            val b = project(pt[0], pt[1], pt[2])
-            val a = last
-            if (a != null && pt[3] == 0f) {
-                val steps = max(1, hypot(a[0] - b[0], a[1] - b[1]).toInt())
-                for (i in 0..steps) {
-                    val t = i.toFloat() / steps
-                    val u = a[0] + t * (b[0] - a[0])
-                    val v = a[1] + t * (b[1] - a[1])
-                    val z = a[2] + t * (b[2] - a[2])
-                    if (
-                        u in 0f..w - 1f &&
-                            v in 0f..h - 1f &&
-                            z + 9 >= depth[v.toInt() * w + u.toInt()]
-                    ) {
-                        if (pen) path.lineTo(u, v) else path.moveTo(u, v)
-                        pen = true
-                    } else pen = false
-                }
-            } else pen = false
-            last = b
-        }
-        return path
-        }
-        val path = visiblePath(route)
-        val mutable = canvas.copy(Bitmap.Config.ARGB_8888, true)
-        canvas.recycle()
-        val out = android.graphics.Canvas(mutable)
-        val brush =
-            android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                strokeCap = android.graphics.Paint.Cap.ROUND
-                strokeJoin = android.graphics.Paint.Join.ROUND
-                style = android.graphics.Paint.Style.STROKE
-                strokeWidth = 9f
-                color = Color.WHITE
-            }
-        out.drawPath(path, brush)
-        brush.strokeWidth = 5f
-        brush.color = 0xffeb4d18.toInt()
-        out.drawPath(path, brush)
-        if (recorded.isNotEmpty()) {
-            val trail = visiblePath(surface(recorded))
-            brush.strokeWidth = 8f
+            brush.style = android.graphics.Paint.Style.STROKE
+            brush.strokeWidth = 9f*width
             brush.color = Color.WHITE
-            out.drawPath(trail,brush)
-            brush.strokeWidth = 5f
-            brush.color = 0xff00875e.toInt()
-            out.drawPath(trail,brush)
+            out.drawPath(path,brush)
+            brush.strokeWidth = 5f*width
+            brush.color = color
+            out.drawPath(path,brush)
+        }
+        drawLine(route,0xffed5118.toInt())
+        if (recorded.isNotEmpty()) {
+            if (recorded !== previous) {
+                recordedPath = surface(recorded)
+                previous = recorded
+            }
+            drawLine(recordedPath,0xff00875e.toInt())
         }
         if (fix != null) surface(listOf(fix)).firstOrNull()?.let { pt ->
-            val q = project(pt[0],pt[1],pt[2])
+            project(count,pt[0],pt[1],pt[2])
             brush.style = android.graphics.Paint.Style.FILL
             brush.color = Color.WHITE
-            out.drawCircle(q[0],q[1],15f,brush)
+            out.drawCircle(px[count],py[count],15f*width,brush)
             brush.color = 0xff1465de.toInt()
-            out.drawCircle(q[0],q[1],10f,brush)
+            out.drawCircle(px[count],py[count],10f*width,brush)
         }
-        return mutable
+        return result
     }
 }

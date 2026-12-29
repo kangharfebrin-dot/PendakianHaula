@@ -84,9 +84,11 @@ fun AlertSettings() {
 fun SunPanel(at: Geo, date: LocalDate = LocalDate.now()) {
     val sun = daylight(at,date) ?: return
     Panel {
+        val v = hub
         Cap("Matahari • " + dateText(date.toString()))
         Metrics("Terbit" to sun.first, "Terbenam" to sun.second)
         Sub("Perkiraan di horizon datar • jam HP ${ZoneId.systemDefault().id}. Medan dan cuaca dapat mengubah waktu terang.")
+        Link("Fajar, senja dan zona waktu") { v.push(Screen.FIELD, "sun", date.toString(), at) }
     }
 }
 
@@ -102,15 +104,16 @@ fun SafetyPage() {
     val live by db.live.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
     var watch by remember { mutableStateOf(false) }
-    val local = watchPosition(watch)
+    val local = watchPosition(watch).current
     val cached by produceState<Geo?>(null,current?.id) {
         if (current != null) value = db.path(current.id).lastOrNull()
     }
     val at = listOfNotNull(local?.geo(ctx),live.fix,cached).maxByOrNull { it.time }
+    val fresh = currentRecordedPosition(live) && current?.paused == false
     val accuracy = when(at?.time) {
         null -> null
         local?.time -> local?.accuracy?.toDouble()
-        live.fix?.time -> live.accuracy
+        live.fix?.time -> live.accuracy.takeIf { fresh }
         else -> null
     }
     var medical by rememberSaveable { mutableStateOf(profile.medical) }

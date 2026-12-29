@@ -104,13 +104,15 @@ class Relief(private val dem: Terrain, private val density: Float) {
         )
     }
 
-    fun draw(
+    internal fun draw(
         canvas: Canvas,
         zoom: Int,
         tileSize: Int,
         origin: Point,
         shade: Boolean,
         contours: Boolean,
+        layout: MapLabels,
+        dark: Boolean,
     ) {
         if (zoom < 10 || !(shade || contours)) return
         val scale = (1 shl (zoom - 10)) * tileSize.toDouble()
@@ -137,11 +139,11 @@ class Relief(private val dem: Terrain, private val density: Float) {
             canvas.translate(left + unit * .5f, top + unit * .5f)
             canvas.scale(unit, unit)
             if (zoom >= 12) {
-                brush.color = 0x52695127
+                brush.color = if (dark) 0x52d9cda9 else 0x49695127
                 brush.strokeWidth = .55f * density / unit
                 canvas.drawLines(tile.minor, brush)
             }
-            brush.color = 0x8c684821.toInt()
+            brush.color = if (dark) 0x94ebcc90.toInt() else 0x85684821.toInt()
             brush.strokeWidth = .9f * density / unit
             canvas.drawLines(tile.major, brush)
             canvas.restore()
@@ -153,13 +155,14 @@ class Relief(private val dem: Terrain, private val density: Float) {
                     if (cx !in 0f..canvas.width.toFloat() || cy !in 0f..canvas.height.toFloat())
                         continue
                     val key =
-                        (cx / (90 * density)).toLong() * 50000 + (cy / (66 * density)).toLong()
-                    if (!used.add(key)) continue
-                    brush.color = 0xdffaf6dc.toInt()
+                        (cx / (114 * density)).toLong() * 50000 + (cy / (80 * density)).toLong()
+                    if (key in used || !layout.contour(cx - 4*density, cy - 12*density, 33*density, 17*density)) continue
+                    used.add(key)
+                    brush.color = if (dark) 0xdf112c2a.toInt() else 0xdffaf6dc.toInt()
                     brush.style = Paint.Style.STROKE
                     brush.strokeWidth = 2 * density
                     canvas.drawText(h.toString(), cx, cy, brush)
-                    brush.color = 0xff76552e.toInt()
+                    brush.color = if (dark) 0xffecd7b0.toInt() else 0xff76552e.toInt()
                     brush.style = Paint.Style.FILL
                     canvas.drawText(h.toString(), cx, cy, brush)
                 }

@@ -28,6 +28,7 @@ import kotlinx.coroutines.*
 @Composable
 fun compassReading(): Float? {
     val ctx = LocalContext.current
+    val view = androidx.compose.ui.platform.LocalView.current
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
     var heading by remember { mutableStateOf<Float?>(null) }
     DisposableEffect(lifecycle) {
@@ -38,6 +39,7 @@ fun compassReading(): Float? {
         var gravity: FloatArray? = null
         var magnetic: FloatArray? = null
         val mat = FloatArray(9)
+        val displayMat = FloatArray(9)
         val angles = FloatArray(3)
         val watcher =
             object : SensorEventListener {
@@ -61,8 +63,15 @@ fun compassReading(): Float? {
                         heading = null
                         return
                     }
-                    SensorManager.getOrientation(mat, angles)
-                    heading = ((angles[0] / RAD + 360) % 360).toFloat()
+                    val (axisX, axisY) = when (view.display?.rotation) {
+                        android.view.Surface.ROTATION_90 -> SensorManager.AXIS_Y to SensorManager.AXIS_MINUS_X
+                        android.view.Surface.ROTATION_180 -> SensorManager.AXIS_MINUS_X to SensorManager.AXIS_MINUS_Y
+                        android.view.Surface.ROTATION_270 -> SensorManager.AXIS_MINUS_Y to SensorManager.AXIS_X
+                        else -> SensorManager.AXIS_X to SensorManager.AXIS_Y
+                    }
+                    if (!SensorManager.remapCoordinateSystem(mat, axisX, axisY, displayMat)) return
+                    SensorManager.getOrientation(displayMat, angles)
+                    heading = angles[0].takeIf { it.isFinite() }?.let { azimuth(it / RAD).toFloat() }
                 }
 
                 override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
@@ -76,8 +85,10 @@ fun compassReading(): Float? {
                         listOf(mag, accel).forEach {
                             sensors.registerListener(watcher, it, SensorManager.SENSOR_DELAY_UI)
                         }
-                } else if (e == androidx.lifecycle.Lifecycle.Event.ON_PAUSE)
+                } else if (e == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) {
+                    heading = null
                     sensors.unregisterListener(watcher)
+                }
             }
         lifecycle.lifecycle.addObserver(observer)
         onDispose {
@@ -97,18 +108,19 @@ fun CompassPanel(pos: Geo?, target: Geo?) {
                 .declination
         } ?: 0f
     val degree = reading?.let { (it + declination + 360) % 360 }
-    val to = if (pos != null && target != null) bearing(pos, target).toFloat() else null
+    val to = if (pos != null && target != null && distance(pos,target) >= 1.0)
+        bearing(pos, target).toFloat() else null
     Panel {
         Cap(if (pos != null) "Utara geografis • perkiraan" else "Utara magnetik")
         val c = accent
         val line = muted
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        if (degree == null) Item("Orientasi belum terbaca", "Arah tujuan tetap dapat dihitung dari koordinat.", I.Explore)
+        else Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Canvas(Modifier.size(206.dp)) {
                 val r = size.minDimension * .47f
                 val half = size.minDimension / 2
                 drawCircle(c.copy(.07f), r)
-                if (degree != null)
-                    rotate(-degree) {
+                rotate(-degree) {
                         for (i in 0..71) rotate(i * 5f) {
                             drawLine(
                                 if (i == 0) Clay else line,
@@ -122,7 +134,7 @@ fun CompassPanel(pos: Geo?, target: Geo?) {
                         }
                         drawCircle(Clay, 4.dp.toPx(), Offset(half, half - r + 23.dp.toPx()))
                     }
-                if (to != null && degree != null)
+                if (to != null)
                     rotate(to - degree) {
                         val p =
                             Path().apply {
@@ -135,7 +147,7 @@ fun CompassPanel(pos: Geo?, target: Geo?) {
                         drawPath(p, c)
                     }
             }
-            Txt(if (degree == null) "—" else "${degree.roundToInt()%360}°", 30, ink, bold)
+            Txt("${degree.roundToInt()%360}°", 30, ink, bold)
         }
         if (to != null)
             Txt(
@@ -145,9 +157,9 @@ fun CompassPanel(pos: Geo?, target: Geo?) {
                 bold,
             )
         Sub(
-            if (degree == null) "Kompas belum tersedia atau perlu kalibrasi."
+            if (degree == null) "Periksa ketersediaan sensor dan kalibrasi kompas."
             else
-                "Pegang ponsel datar dalam posisi potret. Oranye menandai utara. Jauhkan dari benda magnetik."
+                "Pegang ponsel datar. Arah mengikuti bagian atas layar. Oranye menandai utara. Jauhkan dari benda magnetik."
         )
     }
 }
@@ -175,7 +187,8 @@ fun Diagnostics() {
     }
     val bgPermission = rememberLauncherForActivityResult(RequestPermission()) { refresh++ }
     val stepPermission = rememberLauncherForActivityResult(RequestPermission()) { refresh++ }
-    val gps = watchPosition(live)
+    val signal = watchPosition(live)
+    val gps = signal.current
     val size = remember {
         runCatching { ctx.assets.openFd("indonesia.map").use { it.length } }.getOrDefault(0L)
     }
@@ -268,7 +281,28 @@ fun Diagnostics() {
                     else live = false
                 }
                 if (live) {
-                    if (gps == null) Sub("Menunggu GPS. Coba di luar ruangan.")
+                    val report = signal.sky
+                    val ttff = signal.firstFixMs
+                    if (report != null || ttff != null) {
+                        Metrics(
+                            "Terlihat" to (report?.total?.toString() ?: "—"),
+                            "Dipakai" to (report?.used?.toString() ?: "—"),
+                            "Posisi awal" to (ttff?.let { num(it / 1000.0, 1) + " dtk" } ?: "—"),
+                        )
+                        for (row in report?.groups.orEmpty()) {
+                            Row(verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = gap) {
+                                Txt(row.system, 12, ink, bold, Modifier.width(76.dp))
+                                Box(Modifier.weight(1f)) { Gauge(row.used, row.visible) }
+                                Sub("${row.used}/${row.visible}")
+                            }
+                        }
+                        Sub("Dipakai untuk posisi terakhir menurut Android. Waktu posisi awal muncul jika penerima melaporkannya.")
+                    }
+                    if (gps == null) {
+                        if (!signal.enabled || signal.preview != null || signal.satellites.isBlank()) Sub(signal.message)
+                        Sub("Posisi baru belum tersedia. Cari tempat dengan pandangan langit lebih luas jika memungkinkan.")
+                    }
                     else {
                         val at = gps.geo(ctx)
                         Item(
@@ -303,7 +337,7 @@ fun Diagnostics() {
             Panel {
                 Cap("Data bawaan")
                 Item(
-                    "Indonesia",
+                    "Peta Indonesia offline",
                     if (size > 0) num(size / 1e6, 1) + " MB" else "Tidak terbaca",
                     I.Map,
                 )

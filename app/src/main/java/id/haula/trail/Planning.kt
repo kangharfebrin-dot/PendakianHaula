@@ -37,13 +37,13 @@ fun Plans() {
         when (tab) {
             1 -> data.plans.filter { it.template }
             2 -> data.plans.filter { it.closed }
-            else -> data.future
+            else -> data.future.sortedBy { it.lastDate < today() }
         }
     Page(
         "Rencana",
         action = { Glyph(I.Add, "Rencana baru", Clay, Deep) { v.push(Screen.EDIT_PLAN) } },
     ) {
-        Choices(listOf("Mendatang", "Templat", "Selesai"), tab) { tab = it }
+        Choices(listOf("Terbuka", "Templat", "Selesai"), tab) { tab = it }
         if (plans.isEmpty())
             Empty(
                 when (tab) {
@@ -110,6 +110,7 @@ fun PlanEditor(d: Destination) {
     val preset = d.extra.substringAfter("preset:").toIntOrNull()
     var p by draftState {
         old
+            ?: d.proposal
             ?: template?.duplicate(false)
             ?: Plan(
                 peak?.name ?: trail?.name ?: "",
@@ -218,7 +219,7 @@ fun PlanEditor(d: Destination) {
 }
 
 @Composable
-fun PlanPage(id: String) {
+fun PlanPage(id: String, checksFirst: Boolean = false) {
     val data = lib
     val p = data.plan(id) ?: return
     val v = hub
@@ -227,8 +228,25 @@ fun PlanPage(id: String) {
     val stats = remember(trail) { trail?.points?.stats() }
     val kit = remember(p, data.gear, stats) { packing(p, data.gear, stats) }
     var duplicate by remember { mutableStateOf(false) }
-    var more by rememberSaveable { mutableStateOf(false) }
+    var more by rememberSaveable { mutableStateOf(checksFirst) }
     var add by remember { mutableStateOf(false) }
+    val checks: @Composable () -> Unit = {
+        Section("Sebelum berangkat", if (more) "Tutup" else "Periksa") { more = !more }
+        Panel {
+            val tasks = (preChecks + p.reminders).distinct()
+            val n = tasks.count { it in p.prep }
+            Gauge(n, tasks.size)
+            Sub("$n dari ${tasks.size} persiapan selesai")
+            if (more) {
+                tasks.forEach { t ->
+                    CheckRow(t, t in p.prep) { on ->
+                        db.save(p.copy(prep = if (on) p.prep + t else p.prep - t))
+                    }
+                }
+                Link("Tambah pengingat") { add = true }
+            }
+        }
+    }
     Page(
         if (p.template) "Templat" else "Detail rencana",
         action = { Glyph(I.Edit, "Edit rencana", card) { v.push(Screen.EDIT_PLAN, id) } },
@@ -256,6 +274,7 @@ fun PlanPage(id: String) {
                     v.push(Screen.EDIT_PLAN, extra = "copy:$id")
                 }
         }
+        if (checksFirst) checks()
         Panel(click = { v.push(Screen.PACK, id) }) {
             Item(
                 "Checklist otomatis",
@@ -304,21 +323,7 @@ fun PlanPage(id: String) {
                 v.push(Screen.COSTS, id)
             }
         }
-        Section("Sebelum berangkat", if (more) "Tutup" else "Periksa") { more = !more }
-        Panel {
-            val tasks = preChecks + p.reminders
-            val n = tasks.count { it in p.prep }
-            Gauge(n, tasks.size)
-            Sub("$n dari ${tasks.size} persiapan selesai")
-            if (more) {
-                tasks.forEach { t ->
-                    CheckRow(t, t in p.prep) { on ->
-                        db.save(p.copy(prep = if (on) p.prep + t else p.prep - t))
-                    }
-                }
-                Link("Tambah pengingat") { add = true }
-            }
-        }
+        if (!checksFirst) checks()
         if (
             p.schedule.isNotBlank() ||
                 p.weather.isNotBlank() ||

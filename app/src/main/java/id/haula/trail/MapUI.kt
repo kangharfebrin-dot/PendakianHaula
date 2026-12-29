@@ -1,14 +1,12 @@
 package id.haula.trail
 
 import android.location.Location
-import android.location.LocationListener
-import android.location.LocationManager
-import android.os.Bundle
-import android.os.Looper
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -19,6 +17,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.*
@@ -28,65 +28,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.*
 import kotlinx.coroutines.*
 
-@Composable
-fun watchPosition(active: Boolean): Location? {
-    val ctx = LocalContext.current
-    var fix by remember { mutableStateOf<Location?>(null) }
-    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    DisposableEffect(active, owner) {
-        val gps = ctx.getSystemService(LocationManager::class.java)
-        val listener =
-            object : LocationListener {
-                override fun onLocationChanged(location: Location) {
-                    fix = location
-                }
-
-                override fun onProviderDisabled(provider: String) {
-                    fix = null
-                }
-
-                override fun onProviderEnabled(provider: String) {}
-
-                @Deprecated("Legacy Android")
-                override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
-            }
-        @android.annotation.SuppressLint("MissingPermission")
-        fun update() {
-            gps.removeUpdates(listener)
-            if (
-                active &&
-                    ctx.precise() &&
-                    owner.lifecycle.currentState.isAtLeast(
-                        androidx.lifecycle.Lifecycle.State.STARTED
-                    )
-            )
-                runCatching {
-                    gps.requestLocationUpdates(
-                        LocationManager.GPS_PROVIDER,
-                        3500L,
-                        0f,
-                        listener,
-                        Looper.getMainLooper(),
-                    )
-                }
-        }
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, _ -> update() }
-        owner.lifecycle.addObserver(observer)
-        update()
-        onDispose {
-            owner.lifecycle.removeObserver(observer)
-            gps.removeUpdates(listener)
-        }
-    }
-    return if (active) fix else null
-}
-
 fun Location.geo(ctx: android.content.Context? = null): Geo {
     val ele =
         if (ctx != null) MslAltitude.resolve(ctx, this)
         else altitude.takeIf { hasAltitude() }?.let { wgs84ToMsl(it, latitude, longitude) }
     return Geo(latitude, longitude, ele, time)
 }
+
+// The explorer changes its visible region without reallocating Mapsforge's two
+// render buffers. Both sizes are centered, keeping projection and gestures aligned.
+data class MapFrame(val canvas: DpSize, val visible: DpSize)
 
 @Composable
 fun MapSurface(
@@ -101,15 +52,25 @@ fun MapSurface(
     bottomSpace: Int = 10,
     simple: Boolean = false,
     fitInitially: Boolean = true,
+    zoomButtons: Boolean = true,
+    scaleLeft: Int = 12,
+    camera: MapCamera = rememberMapCamera(),
+    frame: MapFrame? = null,
     onPan: () -> Unit = {},
     hold: ((Geo) -> Unit)? = null,
     tap: ((Geo) -> Unit)? = null,
+    inspect: ((Geo) -> Boolean)? = null,
     heading: Boolean = false,
+    onTurn: () -> Unit = {},
+    onContact: () -> Unit = {},
     ready: (HaulaMap) -> Unit = {},
 ) {
     val v = hub
     var handle by remember { mutableStateOf<HaulaMap?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
+    val viewport = with(androidx.compose.ui.platform.LocalDensity.current) {
+        frame?.let { IntSize(it.visible.width.roundToPx(), it.visible.height.roundToPx()) } ?: IntSize.Zero
+    }
     var followed by remember(handle, follow) { mutableStateOf(false) }
     Box(modifier.clip(if (simple) round else RectangleShape).background(soft)) {
         AndroidView(
@@ -117,16 +78,17 @@ fun MapSurface(
                 HaulaMap(ctx).apply {
                     handle = this
                     problem = failure
-                    mapScaleBar?.setMarginVertical(
-                        ((bottomSpace + 24) * ctx.resources.displayMetrics.density).toInt()
-                    )
-                    move(initial, zoom)
-                    if (fitInitially && fit.isNotEmpty() && !(follow && scene.position != null)) fit(fit)
+                    this.viewport(viewport.width, viewport.height)
+                    if (!camera.attach(this)) {
+                        move(initial, zoom)
+                        if (fitInitially && fit.isNotEmpty() && !(follow && scene.position != null)) fitOnLoad(fit)
+                    }
                     ready(this)
                 }
             },
-            modifier = Modifier.fillMaxSize(),
+            modifier = if (frame == null) Modifier.fillMaxSize() else Modifier.requiredSize(frame.canvas),
             onRelease = { map ->
+                camera.detach(map)
                 if (rememberCenter) {
                     v.mapCenter = map.centerPoint
                     v.mapZoom = map.level
@@ -134,39 +96,53 @@ fun MapSurface(
                 map.release()
             },
             update = { map ->
+                map.viewport(viewport.width, viewport.height)
                 map.setScene(scene)
                 map.onMove = onPan
+                map.onTurn = onTurn
+                map.onContact = onContact
                 map.onHold = { at -> if (hold != null) hold(at) else v.push(Screen.PIN, at = at) }
                 map.onSelect = { p, pin, peak ->
                     when {
                         tap != null -> tap(p)
+                        inspect?.invoke(p) == true -> Unit
                         pin != null && v.db.data.pins.any { it.id == pin.id } ->
                             v.push(Screen.PIN, pin.id)
                         pin != null -> v.push(Screen.PIN, id = pin.type, extra = pin.name, at = pin.at)
                         peak != null -> v.push(Screen.PEAK, peak.key)
+                        else -> map.detailAt(p)?.let { v.message = "Dekat tanda peta • " + it.label }
                     }
                 }
             },
         )
+        // The same AndroidView survives entering full screen. Reposition only on layout changes.
+        LaunchedEffect(handle, bottomSpace, scaleLeft, frame) {
+            val view = handle ?: return@LaunchedEffect
+            val density = view.resources.displayMetrics.density
+            val dy = frame?.let { (it.canvas.height - it.visible.height).value * .5f } ?: 0f
+            val dx = frame?.let { (it.canvas.width - it.visible.width).value * .5f } ?: 0f
+            view.scaleMargins((scaleLeft + dx) * density, (bottomSpace + 24 + dy) * density)
+        }
         HeadingEffect(handle, heading, scene.position)
+        if (!heading) handle?.let { NorthButton(it, scene.previewTools, topSpace) }
         LaunchedEffect(handle, scene.position?.lat, scene.position?.lon, follow) {
             val map = handle ?: return@LaunchedEffect
             val p = scene.position ?: return@LaunchedEffect
             if (follow && (!followed || distance(map.centerPoint, p) > 3.0)) {
-                map.move(p, if (followed) map.level else max(14, map.level))
+                map.move(p, if (!followed && map.level < 14) 14 else null)
                 followed = true
             }
         }
-        if (!simple) {
+        if (!simple && zoomButtons) {
             Column(
-                Modifier.align(if (rememberCenter) Alignment.TopEnd else Alignment.CenterEnd)
+                Modifier.align(if (scene.mapTools || rememberCenter) Alignment.TopEnd else Alignment.CenterEnd)
                     .padding(end = 12.dp, bottom = bottomSpace.dp, top = topSpace.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Glyph(I.Add, "Perbesar", card) { handle?.zoomBy(1) }
-                Glyph(I.Remove, "Perkecil", card) { handle?.zoomBy(-1) }
+                Glyph(I.Add, "Perbesar", card, sz = 48) { handle?.zoomBy(1) }
+                Glyph(I.Remove, "Perkecil", card, sz = 48) { handle?.zoomBy(-1) }
                 if (fit.isNotEmpty())
-                    Glyph(I.ZoomOutMap, "Seluruh jalur", card) {
+                    Glyph(I.ZoomOutMap, "Seluruh jalur", card, sz = 48) {
                         onPan()
                         handle?.fit(fit)
                     }
@@ -186,6 +162,41 @@ fun MapSurface(
 }
 
 @Composable
+private fun BoxScope.NorthButton(map: HaulaMap, preview: Boolean, topSpace: Int) {
+    val visible by remember(map) { derivedStateOf { abs(map.angle.floatValue) > .01f } }
+    if (!visible) return
+    val label = "Kembalikan utara ke atas"
+    BoxWithConstraints(Modifier.matchParentSize()) {
+        val short = maxHeight < (topSpace + 284).dp
+        val placement = when {
+            preview -> Modifier.align(Alignment.CenterStart).padding(start = 10.dp)
+            short -> Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)
+            else -> Modifier.align(Alignment.TopStart)
+                .padding(start = 10.dp, top = (if (map.clipped) 76 else topSpace).dp)
+        }
+        Box(placement.size(48.dp).clip(CircleShape).background(card).clickable(onClickLabel = label) {
+            map.north()
+        }, contentAlignment = Alignment.Center) {
+            Canvas(Modifier.size(31.dp).graphicsLayer { rotationZ = map.angle.floatValue }
+                .semantics { contentDescription = label }) {
+                val needle = Path()
+                fun tip(end: Float, color: Color) {
+                    needle.rewind()
+                    needle.moveTo(center.x, end)
+                    needle.lineTo(size.width * .30f, center.y)
+                    needle.lineTo(size.width * .70f, center.y)
+                    needle.close()
+                    drawPath(needle, color)
+                }
+                tip(0f, Color(0xffd43d32))
+                tip(size.height, Color(0xff74928b))
+                drawCircle(white, 1.5.dp.toPx())
+            }
+        }
+    }
+}
+
+@Composable
 fun MapPage(d: Destination) {
     val v = hub
     val db = repo
@@ -200,8 +211,12 @@ fun MapPage(d: Destination) {
     val comparison = data.trail(d.extra)
     val ref = t ?: h?.let { data.trail(it.trail) }
     var follow by rememberSaveable { mutableStateOf(false) }
-    val fix = watchPosition(follow && !active)
+    val search = watchPosition(follow && !active)
+    val fix = search.current ?: search.preview
+    val fresh = active && currentRecordedPosition(live) && data.current?.paused != true
     var layers by rememberSaveable { mutableStateOf(false) }
+    var guides by rememberSaveable { mutableStateOf(true) }
+    var rings by rememberSaveable { mutableStateOf(false) }
     var heading by rememberSaveable { mutableStateOf(false) }
     val expanded = mapExpansion()
     var map by remember { mutableStateOf<HaulaMap?>(null) }
@@ -231,15 +246,19 @@ fun MapPage(d: Destination) {
             (if (prof.showPins) data.pins + ref?.pins.orEmpty() else emptyList()),
             if (prof.showPeaks) peaks else emptyList(),
             if (active) live.fix else fix?.geo(),
-            if (active) live.accuracy else fix?.accuracy?.toDouble(),
+            if (active) live.accuracy.takeIf { fresh } else fix?.accuracy?.toDouble(),
             d.at,
             card.luminance() < .45f,
-            live.offRoute,
+            fresh && live.offRoute,
             comparison?.points.orEmpty(),
+            lastKnown = if (active) !fresh && live.fix != null else search.preview != null,
+            mapTools = true, guides = guides, rings = rings,
+            immersive = expanded,
         )
-    LaunchedEffect(past) { if (h != null && d.at == null && past.isNotEmpty()) map?.fit(fit) }
+    LaunchedEffect(past) { if (h != null && d.at == null && past.isNotEmpty()) map?.fitOnLoad(fit) }
     val root = v.stack.size == 1
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val compact = maxHeight < (if (expanded) 366.dp else 510.dp)
         MapSurface(
             scene,
             Modifier.fillMaxSize(),
@@ -249,9 +268,12 @@ fun MapPage(d: Destination) {
             follow,
             root,
             heading = heading,
+            onTurn = { heading = false },
             topSpace = if (expanded) 12 else 86,
             bottomSpace = if (expanded) 12 else if (root) 78 else 66,
             fitInitially = d.at == null,
+            zoomButtons = !compact,
+            scaleLeft = if (compact && maxWidth >= 500.dp) 186 else 12,
             onPan = { follow = false },
             ready = { map = it },
         )
@@ -260,7 +282,7 @@ fun MapPage(d: Destination) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (!root) Glyph(I.ArrowBack, "Kembali", card) { v.back() }
+            if (!root) Glyph(Icons.AutoMirrored.Outlined.ArrowBack, "Kembali", card) { v.back() }
             Row(
                 Modifier.weight(1f)
                     .height(49.dp)
@@ -273,40 +295,38 @@ fun MapPage(d: Destination) {
             ) {
                 Ic(I.Search, accent, 20)
                 Txt(
-                    h?.name ?: t?.name ?: d.extra.ifBlank { "Cari gunung, pos, koordinat" },
+                    if (d.at != null && d.extra.isNotBlank() && comparison == null) d.extra
+                    else h?.name ?: t?.name ?: d.extra.ifBlank { "Cari gunung, pos, koordinat" },
                     13,
                     ink,
                     bold,
                     lines = 1,
                 )
             }
-            Glyph(I.Layers, "Lapisan peta", card) { layers = true }
+            Glyph(I.Layers, "Lapisan peta", card, sz = 48) { layers = true }
         }
-        Column(Modifier.align(Alignment.CenterStart).padding(12.dp), verticalArrangement=tight) {
+        fun field() { v.push(Screen.FIELD, at = map?.centerPoint ?: d.at ?: v.mapCenter) }
+        val leftControls: @Composable () -> Unit = {
             DirectionButtons(heading) { heading = it }
+            Column(
+                Modifier.clip(small).background(card).clickable {
+                    val center = map?.centerPoint ?: d.at ?: v.mapCenter
+                    v.push(Screen.EDIT_ROUTE, ref?.id.orEmpty(), (map?.level ?: v.mapZoom).toString(), center)
+                }.widthIn(min = 48.dp).heightIn(min = 48.dp).padding(vertical = 7.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Ic(I.Straighten, accent, 19, "Ukur jarak")
+                Txt("Ukur", 11, accent, bold)
+            }
+            if (!compact) Glyph(I.Sensors, "Alat lapangan", card, sz = 48, click = ::field)
         }
-        Column(
-            Modifier.align(Alignment.BottomEnd)
-                .padding(end = 13.dp, bottom = if (expanded) 20.dp else if (root) 88.dp else 78.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            horizontalAlignment = Alignment.End,
-        ) {
-            Glyph(I.Terrain, "Medan 3D", card) {
-                v.push(
-                    Screen.TERRAIN,
-                    id = t?.id.orEmpty(),
-                    extra = t?.name.orEmpty(),
-                    at = map?.centerPoint,
-                )
-            }
-            Glyph(I.AddLocationAlt, "Tandai pusat peta", card) {
-                v.push(Screen.PIN, at = map?.centerPoint)
-            }
+        val locate: @Composable () -> Unit = {
             Glyph(
                 I.MyLocation,
                 "Lokasi saya",
                 if (follow) Pine else card,
                 if (follow) white else accent,
+                sz = 48,
             ) {
                 if (follow) follow = false
                 else
@@ -316,9 +336,53 @@ fun MapPage(d: Destination) {
                     }
             }
         }
-        if (follow && scene.position == null)
+        fun terrain() {
+            v.push(Screen.TERRAIN, id = t?.id.orEmpty(), extra = t?.name.orEmpty(), at = map?.centerPoint)
+        }
+        fun mark() { map?.centerPoint?.let { v.push(Screen.PIN, at = it) } }
+        if (compact) {
+            Row(Modifier.align(Alignment.CenterStart).padding(start = 10.dp),
+                horizontalArrangement = tight, verticalAlignment = Alignment.CenterVertically) { leftControls() }
+            Row(Modifier.align(Alignment.CenterEnd).padding(end = 10.dp),
+                horizontalArrangement = tight, verticalAlignment = Alignment.CenterVertically) {
+                locate()
+                Box {
+                    var menu by remember { mutableStateOf(false) }
+                    Glyph(I.MoreVert, "Alat peta", card) { menu = true }
+                    DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem(text = { Txt("Medan 3D") }, leadingIcon = { Ic(I.Terrain) },
+                            onClick = { menu = false; terrain() })
+                        DropdownMenuItem(text = { Txt("Alat lapangan") }, leadingIcon = { Ic(I.Sensors) },
+                            onClick = { menu = false; field() })
+                        DropdownMenuItem(text = { Txt("Tandai pusat peta") }, leadingIcon = { Ic(I.AddLocationAlt) },
+                            onClick = { menu = false; mark() })
+                        if (fit.isNotEmpty()) DropdownMenuItem(text = { Txt("Seluruh jalur") },
+                            leadingIcon = { Ic(I.ZoomOutMap) },
+                            onClick = { menu = false; follow = false; map?.fit(fit) })
+                        DropdownMenuItem(text = { Txt("Perbesar") }, leadingIcon = { Ic(I.Add) },
+                            onClick = { menu = false; map?.zoomBy(1) })
+                        DropdownMenuItem(text = { Txt("Perkecil") }, leadingIcon = { Ic(I.Remove) },
+                            onClick = { menu = false; map?.zoomBy(-1) })
+                    }
+                }
+            }
+        } else {
+            Column(Modifier.align(Alignment.CenterStart).padding(12.dp), verticalArrangement = tight) { leftControls() }
+            Column(
+                Modifier.align(Alignment.BottomEnd)
+                    .padding(end = 13.dp, bottom = if (expanded) 20.dp else if (root) 88.dp else 78.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalAlignment = Alignment.End,
+            ) {
+                Glyph(I.Terrain, "Medan 3D", card, sz = 48, click = ::terrain)
+                Glyph(I.AddLocationAlt, "Tandai pusat peta", card, sz = 48, click = ::mark)
+                locate()
+            }
+        }
+        if ((follow && scene.position == null) || scene.lastKnown)
             Box(Modifier.align(Alignment.TopCenter).padding(top = 78.dp)) {
-                Tag("Menunggu GPS…", Deep, Lime)
+                Tag(if (active && scene.position != null) "Posisi terakhir • " + dateText(scene.position.time,"HH:mm:ss")
+                    else if (active) live.status else search.message, Deep, Lime)
             }
         if (!expanded) Row(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp),
@@ -337,6 +401,7 @@ fun MapPage(d: Destination) {
                     if (data.current == null) v.push(Screen.PREP, extra = t.id)
                     else v.root(Screen.TRACK)
                 }
+                Glyph(I.ShowChart, "Profil jalur", card, sz = 50) { v.push(Screen.EXPLORE, t.id) }
                 Glyph(I.Route, "Detail GPX", card, sz = 50) { v.push(Screen.ROUTE, t.id) }
             } else if (d.at != null) {
                 Action("Tandai lokasi", I.AddLocationAlt, orange = true) {
@@ -348,14 +413,39 @@ fun MapPage(d: Destination) {
                 }
         }
     }
-    if (layers) LayerDialog { layers = false }
+    if (layers) LayerDialog(if (planned.size > 1) guides else null, { guides = it }, rings, { rings = it }) { layers = false }
 }
 
 @Composable
-fun LayerDialog(close: () -> Unit) {
+private fun MapLegend(night: Boolean) {
+    val symbols = remember { MapSymbols() }
+    Column(
+        Modifier.fillMaxWidth().background(if (night) Deep else Warm, small).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        for (pair in MapSymbol.entries.chunked(2)) {
+            Row(horizontalArrangement = gap) {
+                for (symbol in pair) {
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = tight) {
+                        Canvas(Modifier.size(21.dp)) {
+                            symbols.draw(drawContext.canvas.nativeCanvas, center.x, center.y, density, symbol, night)
+                        }
+                        Txt(symbol.title,12,if (night) white else Deep,bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun LayerDialog(guides: Boolean? = null, setGuides: (Boolean) -> Unit = {},
+                rings: Boolean = false, setRings: (Boolean) -> Unit = {}, close: () -> Unit) {
     val p = lib.profile
     val db = repo
     val recordingView = hub.dest.page == Screen.TRACK
+    val explorer = hub.dest.page == Screen.EXPLORE
     androidx.activity.compose.BackHandler { close() }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(.28f))
@@ -372,14 +462,29 @@ fun LayerDialog(close: () -> Unit) {
                 }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Sub("Indonesia • peta vektor lokal")
+                var legend by rememberSaveable { mutableStateOf(false) }
+                Link(if (legend) "Sembunyikan legenda" else "Tampilkan legenda") { legend = !legend }
+                if (legend) {
+                    MapLegend(p.nightMap || card.luminance() < .45f)
+                    Sub("Geser dengan satu jari. Cubit dan putar dengan dua jari. Ketuk panah merah untuk kembali ke utara. Ketuk dua kali lalu geser untuk zoom satu jari.")
+                    Sub("Palang cokelat menandai tangga. Garis ganda biru menandai jembatan. Periksa akses secara langsung, termasuk saat tidak ada keterangan peta.")
+                    Sub("Peta Indonesia offline. Perbesar untuk melihat jalur, anak sungai dan jalan kecil di area pendakian terpilih. Cakupan bangunan dan jalan lain terbatas.")
+                }
+                if (guides != null) SwitchRow("Arah dan patok jarak", guides,
+                    "Panah mengikuti urutan GPX. Angka menandai jarak dari awal sesuai zoom.", setGuides)
+                SwitchRow("Lingkar jarak", rings,
+                    "Dua lingkaran dari pusat peta saat diperbesar. Angka menunjukkan perkiraan jarak lurus.", setRings)
+                SwitchRow("Pertegas jalur", p.highlightPaths,
+                    "Perbesar untuk melihat setapak, anak sungai, tangga berpalang dan jembatan bergaris ganda. Ketuk garis untuk membaca tanda yang tersedia.") {
+                    db.editProfile { old -> old.copy(highlightPaths = it) }
+                }
                 SwitchRow("Relief medan", p.showRelief) {
                     db.editProfile { old -> old.copy(showRelief = it) }
                 }
                 SwitchRow("Garis kontur", p.showContours, "Perbesar peta untuk melihat estimasi.") {
                     db.editProfile { old -> old.copy(showContours = it) }
                 }
-                SwitchRow("Puncak", p.showPeaks) {
+                SwitchRow("Puncak", p.showPeaks, "Nama dan elevasi jika tercatat di katalog.") {
                     db.editProfile { old -> old.copy(showPeaks = it) }
                 }
                 SwitchRow("Lokasi pendakian", p.showPlaces, "Pos, kemah dan air dari OSM saat diperbesar. Periksa di lapangan.") {
@@ -388,10 +493,10 @@ fun LayerDialog(close: () -> Unit) {
                 SwitchRow("Titik saya dan GPX", p.showPins) {
                     db.editProfile { old -> old.copy(showPins = it) }
                 }
-                SwitchRow("GPX rencana", p.showReferences, "Garis oranye putus-putus") {
+                if (!explorer) SwitchRow("GPX rencana", p.showReferences, "Garis oranye putus-putus") {
                     db.editProfile { old -> old.copy(showReferences = it) }
                 }
-                if (!recordingView) SwitchRow("Jejak terdahulu", p.showHistory, "Tampilkan semua rekaman dalam ungu") {
+                if (!recordingView && !explorer) SwitchRow("Jejak terdahulu", p.showHistory, "Tampilkan semua rekaman dalam ungu") {
                     db.editProfile { old -> old.copy(showHistory = it) }
                 }
                 SwitchRow("Peta malam", p.nightMap, "Aktif juga saat tema gelap atau AMOLED.") { on ->
@@ -401,7 +506,7 @@ fun LayerDialog(close: () -> Unit) {
                     db.editProfile { it.copy(gradient=on) }
                 }
                 Sub(
-                    "Tekan lama peta untuk menambah penanda. Ikon kompas mengubah arah peta. Warna hijau menunjukkan jejak aktual."
+                    if (explorer) "Ketuk garis jalur untuk memilih titik. Tekan lama di peta untuk membuat penanda." else "Tekan lama untuk menandai. Ukur membuat sketsa garis lurus. Jejak aktual berwarna hijau dan pembanding berwarna ungu."
                 )
                 }
             }

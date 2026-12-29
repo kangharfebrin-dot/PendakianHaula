@@ -205,6 +205,7 @@ fun Report(id: String) {
             }
         if (samples != null && (pts.isNotEmpty() || pins.isNotEmpty())) {
             if (pts.size>=2) {
+                Action("Jelajahi rekaman", I.ShowChart, alt = true) { v.push(Screen.EXPLORE, h.id, "rekaman") }
                 Action("Putar ulang jejak", I.PlayArrow) { v.push(Screen.REPLAY,h.id) }
                 Action("Lihat rekaman 3D",I.Terrain,alt=true) { v.push(Screen.TERRAIN,h.id,"history") }
             }

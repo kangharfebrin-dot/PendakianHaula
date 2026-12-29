@@ -80,7 +80,7 @@ async function worker(){
 }
 await Promise.all(Array.from({length:5},worker))
 if(failed)throw Error(failed+' missing')
-const file="app/src/main/assets/terrain.bin"
+const file="mapdata/terrain-v1.bin"
 fs.mkdirSync("app/src/main/assets",{recursive:true})
 const fd=fs.openSync(file+'.tmp','w')
 let header=Buffer.alloc(8+jobs.size*12)

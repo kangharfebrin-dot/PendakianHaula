@@ -21,3 +21,6 @@ app/src/main/assets/spots.tsv
 app/src/main/assets/indonesia.map
 app/src/debug/assets/indonesia.map
 app/src/release/assets/indonesia.map
+app/src/compact/assets/indonesia.map
+app/src/compact/assets/indonesia.map.tmp
+app/src/main/assets/terrain.bin.tmp

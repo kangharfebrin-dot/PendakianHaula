@@ -307,6 +307,7 @@ data class Profile(
     val lowBattery: Int = 20,
     val showReferences: Boolean = true,
     val localRules: Map<String, LocalRule> = emptyMap(),
+    val highlightPaths: Boolean = true,
 )
 
 @Serializable

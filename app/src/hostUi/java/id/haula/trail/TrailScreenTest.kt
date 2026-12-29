@@ -1,0 +1,1015 @@
+package id.haula.trail
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import android.view.ViewGroup
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.lifecycle.ViewModelProvider
+import java.io.File
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** Standalone host UI with synthetic app data and no device or network. */
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [34], qualifiers = "w390dp-h820dp-port-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class TrailScreenTest {
+    @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+    private fun text(value: String) = ui.onNodeWithText(value)
+    private fun icon(value: String) = ui.onNodeWithContentDescription(value)
+    private fun press(node: SemanticsNodeInteraction) {
+        node.assertIsDisplayed().assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
+        ui.waitForIdle()
+    }
+
+    private fun start(): Hub {
+        val vm = ui.runOnIdle { ViewModelProvider(ui.activity)[Hub::class.java] }
+        ui.waitUntil(20000) { vm.db.ready.value }
+        // Clear only this runner’s synthetic data, not a connected device.
+        runBlocking { vm.db.replace(Library(profile = Profile(showPlaces = true)), emptyList()) }
+        ui.waitForIdle()
+        return vm
+    }
+
+    // Mapsforge fills an RGB_565 buffer. A nominal #e8eadf pixel can be
+    // quantized to #e7ebde. A scale ruler and playhead can otherwise make
+    // the initial empty buffer look varied enough to pass the colour test.
+    private fun placeholder(c: Int) = ((c ushr 16) and 255) in 225..239 &&
+        ((c ushr 8) and 255) in 230..238 && (c and 255) in 216..230
+
+    private fun screen(name: String) {
+        val dir = System.getProperty("haula.screens")?.let(::File) ?: return
+        ui.waitForIdle()
+        ui.runOnIdle {
+            val view = ui.activity.window.decorView
+            val bitmap = Bitmap.createBitmap(view.width,view.height,Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(bitmap))
+            if (name == "explorer-land" || name == "peta-putar" || name == "play-profil" || name == "replay") {
+                val map = requireNotNull(findMap(view))
+                val at = IntArray(2)
+                map.getLocationInWindow(at)
+                val cx = at[0] + map.width/2
+                val cy = at[1] + map.height/2
+                var blank = 0
+                for (x in cx-60 until cx+60) for (y in cy-55 until cy+55) {
+                    if (placeholder(bitmap.getPixel(x,y))) blank++
+                }
+                println("Basemap $name blank centre pixels $blank of 13200")
+                assertTrue("Empty basemap shown on $name", blank < 9000)
+            }
+            dir.mkdirs()
+            File(dir, "$name.png").outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }
+            bitmap.recycle()
+        }
+    }
+
+    private fun waitForMap(night: Boolean = false): Int {
+        val map = ui.runOnIdle { requireNotNull(findMap(ui.activity.window.decorView)) }
+        assertNull(map.failure)
+        val frame = Bitmap.createBitmap(map.width, map.height, Bitmap.Config.ARGB_8888)
+        val pixels = IntArray(map.width * map.height)
+        val surface = Canvas(frame)
+        var lastFrame = 0
+        var stable = 0
+        ui.waitUntil(15000) {
+            ui.runOnUiThread { map.draw(surface) }
+            frame.getPixels(pixels, 0, frame.width, 0, 0, frame.width, frame.height)
+            val next = pixels.contentHashCode()
+            stable = if (next == lastFrame) stable + 1 else 0
+            lastFrame = next
+            val dark = pixels.count { (it shr 8 and 255) < 120 } > pixels.size / 2
+            night == dark && stable >= 15 && pixels.count { !placeholder(it) } > pixels.size / 3 &&
+                pixels.asSequence().distinct().take(121).count() > 120
+        }
+        val pathColor = if (night) 0xffffbb83.toInt() else 0xff8b321f.toInt()
+        // RGB_565 backing buffers quantize red/blue by up to 7 and green by up to 3.
+        val ink = pixels.count {
+            kotlin.math.abs((it shr 16 and 255) - (pathColor shr 16 and 255)) <= 7 &&
+                kotlin.math.abs((it shr 8 and 255) - (pathColor shr 8 and 255)) <= 3 &&
+                kotlin.math.abs((it and 255) - (pathColor and 255)) <= 7
+        }
+        println("Rendered tile colors: highlighted path pixels = $ink")
+        frame.recycle()
+        // A direct draw consumes a completed Mapsforge frame. Give the host window its own draw pass.
+        ui.runOnUiThread { map.invalidate() }
+        ui.mainClock.advanceTimeByFrame()
+        ui.waitForIdle()
+        return ink
+    }
+
+    private fun findMap(v: View): HaulaMap? {
+        if (v is HaulaMap) return v
+        if (v is ViewGroup) for (i in 0 until v.childCount) {
+            findMap(v.getChildAt(i))?.let { return it }
+        }
+        return null
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w740dp-h360dp-land-mdpi")
+    fun landscapeKeepsMapAndRulerActionsReachable() {
+        val vm = start()
+        ui.runOnIdle {
+            vm.mapCenter = Geo(-7.454,110.44)
+            vm.mapZoom = 14
+            vm.root(Screen.MAP)
+        }
+        ui.waitForIdle()
+        waitForMap()
+        screen("landscape")
+        press(icon("Alat peta"))
+        press(text("Perbesar").performScrollTo())
+        press(icon("Ukur jarak"))
+        press(text("Tambah titik").performScrollTo())
+        waitForMap()
+        screen("landscape-measure")
+        press(icon("Kembali"))
+        press(text("Keluar"))
+        icon("Lokasi saya").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w320dp-h600dp-port-mdpi")
+    fun narrowScreenUsesReadableActionsAndSupportsGoingBack() {
+        val vm = start()
+        ui.runOnIdle {
+            vm.mapCenter = Geo(-7.454,110.44)
+            vm.mapZoom = 14
+            vm.root(Screen.MAP)
+        }
+        ui.waitForIdle()
+        waitForMap()
+        screen("narrow")
+        press(icon("Ukur jarak"))
+        press(text("Tambah titik"))
+        waitForMap()
+        screen("narrow-measure")
+        press(icon("Batalkan titik terakhir"))
+        press(icon("Kembali"))
+        press(text("Keluar"))
+        icon("Lokasi saya").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w320dp-h520dp-port-mdpi")
+    fun routeMapSeparatesZoomFromLocationTools() {
+        val vm = start()
+        val center = Geo(-7.454,110.44)
+        val route = Trail("GPX layar pendek", listOf(center.copy(start = true), Geo(-7.449,110.446)))
+        ui.runOnIdle {
+            vm.db.save(route)
+            vm.push(Screen.MAP, route.id, at = center)
+        }
+        ui.waitForIdle()
+        fun checkControls() {
+            val names = listOf("Perbesar","Perkecil","Seluruh jalur","Medan 3D","Tandai pusat peta","Lokasi saya")
+            val areas = names.map { icon(it).assertIsDisplayed().fetchSemanticsNode().boundsInRoot }
+            for (i in 1 until areas.size) {
+                assertTrue("Controls overlap: ${names[i-1]} and ${names[i]} ($areas)",
+                    areas[i].top >= areas[i-1].bottom && areas[i].center.y - areas[i-1].center.y >= 48f)
+            }
+        }
+        waitForMap()
+        checkControls()
+        screen("short-route")
+        press(icon("Layar penuh"))
+        checkControls()
+        press(icon("Keluar layar penuh"))
+        checkControls()
+    }
+
+    private fun mapCenterInWindow(): androidx.compose.ui.geometry.Offset = ui.runOnIdle {
+        val map = requireNotNull(findMap(ui.activity.window.decorView))
+        val bounds = IntArray(2)
+        map.getLocationInWindow(bounds)
+        androidx.compose.ui.geometry.Offset(bounds[0] + map.width / 2f, bounds[1] + map.height / 2f)
+    }
+
+    private fun dragMap(dx: Float, dy: Float, release: Boolean = false) {
+        val a = mapCenterInWindow()
+        ui.onRoot().performTouchInput {
+            down(a)
+            for (i in 1..10) moveTo(a + androidx.compose.ui.geometry.Offset(dx*i/10f,dy*i/10f), 24)
+            if (release) {
+                up()
+                // Stop a possible fling with a fresh finger before the paused test looper runs.
+                down(a)
+            }
+            cancel()
+        }
+        ui.waitForIdle()
+    }
+
+    @Test fun dragInRoutePreviewMovesMapAndLeavesPageAtRest() {
+        val vm = start()
+        val route = Trail("Geser bebas", listOf(
+            Geo(-7.456, 110.435, 2700.0, start = true), Geo(-7.451, 110.443, 3060.0)
+        ))
+        ui.runOnIdle { vm.db.save(route); vm.push(Screen.ROUTE, route.id) }
+        ui.waitForIdle()
+        waitForMap()
+        val map = ui.runOnIdle { requireNotNull(findMap(ui.activity.window.decorView)) }
+        val p = map.centerPoint
+        val before = mapCenterInWindow()
+        dragMap(0f,-82f)
+        val after = mapCenterInWindow()
+        println("Vertical drag from $before to $after • map delta ${distance(p,map.centerPoint)}")
+        assertEquals("Preview must keep the drag",before.y,after.y,1f)
+        assertTrue("Map did not pan vertically",map.centerPoint.lat < p.lat - .00001)
+        val q = map.centerPoint
+        dragMap(-80f,0f,release = true)
+        assertTrue("Map did not pan horizontally",map.centerPoint.lon > q.lon + .00001)
+        text("Lokasi dekat jalur").performScrollTo().assertIsDisplayed()
+        assertTrue(mapCenterInWindow().y < before.y)
+    }
+
+    private fun hillTrail(): Trail =
+        checkNotNull(javaClass.getResourceAsStream("/Simulasi-Penjelajah.gpx")).use { Gpx.read(it) }
+
+    private fun awaitLabel(label: String) {
+        ui.waitUntil(20000) { ui.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
+        ui.waitForIdle()
+    }
+
+    @Test fun overviewAndExplorerAreLinkedAndKeepTheFreeCamera() {
+        val vm = start()
+        val trail = hillTrail()
+        ui.runOnIdle { vm.db.save(trail); vm.push(Screen.ROUTE, trail.id) }
+        awaitLabel("Jelajahi jalur")
+        waitForMap()
+        screen("overview")
+        val chart = icon("Profil elevasi jalur")
+        chart.performTouchInput { swipe(centerLeft + androidx.compose.ui.geometry.Offset(4f,0f),center,400L) }
+        ui.waitForIdle()
+        val route = RouteIndex(trail.points)
+        val marker = ui.runOnIdle { findMap(ui.activity.window.decorView)!!.centerPoint }
+        assertTrue(distance(marker,route.at(route.distance*.5).at) < 120)
+        dragMap(-56f,31f)
+        val camera = ui.runOnIdle { findMap(ui.activity.window.decorView)!!.centerPoint }
+        assertTrue(distance(camera,marker) > 20.0)
+        press(text("Jelajahi jalur").performScrollTo())
+        awaitLabel("Profil")
+        waitForMap()
+        screen("explorer")
+        press(icon("Titik tertinggi"))
+        val map = ui.runOnIdle { findMap(ui.activity.window.decorView)!! }
+        assertTrue(distance(map.centerPoint,trail.points[route.highest]) < 1.0)
+        val beforeSize = map.frameBuffer.dimension
+        press(icon("Layar penuh"))
+        assertEquals(beforeSize,map.frameBuffer.dimension)
+        assertEquals(map.height,map.viewportHeight)
+        text("Profil").assertDoesNotExist()
+        dragMap(59f,35f)
+        val free = map.centerPoint
+        press(icon("Keluar layar penuh"))
+        assertTrue(distance(free,map.centerPoint) < .5)
+        assertEquals(beforeSize,map.frameBuffer.dimension)
+        assertTrue(map.viewportHeight < map.height*.6)
+        waitForMap()
+        press(text("Tanjakan"))
+        text("Rincian lereng").assertIsDisplayed()
+        press(text("Rincian lereng"))
+        waitForMap()
+        screen("climbs")
+        press(text("Pos"))
+        awaitLabel("Pos Cemara")
+        press(text("Pos Cemara"))
+        assertTrue(distance(map.centerPoint,trail.pins[0].at) < .5)
+        press(text("Waktu"))
+        waitForMap()
+        screen("timing")
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Buat draf rencana"))
+        press(text("Buat draf rencana"))
+        text("Rencana baru").assertIsDisplayed()
+        assertEquals(trail.id,vm.dest.proposal?.trail)
+        assertTrue(vm.dest.proposal!!.schedule.contains("Pos Cemara"))
+        assertTrue(vm.db.data.plans.isEmpty())
+        press(icon("Kembali"))
+        awaitLabel("Waktu")
+        press(icon("Kembali"))
+        awaitLabel("Jelajahi jalur")
+        val back = ui.runOnIdle { findMap(ui.activity.window.decorView)!! }
+        assertTrue("Detail map reset on return",distance(camera,back.centerPoint) < .5)
+        assertEquals(trail,vm.db.data.trail(trail.id))
+    }
+
+    @Test fun firstSaveOfACompleteSegmentIncludesOnlyItsMatchingWaypoint() {
+        val vm = start()
+        val trail = hillTrail()
+        ui.runOnIdle { vm.db.save(trail); vm.push(Screen.EXPLORE, trail.id) }
+        awaitLabel("Profil")
+        press(text("Ruas"))
+        press(text("Segmen"))
+        press(text("S2   3,12 km – 5,14 km"))
+        press(text("Simpan ruas").performScrollTo())
+        text("Buat jalur baru sepanjang 2,02 km dengan 1 penanda. Jalur asal tetap utuh.").assertIsDisplayed()
+        press(text("Simpan"))
+        awaitLabel("Jelajahi jalur")
+        val saved = vm.db.data.trail(vm.dest.id)!!
+        assertNotEquals(trail.id, saved.id)
+        assertEquals(trail.points.drop(112), saved.points)
+        assertEquals(listOf(trail.pins.last()), saved.pins)
+        assertEquals(trail, vm.db.data.trail(trail.id))
+    }
+
+    @Test fun splitCopiesOnlyTheSelectedSectionAndPreservesTheSource() {
+        val vm = start()
+        val trail = hillTrail()
+        ui.runOnIdle { vm.db.save(trail); vm.push(Screen.EXPLORE,trail.id) }
+        awaitLabel("Profil")
+        press(text("Ruas"))
+        press(text("500 m"))
+        press(text("S1   0 km – 0,5 km"))
+        waitForMap()
+        screen("splits")
+        press(text("Simpan ruas"))
+        press(text("Simpan"))
+        awaitLabel("Jelajahi jalur")
+        val saved = vm.db.data.trail(vm.dest.id)!!
+        assertNotEquals(trail.id,saved.id)
+        assertEquals(500.0,saved.points.stats().distance,.1)
+        assertEquals(trail,vm.db.data.trail(trail.id))
+        assertTrue(saved.pins.isEmpty())
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w740dp-h360dp-land-mdpi")
+    fun landscapeExplorerKeepsMapSeparateFromProfile() {
+        val vm = start()
+        val trail = hillTrail()
+        ui.runOnIdle { vm.db.save(trail); vm.push(Screen.EXPLORE,trail.id) }
+        awaitLabel("Profil")
+        waitForMap()
+        val map = ui.runOnIdle { findMap(ui.activity.window.decorView)!! }
+        assertTrue(map.viewportWidth < ui.activity.window.decorView.width * .65)
+        icon("Profil elevasi jalur").assertIsDisplayed()
+        assertSame(map,ui.runOnIdle { findMap(ui.activity.window.decorView) })
+        ui.runOnUiThread { map.postInvalidateOnAnimation() }
+        advanceAndroid(100)
+        screen("explorer-land")
+        press(text("Ruas"))
+        press(text("Segmen"))
+        screen("segments-land")
+        press(text("Profil"))
+        press(icon("Awal jalur").performScrollTo())
+        press(text("Awali ruas").performScrollTo())
+        press(icon("Akhir jalur").performScrollTo())
+        press(text("Akhiri ruas").performScrollTo())
+        text("Simpan ruas").assertDoesNotExist()
+        assertEquals(1,vm.db.data.trails.size)
+    }
+
+    @Test fun fieldKitWorksWithoutGpsAndKeepsManualMarkersPrivate() {
+        val vm = start()
+        ui.runOnIdle {
+            vm.mapCenter = Geo(-7.454,110.44)
+            vm.mapZoom = 14
+            vm.root(Screen.MAP)
+        }
+        ui.waitForIdle()
+        press(icon("Alat lapangan"))
+        text("Alat lapangan").assertIsDisplayed()
+        text("Arah").assertIsDisplayed()
+        screen("compass")
+        press(text("Puncak"))
+        ui.waitUntil(20000) { ui.onAllNodesWithContentDescription("Arah puncak dari titik acuan").fetchSemanticsNodes().isNotEmpty() }
+        screen("radar")
+        press(text("Cahaya"))
+        press(text("WIT"))
+        text("Fajar sipil").assertIsDisplayed()
+        text("Senja berakhir").assertIsDisplayed()
+        screen("daylight")
+        press(text("Sensor"))
+        text("KLINOMETER • SUDUT LAYAR").assertIsDisplayed()
+        screen("sensors")
+        press(text("Arah"))
+        text("Azimut • °").performScrollTo().performTextInput("90")
+        text("Jarak • m").performScrollTo().performTextInput("500")
+        press(text("Tandai proyeksi").performScrollTo())
+        text("Tandai lokasi").assertIsDisplayed()
+        val to = requireNotNull(vm.dest.at)
+        assertEquals(500.0,distance(Geo(-7.454,110.44),to),.5)
+        assertTrue(vm.db.data.pins.isEmpty())
+        press(icon("Kembali"))
+        assertEquals(Screen.FIELD,vm.dest.page)
+        press(icon("Kembali"))
+        assertEquals(Screen.MAP,vm.dest.page)
+        assertTrue(vm.db.data.pins.isEmpty())
+    }
+
+    @Test fun freePanSurvivesNewGpsAndInspectorDoesNotInventProgress() {
+        val vm = start()
+        val trail = hillTrail()
+        val partial = trail.points.take(9).stats()
+        val hike = Hike("Uji rekaman", trail = trail.id, length = partial.distance, up = partial.up, down = partial.down,
+            moving = partial.duration, activeTime = partial.duration, last = now(), started = now()-partial.duration)
+        val route = RouteIndex(trail.points)
+        fun position(i: Int) = Live(points = trail.points.take(i+1),fix = trail.points[i],
+            status = "GPS stabil", accuracy = 4.0, acceptedAt = android.os.SystemClock.elapsedRealtime(),
+            progress = route.course.locate(trail.points[i]), battery = 90)
+        ui.runOnIdle {
+            vm.db.save(trail)
+            vm.db.save(hike)
+            vm.db.recording.value = true
+            vm.db.live.value = position(6)
+            vm.push(Screen.TRACK)
+        }
+        try {
+            ui.waitForIdle()
+            waitForMap()
+            val map = ui.runOnIdle { findMap(ui.activity.window.decorView)!! }
+            assertTrue(distance(map.centerPoint,trail.points[6]) < 1)
+            dragMap(-82f,44f)
+            val panned = map.centerPoint
+            assertTrue(distance(panned,trail.points[6]) > 10.0)
+            ui.runOnIdle { vm.db.live.value = position(8) }
+            ui.waitForIdle()
+            assertTrue(distance(map.centerPoint,panned) < 1)
+            press(icon("Ikuti posisi"))
+            assertTrue(distance(map.centerPoint,trail.points[8]) < 1)
+            press(text("Elevasi"))
+            awaitLabel("Jelajahi jalur")
+            text("Naik lagi").performScrollTo().assertIsDisplayed()
+            screen("tracking-elevation")
+            ui.runOnIdle { vm.db.live.value = position(8).copy(offRoute = true) }
+            ui.waitForIdle()
+            text("Naik lagi").assertDoesNotExist()
+            ui.runOnIdle { vm.db.live.value = position(8).copy(acceptedAt = null) }
+            ui.waitForIdle()
+            text("Naik lagi").assertDoesNotExist()
+        } finally {
+            // Close our own simulated session even on assertion failure. The restore
+            // safety check must stay active in the following test.
+            ui.runOnUiThread {
+                vm.db.recording.value = false
+                vm.db.updateHike(hike.id) { it.copy(end = now()) }
+                vm.db.live.value = Live()
+                vm.root(Screen.HOME)
+            }
+            runBlocking { vm.db.flush() }
+        }
+    }
+
+    @Test fun routeLayersNearbyPinsAndZoomedProfile() {
+        val vm = start()
+        val trail = hillTrail()
+        val privatePin = Pin("Tanda latihan",trail.points[52])
+        ui.runOnIdle {
+            vm.db.save(trail)
+            vm.db.save(privatePin)
+            vm.push(Screen.EXPLORE,trail.id)
+        }
+        awaitLabel("Profil")
+        press(icon("Lapisan peta"))
+        press(text("Arah dan patok jarak"))
+        press(text("Selesai"))
+        press(text("Pos"))
+        press(text("Pribadi"))
+        awaitLabel(privatePin.name)
+        press(text(privatePin.name))
+        val map = ui.runOnIdle { findMap(ui.activity.window.decorView)!! }
+        assertTrue(distance(map.centerPoint,privatePin.at) < .5)
+        press(text("Peta"))
+        ui.waitUntil(20000) { ui.onAllNodesWithText("Data OSM.",substring = true).fetchSemanticsNodes().isNotEmpty() }
+        ui.waitUntil(20000) { ui.onAllNodesWithText("0 titik dalam",substring = true).fetchSemanticsNodes().isEmpty() }
+        press(text("Belokan"))
+        ui.onNodeWithText("Perubahan arah",substring = true).assertIsDisplayed()
+        press(text("Ruas"))
+        press(text("500 m"))
+        press(text("S1   0 km – 0,5 km"))
+        press(text("Lihat profil"))
+        awaitLabel("Profil ruas • 0 km – 0,5 km dari awal")
+        val chart = icon("Profil elevasi jalur")
+        chart.performTouchInput { click(center) }
+        ui.waitForIdle()
+        val route = RouteIndex(trail.points)
+        assertTrue(distance(map.centerPoint,route.at(250.0).at) < 6.0)
+        waitForMap()
+        screen("split-profile")
+        press(icon("Periksa pusat peta"))
+        dragMap(60f,48f)
+        press(text("Baca titik"))
+        awaitLabel("Lihat titik jalur")
+        text("Ke jalur").assertIsDisplayed()
+        press(text("Lihat titik jalur"))
+        awaitLabel("Awali ruas")
+        assertTrue(vm.db.data.pins.size == 1)
+        text("Awali ruas").performScrollTo().assertIsDisplayed()
+        assertEquals(listOf(privatePin),vm.db.data.pins)
+        assertEquals(listOf(trail),vm.db.data.trails)
+    }
+
+    @Test fun explorerUsesAcceptedRecordingSamplesAndRetainsOriginalHistory() {
+        val vm = start()
+        val trail = hillTrail()
+        val h = Hike("Jejak latihan",end = now())
+        val rows = trail.points.mapIndexed { i,p ->
+            Sample(hike = h.id,lat = p.lat,lon = p.lon,altitude = if (i == 7) 9999.0 else p.ele,
+                time = p.time,accuracy = 3.0,reason = if (i == 7) "loncatan" else "",start = p.start)
+        }
+        runBlocking { vm.db.replace(Library(hikes = listOf(h)),rows) }
+        ui.runOnIdle { vm.push(Screen.REPORT,h.id) }
+        awaitLabel("Jelajahi rekaman")
+        press(text("Jelajahi rekaman").performScrollTo())
+        awaitLabel("Profil")
+        press(icon("Titik tertinggi"))
+        val map = ui.runOnIdle { findMap(ui.activity.window.decorView)!! }
+        assertTrue(distance(map.centerPoint,trail.points.last()) < 1)
+        press(icon("Kembali"))
+        assertEquals(Screen.REPORT,vm.dest.page)
+        assertEquals(rows.size,runBlocking { vm.db.points(h.id,true).size })
+        assertTrue(vm.db.data.trails.isEmpty())
+    }
+
+    @Test fun tapOnRouteMovesProfileAndTwoFingersZoomInsidePreview() {
+        val vm = start()
+        val trail = hillTrail()
+        ui.runOnIdle { vm.db.save(trail); vm.push(Screen.ROUTE,trail.id) }
+        awaitLabel("Jelajahi jalur")
+        waitForMap()
+        val map = ui.runOnIdle { findMap(ui.activity.window.decorView)!! }
+        val a = mapCenterInWindow()
+        val origin = map.centerPoint
+        val at = trail.points[72]
+        val scale = map.model.displayModel.tileSize * (1 shl map.level).toDouble()
+        val p = a + androidx.compose.ui.geometry.Offset(
+            ((tileX(at.lon,0) - tileX(origin.lon,0))*scale).toFloat(),
+            ((tileY(at.lat,0) - tileY(origin.lat,0))*scale).toFloat())
+        ui.runOnIdle {
+            val handler = map.onSelect
+            map.onSelect = { tap,pin,peak ->
+                println("Synthetic tap offset to planned vertex: " + distance(tap,at))
+                handler(tap,pin,peak)
+            }
+        }
+        ui.onRoot().performTouchInput { click(p) }
+        // GestureDetector confirms a tap on the Android looper after waiting for double taps.
+        ui.runOnUiThread {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+                .idleFor(java.time.Duration.ofMillis(550))
+        }
+        ui.mainClock.advanceTimeBy(600L)
+        ui.waitForIdle()
+        val progress = icon("Profil elevasi jalur").fetchSemanticsNode()
+            .config[androidx.compose.ui.semantics.SemanticsProperties.ProgressBarRangeInfo].current
+        val index = RouteIndex(trail.points)
+        val fraction = index.point(72.0).along/index.distance
+        assertEquals(fraction,progress.toDouble(),.035)
+        assertTrue(distance(origin,map.centerPoint) < 1)
+        val before = map.level
+        fun delta(x: Int) = androidx.compose.ui.geometry.Offset(x.toFloat(),0f)
+        ui.onRoot().performTouchInput {
+            down(0,a-delta(28))
+            down(1,a+delta(28))
+            for (i in 1..11) {
+                updatePointerTo(0,a-delta(28+i*8))
+                updatePointerTo(1,a+delta(28+i*8))
+                move(22)
+            }
+            up(1)
+            cancel()
+        }
+        ui.waitUntil(5000) { map.level > before }
+        ui.waitForIdle()
+        assertEquals(a.y,mapCenterInWindow().y,1f)
+        assertTrue("Pinch should zoom into the route",map.level > before)
+        waitForMap()
+        screen("overview-zoom")
+        press(icon("Atur ulang tampilan"))
+        assertEquals(before,map.level)
+        assertTrue(distance(origin,map.centerPoint) < 1.0)
+    }
+
+    @Test fun guidedPackingStartsOnHomeAndUndoRestoresOriginalSelection() {
+        val vm = start()
+        val plan = Plan("Gunung Prau", days = 2, camp = true)
+        ui.runOnIdle {
+            vm.db.save(Gear("Tas 55 L", "Carrier", capacity = 55.0, weight = 1140.0))
+            vm.db.save(Gear("Peluit merah", "Peluit", weight = 12.0))
+            vm.db.save(Gear("Matras gulung", "Matras", weight = 410.0))
+            vm.db.save(Gear("Jas lama", "Jas hujan", condition = "Rusak"))
+            vm.db.save(plan)
+            vm.root(Screen.HOME)
+        }
+        ui.waitForIdle()
+        screen("plan-home")
+        press(text("3 siap dikemas").performScrollTo())
+        text("Tas 55 L").assertIsDisplayed()
+        screen("guide")
+        press(text("Periksa nanti"))
+        text("Matras gulung").assertExists()
+        press(text("Sudah dikemas").performScrollTo())
+        assertTrue(requireNotNull(vm.db.data.plan(plan.id)).choices.getValue("Matras").packed)
+        press(text("Batalkan centang").performScrollTo())
+        assertEquals(plan,vm.db.data.plan(plan.id))
+        press(text("Sudah dikemas").performScrollTo())
+        press(text("Sudah dikemas").performScrollTo())
+        press(text("Sudah dikemas").performScrollTo())
+        text("Tidak ada barang siap dikemas").assertExists()
+        press(text("Buka checklist").performScrollTo())
+        text("Mode kemas").assertExists()
+        press(text("Urutan awal").performScrollTo())
+        press(text("Terberat"))
+        text("Terberat").assertExists()
+        screen("checklist")
+        ui.runOnIdle { vm.root(Screen.HOME) }
+        press(text("Sebelum berangkat").performScrollTo())
+        text(preChecks.first()).performScrollTo().assertIsDisplayed()
+        val current = requireNotNull(vm.db.data.plan(plan.id))
+        assertEquals(3, current.choices.size)
+        assertFalse(current.choices.containsKey("Jas hujan"))
+        runBlocking { vm.db.flush() }
+        assertNull(vm.db.error.value)
+    }
+
+    @Test fun measureFromMapUndoRedoProfileAndSaveACopy() {
+        val vm = start()
+        val a = Geo(-7.454, 110.44)
+        val b = Geo(-7.449, 110.446)
+        val original = Trail("GPX uji", listOf(a.copy(start = true), b))
+        screen("home")
+        ui.runOnIdle {
+            vm.db.save(original)
+            vm.mapCenter = a
+            vm.mapZoom = 14
+            vm.root(Screen.MAP)
+        }
+        ui.waitForIdle()
+        val on = waitForMap()
+        screen("map")
+        ui.runOnIdle { vm.db.editProfile { it.copy(highlightPaths = false) } }
+        ui.waitForIdle()
+        val off = waitForMap()
+        screen("map-plain")
+        assertTrue("Map has no additional visible paths, on=$on off=$off", on >= off + 60)
+        ui.runOnIdle { vm.db.editProfile { it.copy(highlightPaths = true) } }
+        press(icon("Lapisan peta"))
+        text("Garis kontur").assertIsDisplayed()
+        press(text("Tampilkan legenda"))
+        text("Sumber air").assertIsDisplayed()
+        screen("legend")
+        press(text("Sembunyikan legenda"))
+        press(text("Peta malam").performScrollTo())
+        press(text("Selesai"))
+        assertTrue(vm.db.data.profile.nightMap)
+        waitForMap(night = true)
+        screen("night")
+        ui.runOnIdle { vm.db.editProfile { it.copy(nightMap = false) } }
+        press(icon("Ukur jarak"))
+        waitForMap()
+        screen("ruler-empty")
+        text("Simpan").assertIsNotEnabled()
+        press(text("Tambah titik"))
+        text("Tambah titik").assertIsNotEnabled()
+        ui.runOnIdle { requireNotNull(findMap(ui.activity.window.decorView)).move(b, 14) }
+        ui.waitUntil(8000) {
+            ui.onAllNodesWithText(coords(b)).fetchSemanticsNodes().isNotEmpty()
+        }
+        press(text("Tambah titik"))
+        assertEquals(2,vm.draft.points.size)
+        waitForMap()
+        screen("ruler")
+        press(icon("Batalkan titik terakhir"))
+        text("Simpan").assertIsNotEnabled()
+        press(icon("Kembalikan titik"))
+        text("Simpan").assertIsEnabled()
+        press(icon("Profil pengukuran"))
+        text("Profil pengukuran").assertExists()
+        press(text("Tutup"))
+        press(icon("Kosongkan sketsa"))
+        press(text("Batal"))
+        press(icon("Kembali"))
+        text("Tinggalkan sketsa?").assertExists()
+        press(text("Batal"))
+        press(text("Simpan"))
+        ui.onNode(hasSetTextAction()).performTextInput("Sketsa uji")
+        press(text("Simpan"))
+        ui.waitUntil(12000) { vm.dest.page == Screen.ROUTE }
+        ui.waitForIdle()
+        assertFalse(vm.draft.dirty)
+        val saved = requireNotNull(vm.db.data.trail(vm.dest.id))
+        assertEquals(2, saved.points.size)
+        assertEquals("Sketsa uji", saved.name)
+        assertTrue(distance(a, saved.points.first()) < 1)
+        assertTrue(distance(b, saved.points.last()) < 1)
+        assertEquals(original,vm.db.data.trail(original.id))
+        waitForMap()
+        screen("route")
+        press(text("Lokasi dekat jalur").performScrollTo())
+        text("500 m").performScrollTo().assertIsDisplayed()
+        press(text("500 m"))
+        text("500 m").assertIsSelected()
+        ui.waitUntil(5000) {
+            ui.onAllNodesWithText("Semua (", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNodeWithText("Urutan mengikuti", substring = true).performScrollTo()
+        val close = nearRoute(saved.points,vm.db.places.all,500.0)
+        val first = close.first().pin
+        icon("Tandai ${close.last().pin.name}").performScrollTo()
+        screen("nearby")
+        press(text(first.name).performScrollTo())
+        assertEquals(Screen.MAP, vm.dest.page)
+        assertEquals(first.at, vm.dest.at)
+        assertEquals(saved.id, vm.dest.id)
+        waitForMap()
+        screen("nearby-map")
+        press(icon("Ukur jarak"))
+        assertEquals(Screen.EDIT_ROUTE, vm.dest.page)
+        assertEquals(saved.id, vm.dest.id)
+        waitForMap()
+        press(icon("Kembali"))
+        assertEquals(Screen.MAP, vm.dest.page)
+        assertEquals(saved,vm.db.data.trail(saved.id))
+        assertEquals(original,vm.db.data.trail(original.id))
+        runBlocking { vm.db.flush() }
+        assertNull(vm.db.error.value)
+    }
+
+    @Test fun twistPinchPanAndTapStayRegisteredOnTheOfflineMap() {
+        val vm = start()
+        ui.runOnIdle {
+            vm.mapCenter = Geo(-7.454,110.44)
+            vm.mapZoom = 15
+            vm.root(Screen.MAP)
+        }
+        waitForMap()
+        val map = ui.runOnIdle { findMap(ui.activity.window.decorView)!! }
+        val centre = mapCenterInWindow()
+        fun point(x: Float, y: Float) = centre + androidx.compose.ui.geometry.Offset(x,y)
+        val focus = map.plane.at(24.0,-30.0)
+        val size = map.frameBuffer.dimension
+        ui.onRoot().performTouchInput {
+            down(0,point(-12f,-30f))
+            down(1,point(60f,-30f))
+            for (i in 1..16) {
+                val f = i / 16f
+                val c = 24f - 34f*f
+                val d = -30f + 45f*f
+                val r = 36f + 51f*f
+                val x = r * kotlin.math.cos(f * 1.32f)
+                val y = r * kotlin.math.sin(f * 1.32f)
+                updatePointerTo(0,point(c-x,d-y))
+                updatePointerTo(1,point(c+x,d+y))
+                move(17)
+            }
+            up(0)
+            moveTo(1, point(-10f+87f*kotlin.math.cos(1.32f)+18f,15f+87f*kotlin.math.sin(1.32f)+32f),25)
+            cancel()
+        }
+        ui.waitForIdle()
+        assertEquals(1.32 / RAD, map.plane.angle, .02)
+        assertEquals(15 + kotlin.math.log2(87.0/36.0), map.plane.zoom, .001)
+        assertEquals(8.0,map.plane.px(focus),.1)
+        assertEquals(47.0,map.plane.py(focus),.1)
+        assertTrue(map.frameBuffer.dimension.width > size.width)
+        val stable = map.frameBuffer.dimension
+        icon("Kembalikan utara ke atas").assertIsDisplayed()
+        waitForMap()
+        screen("peta-putar")
+        var tapped: Geo? = null
+        ui.runOnIdle { map.onSelect = { p,_,_ -> tapped=p } }
+        ui.onRoot().performTouchInput { click(point(8f,47f)) }
+        advanceAndroid(550)
+        assertTrue(distance(focus,requireNotNull(tapped)) < .9)
+        ui.runOnIdle { assertTrue(map.performClick()) }
+        assertTrue("The accessibility action must select the exact camera centre",
+            distance(map.centerPoint,requireNotNull(tapped)) < .01)
+        val pose = map.plane
+        val state = MapCamera()
+        ui.runOnIdle {
+            state.attach(map)
+            state.detach(map)
+            map.restore(Geo(-6.8,112.0),11.0,0.0)
+            assertTrue(state.attach(map))
+        }
+        assertEquals(pose,map.plane)
+        press(icon("Kembalikan utara ke atas"))
+        advanceAndroid(500)
+        assertEquals(0.0,map.plane.angle,.001)
+        assertEquals(stable,map.frameBuffer.dimension)
+        assertEquals(pose.zoom,map.plane.zoom, .0001)
+        assertTrue(distance(pose.center,map.centerPoint) < .01)
+        waitForMap()
+    }
+
+    @Test fun oneHandZoomAndTwoFingerTapKeepAnOffCentreAnchor() {
+        val vm = start()
+        ui.runOnIdle {
+            vm.mapCenter = Geo(-7.454,110.44)
+            vm.mapZoom = 14
+            vm.root(Screen.MAP)
+        }
+        waitForMap()
+        val map = ui.runOnIdle { findMap(ui.activity.window.decorView)!! }
+        val anchor = mapCenterInWindow() + androidx.compose.ui.geometry.Offset(23f,-70f)
+        val before = map.plane
+        val p = before.at(23.0,-70.0)
+        ui.onRoot().performTouchInput { doubleClick(anchor) }
+        advanceAndroid(650)
+        assertEquals(15.0,map.plane.zoom,.01)
+        assertEquals(23.0,map.plane.px(p),.05)
+        assertEquals(-70.0,map.plane.py(p),.05)
+        ui.onRoot().performTouchInput {
+            val offset = androidx.compose.ui.geometry.Offset(37f,0f)
+            down(0,anchor-offset)
+            down(1,anchor+offset)
+            advanceEventTime(72)
+            up(1)
+            up(0)
+        }
+        advanceAndroid(650)
+        assertEquals(before.zoom,map.plane.zoom,.01)
+        assertTrue(distance(before.center,map.centerPoint) < .1)
+        ui.onRoot().performTouchInput {
+            click(anchor)
+            advanceEventTime(115)
+            down(anchor)
+            moveTo(anchor + androidx.compose.ui.geometry.Offset(0f,75f),106)
+            up()
+        }
+        advanceAndroid(550)
+        assertEquals(14.5,map.plane.zoom,.05)
+        assertEquals(23.0,map.plane.px(p),.05)
+        assertEquals(-70.0,map.plane.py(p),.05)
+    }
+
+    private fun advanceAndroid(ms: Long) {
+        ui.runOnUiThread {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+                .idleFor(java.time.Duration.ofMillis(ms))
+        }
+        ui.mainClock.advanceTimeBy(ms)
+        ui.waitForIdle()
+    }
+
+    @Test fun playbackIsContinuousPausesOnTouchAndResumesInFullscreen() {
+        val vm = start()
+        val trail = hillTrail()
+        ui.runOnIdle { vm.db.save(trail); vm.push(Screen.EXPLORE, trail.id) }
+        awaitLabel("Profil")
+        waitForMap()
+        val map = ui.runOnIdle { findMap(ui.activity.window.decorView)!! }
+        val route = RouteIndex(trail.points)
+        val pace = previewPace(route.distance)
+        val camera = map.centerPoint
+        val view = mapCenterInWindow()
+        ui.mainClock.autoAdvance = false
+        fun advance(ms: Long) {
+            ui.mainClock.advanceTimeBy(ms)
+            ui.waitForIdle()
+        }
+        fun current() = ui.runOnIdle { requireNotNull(map.displayedSample) }
+        fun clickIcon(label: String) {
+            icon(label).assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
+            advance(64L)
+        }
+        try {
+            clickIcon("Simulasikan jalur")
+            // The host may dispatch the click at the end of the first clock advance.
+            // Allow a bounded number of frames for the LaunchedEffect and first timestamp.
+            repeat(5) { if (current().along == 0.0) advance(16) }
+            assertTrue("No motion within 144 ms of Play", current().along > 0.0)
+            val values = List(15) { advance(16); current().along }
+            assertTrue("Motion samples $values", values.zipWithNext().all { (a,b) -> b > a && b-a < 1.0 })
+            assertEquals(pace*.224,values.last()-values.first(),.25)
+            advance(800)
+            assertTrue(current().along < 55)
+            assertTrue(distance(camera,map.centerPoint) < .01)
+            screen("play-profil")
+            clickIcon("Kecepatan putar")
+            text("0,5×").performSemanticsAction(SemanticsActions.OnClick)
+            advance(400)
+            val a = current().along
+            advance(480)
+            assertEquals(pace*.24,current().along-a,.5)
+            ui.onRoot().performTouchInput {
+                down(view)
+                moveTo(view + androidx.compose.ui.geometry.Offset(26f,-23f),45)
+                cancel()
+            }
+            advance(64)
+            val pause = current()
+            advance(128)
+            assertEquals(pause,current())
+            clickIcon("Layar penuh")
+            clickIcon("Simulasikan jalur")
+            advance(224)
+            assertTrue(current().along > pause.along)
+            screen("play-penuh")
+            clickIcon("Jeda simulasi")
+            val end = current()
+            advance(200)
+            assertEquals(end,current())
+            clickIcon("Keluar layar penuh")
+            advance(256)
+            clickIcon("Akhir jalur")
+            assertEquals(route.last,current().index,0.0)
+            clickIcon("Simulasikan jalur")
+            assertTrue(current().along < 5)
+            clickIcon("Jeda simulasi")
+        } finally {
+            ui.runOnUiThread { map.onContact() }
+            ui.mainClock.autoAdvance = true
+        }
+        val stop = nearRoute(trail.points,trail.pins,100.0).first()
+        val chip = ui.onNodeWithText(stop.pin.name + " · " + km(stop.along))
+        press(chip.performScrollTo())
+        assertEquals(stop.along,current().along,.01)
+        assertTrue(distance(map.centerPoint,current().at) < .1)
+        assertEquals(trail,vm.db.data.trail(trail.id))
+    }
+
+    @Test fun replayInterpolatesTimeWithoutChangingHistory() {
+        val vm = start()
+        val hike = Hike("Uji putar ulang",end=now())
+        val rows = (0..3).map { i -> Sample(hike = hike.id, lat = -7.45 + i*.005, lon = 110.44,
+            altitude = 100.0+i*120, accuracy = 4.0, time = 1000L + i*120000L, start = i==0) }
+        runBlocking { vm.db.replace(Library(hikes = listOf(hike)),rows) }
+        ui.runOnIdle { vm.push(Screen.REPLAY,hike.id) }
+        awaitLabel("Putar")
+        waitForMap()
+        val map = ui.runOnIdle { findMap(ui.activity.window.decorView)!! }
+        ui.mainClock.autoAdvance = false
+        try {
+            text("Putar").performSemanticsAction(SemanticsActions.OnClick)
+            ui.waitForIdle()
+            repeat(5) {
+                ui.mainClock.advanceTimeByFrame()
+                ui.waitForIdle()
+            }
+            ui.mainClock.advanceTimeBy(976)
+            val first = ui.runOnIdle { requireNotNull(map.displayedSample) }
+            assertTrue("Replay cursor $first", first.index > 0.0 && first.index < 1.0)
+            assertTrue(first.at.time in 1001L..120999L)
+            assertTrue(first.at.ele!! in 100.01..219.99)
+            screen("replay")
+            text("Jeda").performSemanticsAction(SemanticsActions.OnClick)
+            ui.mainClock.advanceTimeBy(400)
+            assertEquals(first,map.displayedSample)
+        } finally {
+            ui.runOnUiThread { map.onContact() }
+            ui.mainClock.autoAdvance = true
+        }
+        assertEquals(rows.size, runBlocking { vm.db.points(hike.id,true).size })
+    }
+    private fun waitForTerrain() {
+        ui.waitUntil(25000) {
+            ui.onAllNodesWithText("HD  •",substring=true).fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.waitForIdle()
+        icon("Relief 3D").assertIsDisplayed()
+    }
+
+    @Test fun terrainHdZoomControlsAndFullscreenRetainTheTrail() {
+        val vm = start()
+        val trail = hillTrail()
+        ui.runOnIdle { vm.db.save(trail); vm.push(Screen.TERRAIN,trail.id,trail.name) }
+        waitForTerrain()
+        screen("medan-3d")
+        press(icon("Perbesar medan"))
+        press(icon("Perbesar medan"))
+        waitForTerrain()
+        ui.onNodeWithText("2,6×",substring=true).assertIsDisplayed()
+        press(icon("Layar penuh"))
+        press(icon("Mode geser"))
+        waitForTerrain()
+        icon("Relief 3D").performTouchInput {
+            swipe(center,center + androidx.compose.ui.geometry.Offset(-43f,54f),260)
+        }
+        waitForTerrain()
+        screen("medan-dekat")
+        press(icon("Garis kontur 3D"))
+        ui.onAllNodesWithText("Kontur ",substring=true).assertCountEquals(0)
+        press(icon("Atur ulang"))
+        waitForTerrain()
+        ui.onNodeWithText("1×",substring=true).assertIsDisplayed()
+        press(icon("Keluar layar penuh"))
+        text("Garis kontur 3D").assertIsDisplayed()
+        assertEquals(trail,vm.db.data.trail(trail.id))
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w740dp-h360dp-land-mdpi")
+    fun terrainWideScreenAndFocusUseTheSameOfflineTrack() {
+        val vm = start()
+        val trail = hillTrail()
+        ui.runOnIdle { vm.db.save(trail); vm.push(Screen.TERRAIN,trail.id,"Titik jalur",trail.points[59]) }
+        waitForTerrain()
+        text("3,8 km").assertIsDisplayed()
+        val frame = icon("Relief 3D").fetchSemanticsNode().boundsInRoot
+        assertTrue(frame.width > 300 && frame.height > 200)
+        icon("Relief 3D").performTouchInput { doubleClick(center) }
+        waitForTerrain()
+        ui.onNodeWithText("2×",substring=true).assertIsDisplayed()
+        screen("medan-land")
+    }
+}

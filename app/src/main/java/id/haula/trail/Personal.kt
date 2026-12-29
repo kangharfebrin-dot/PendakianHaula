@@ -69,6 +69,7 @@ fun Personal() {
             Item("Darurat & identitas", "Posisi, senter dan catatan medis", I.HealthAndSafety) { v.push(Screen.SAFETY) }
             Item("Pengingat perjalanan", "Suara offline dan GPS adaptif", I.Notifications) { v.push(Screen.ALERTS) }
             Item("Cadangan lokal", "Simpan dan pulihkan", I.Save) { v.push(Screen.BACKUP) }
+            Item("Alat lapangan", "Arah, puncak sekitar, cahaya dan sensor", I.Explore) { v.push(Screen.FIELD, at = v.mapCenter) }
             Item("Diagnostik perangkat", "Sensor, GPS dan penyimpanan", I.Sensors) {
                 v.push(Screen.DEVICE)
             }
@@ -156,9 +157,10 @@ fun About() {
     var file by remember { mutableStateOf("") }
     Page("Tentang Haula") {
         Brand()
-        Sub("2.0.1 • Android • Pribadi dan offline")
+        Sub("3.2.1 • Android • Pribadi dan offline")
         Panel {
             Cap("Peta Indonesia")
+            Sub("Peta pendakian nasional tersedia tanpa internet. Jalur jalan kaki, trek dan titik lokasi memakai data asli. Jalan umum, bangunan dan unsur latar disederhanakan. Beberapa jalan lokal dapat tidak terlihat.")
             Txt("© OpenStreetMap contributors • ODbL 1.0", 14, ink, bold)
             Sub(
                 "openstreetmap.org/copyright • download.mapsforge.org/maps/v5/asia/indonesia.map • 29 Sep 2026"
@@ -167,7 +169,7 @@ fun About() {
                 "Puncak dan elevasi OSM mengikuti kelengkapan peta. Peta ikhtisar dan perkiraan wilayah memakai Natural Earth (domain publik)."
             )
             Sub(
-                "Terrain Tiles • Mapzen / Tilezen melalui AWS Open Data. Relief dan kontur dihitung dari model medan, bukan pengukuran di lokasi. SRTM dan GMTED2010 dari USGS, ETOPO1 dari NOAA."
+                "Terrain Tiles • Mapzen / Tilezen melalui AWS Open Data. Sampel elevasi asli dipertahankan di sekitar jalur terpetakan, puncak dan titik kegiatan. Di luar area itu sebagian sampel diinterpolasi. SRTM dan GMTED2010 dari USGS, ETOPO1 dari NOAA."
             )
             Sub(
                 "Peta lokal tidak menerima pembaruan cuaca, izin, penutupan jalur, atau pemberitahuan darurat. Tidak ada pengiriman SOS."

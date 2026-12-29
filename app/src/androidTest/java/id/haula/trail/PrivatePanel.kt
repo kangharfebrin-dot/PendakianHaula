@@ -10,6 +10,11 @@ import android.view.WindowManager
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.core.app.ActivityOptionsCompat
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
@@ -21,7 +26,16 @@ import androidx.lifecycle.*
 import androidx.savedstate.*
 
 /** Hosts only the test UI on an app-owned virtual display, never the main screen. */
-class PrivatePanel(val ctx: HaulaApp) : OnBackPressedDispatcherOwner, SavedStateRegistryOwner {
+class PrivatePanel(val ctx: HaulaApp) : OnBackPressedDispatcherOwner, SavedStateRegistryOwner, ActivityResultRegistryOwner {
+    // Presentation is not a ComponentActivity. Allow permission launchers to
+    // register while preventing a test from opening a dialog on the main display.
+    override val activityResultRegistry = object : ActivityResultRegistry() {
+        override fun <I, O> onLaunch(
+            requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?
+        ) {
+            error("System dialog requested from private test panel")
+        }
+    }
     override val lifecycle = LifecycleRegistry(this)
     private val saved = SavedStateRegistryController.create(this)
     override val savedStateRegistry get() = saved.savedStateRegistry
@@ -53,6 +67,7 @@ class PrivatePanel(val ctx: HaulaApp) : OnBackPressedDispatcherOwner, SavedState
             HaulaTheme(false) {
                 CompositionLocalProvider(
                     LocalOnBackPressedDispatcherOwner provides this@PrivatePanel,
+                    LocalActivityResultRegistryOwner provides this@PrivatePanel,
                     LocalHub provides vm,
                     LocalLibrary provides state
                 ) { Box(Modifier.fillMaxSize()) { if (ready) Shell() } }

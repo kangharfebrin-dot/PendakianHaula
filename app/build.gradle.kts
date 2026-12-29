@@ -21,8 +21,8 @@ android {
         applicationId = "id.haula.trail"
         minSdk = 28
         targetSdk = 36
-        versionCode = 4
-        versionName = "2.0.1"
+        versionCode = 10
+        versionName = "3.2.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
     }
@@ -33,49 +33,86 @@ android {
         }
         release {
             isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
+    // The old release assets directory can contain a hard link to the source map.
+    // Never include it alongside the compact national archive.
+    sourceSets.getByName("release").assets.setSrcDirs(listOf("src/compact/assets"))
     if (providers.gradleProperty("fullMapTest").orNull == "true") {
-        sourceSets.getByName("debug").assets.setSrcDirs(listOf("src/release/assets"))
+        sourceSets.getByName("debug").assets.setSrcDirs(listOf("src/compact/assets"))
+        sourceSets.getByName("test").java.srcDir("src/fullMapTest/java")
     }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    androidResources { localeFilters += listOf("id", "en"); noCompress += listOf("map", "bin", "ttf") }
+    androidResources { localeFilters += listOf("id", "en"); noCompress += listOf("map", "bin") }
+    // The APK is distributed directly. Keep map/DEM random access and WAV file
+    // descriptors, but let AGP compress the managed code inside the installer.
+    packaging.dex.useLegacyPackaging = true
     packaging.resources.excludes += setOf("META-INF/DEPENDENCIES","META-INF/INDEX.LIST")
 }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 ksp { arg("room.schemaLocation", file("schemas").absolutePath) }
 
+if (providers.gradleProperty("fullMapTest").orNull == "true") {
+    tasks.withType<Test>().configureEach {
+        inputs.files("src/compact/assets/indonesia.map", "src/main/assets/terrain.bin", "../mapdata/indonesia.map", "../mapdata/terrain-v1.bin", "../mapdata/trail-terrain.bin", "../mapdata/trail-mask.bin", "../scripts/detail.tsv")
+    }
+}
+
+if (hostUi) {
+    tasks.withType<Test>().configureEach {
+        // --offline also covers the Android image loaded inside the host test JVM.
+        if (gradle.startParameter.isOffline) {
+            val image = "14-robolectric-10818077-i7"
+            val local = File(System.getProperty("user.home"), ".m2/repository/org/robolectric/android-all-instrumented/$image")
+            systemProperty("robolectric.offline", "true")
+            systemProperty("robolectric.dependency.dir", local.absolutePath)
+        }
+        providers.gradleProperty("screenOutput").orNull?.let {
+            systemProperty("haula.screens", rootProject.file(it).absolutePath)
+        }
+    }
+}
+
 // A partial map is useful for fast debug builds, but must never be distributed.
 val verifyOfflineAssets by tasks.registering {
-    val nationalMap = layout.projectDirectory.file("src/release/assets/indonesia.map").asFile
+    val nationalMap = layout.projectDirectory.file("src/compact/assets/indonesia.map").asFile
     val common = layout.projectDirectory.dir("src/main/assets").asFile
-    val hashFile = rootProject.layout.projectDirectory.file("scripts/indonesia.sha256").asFile
+    val hashFile = rootProject.layout.projectDirectory.file("scripts/trail.sha256").asFile
     inputs.files(nationalMap, hashFile)
     inputs.dir(common)
     doLast {
         val message = "Aset offline tidak lengkap. Jalankan scripts/Prepare.ps1 terlebih dahulu."
-        check(nationalMap.length() == 1_852_193_034L) { message }
-        val sha = MessageDigest.getInstance("SHA-256")
-        nationalMap.inputStream().use { input ->
-            val buffer = ByteArray(1024 * 1024)
-            while (true) {
-                val count = input.read(buffer)
-                if (count == -1) break
-                sha.update(buffer, 0, count)
+        val expected = hashFile.readLines().associate {
+            val (digest, name) = it.trim().split("  ")
+            name to digest
+        }
+        val terrain = common.resolve("terrain.bin")
+        check(nationalMap.length() + terrain.length() < 94_000_000L) {
+            "Peta dan medan terlalu besar untuk APK 100 MB."
+        }
+        for (file in listOf(nationalMap, terrain)) {
+            val sha = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(1024 * 1024)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n == -1) break
+                    sha.update(buffer, 0, n)
+                }
+            }
+            check(sha.digest().joinToString("") { "%02x".format(it) } == expected[file.name]) {
+                "Checksum ${file.name} tidak cocok dengan data nasional yang diuji."
             }
         }
-        check(sha.digest().joinToString("") { "%02x".format(it) }.equals(hashFile.readText().trim(), true)) {
-            "Checksum indonesia.map berbeda dari versi yang diperiksa."
-        }
-        listOf("peaks.tsv", "spots.tsv", "overview.dat", "terrain.bin").forEach {
+        listOf("peaks.tsv", "spots.tsv", "overview.dat").forEach {
             check(common.resolve(it).length() > 1000) { message }
         }
-        check(common.resolve("terrain.bin").length() > 78_000_000) { message }
     }
 }
 tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(verifyOfflineAssets) }

@@ -24,7 +24,7 @@ fun Home() {
     val data = lib
     val db = repo
     val current = data.current
-    val next = data.future.firstOrNull()
+    val next = data.nextPlan(today())
     val h = data.history
     val recorder by db.recording.collectAsStateWithLifecycle()
     val pack =
@@ -131,7 +131,12 @@ fun Home() {
         }
         Panel {
             Item("Darurat", "Koordinat, identitas dan senter SOS", I.HealthAndSafety) { v.push(Screen.SAFETY) }
+            Item("Alat lapangan", "Kompas, puncak, matahari dan sensor", I.Explore) { v.push(Screen.FIELD, at = v.mapCenter) }
             CareSummary()
+        }
+        if (current == null && next != null && pack != null) {
+            Section("Persiapan terdekat", "Checklist") { v.push(Screen.PACK, next.id) }
+            PreparationCard(next, pack)
         }
         Section("Jejak saya", "Statistik") { v.push(Screen.STATS) }
         Panel(click = { v.push(Screen.STATS) }) {
@@ -141,13 +146,13 @@ fun Home() {
                 "Total naik" to meters(h.sumOf { it.up }),
             )
         }
-        if (current != null || next != null) {
-            Item("Semua rencana", "${data.future.size} rencana mendatang", I.CalendarMonth) {
+        if (current != null || data.future.isNotEmpty()) {
+            Item("Semua rencana", "${data.future.size} rencana terbuka", I.CalendarMonth) {
                 v.push(Screen.PLANS)
             }
         }
         if (h.isEmpty()) {
-            Section("Persiapan")
+            Section(if (next == null) "Persiapan" else "Peralatan dan jalur")
             Panel {
                 val n = data.gear.count { it.state(today()) == "Siap" }
                 Item(

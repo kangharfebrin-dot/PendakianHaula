@@ -76,7 +76,8 @@ private fun loadLibrary(dao: TrailDao): Library {
                 v.groupBy { it.id }.values.map { it.joinToString("") { part -> part.data } }
             }
     return Library(
-        items["profile"]?.firstOrNull()?.let { codec.decodeFromString<Profile>(it) } ?: Profile(),
+        items["profile"]?.firstOrNull()?.let { codec.decodeFromString<Profile>(it) }
+            ?: Profile(showPlaces = items.isEmpty()),
         items["gear"].orEmpty().map { codec.decodeFromString<Gear>(it) },
         items["plan"].orEmpty().map { codec.decodeFromString<Plan>(it) },
         items["pin"].orEmpty().map { codec.decodeFromString<Pin>(it) },
@@ -133,6 +134,8 @@ class Store(val ctx: Context) {
     private var committed: Library? = null
     val peaks = MutableStateFlow<List<Peak>>(emptyList())
     val places by lazy { Places(ctx) }
+    private val summits by lazy { readPeaks(ctx) }
+    internal val catalogLabels by lazy { CatalogLabels(summits, places.all) }
     val terrain by lazy { runCatching { Terrain(ctx.assets) }.getOrNull() }
     val live = MutableStateFlow(Live())
     val recording = MutableStateFlow(false)
@@ -158,7 +161,7 @@ class Store(val ctx: Context) {
                 }
             }
         }
-        scope.launch { peaks.value = readPeaks(ctx) }
+        scope.launch { peaks.value = summits }
     }
 
     // One ordered writer. Each accepted location and its statistics commit together.
@@ -260,7 +263,7 @@ class HaulaApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        // Maps are north-up. A rotation-sized square buffer can require >60 tiles on
+        // Start north-up and expand only on rotation. A square buffer can require >60 tiles on
         // a tall phone, including many invisible tiles that displace visible ones.
         org.mapsforge.core.util.Parameters.SQUARE_FRAME_BUFFER = false
         org.mapsforge.core.util.Parameters.NUMBER_OF_THREADS =

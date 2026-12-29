@@ -84,6 +84,8 @@ class PrivateMapTest {
             settle("overview")
             change("zoom") { map.move(Geo(-2.8, 118.0), 9) }
             change("pan") { map.move(Geo(-2.6, 117.7), 9) }
+            change("national layer") { map.move(lawu, 11) }
+            change("trail layer") { map.move(lawu, 12) }
             change("terrain") { map.move(lawu, 14) }
             change("zoom button") { map.zoomBy(1) }
             change("gps") {
@@ -91,6 +93,14 @@ class PrivateMapTest {
                 map.move(lawu.copy(lat = lawu.lat + .0005), 14)
                 map.setScene(scene)
             }
+            change("heading 45") { map.setHeading(45f) }
+            change("heading 137") { map.setHeading(137f) }
+            change("north") { map.setHeading(null) }
+            change("night") {
+                scene = scene.copy(dark = true, profile = scene.profile.copy(nightMap = true, gradient = true))
+                map.setScene(scene)
+            }
+            assertNull(map.failure)
         } finally {
             test.runOnMainSync {
                 presentation?.dismiss()

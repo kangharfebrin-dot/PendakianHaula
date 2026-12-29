@@ -12,9 +12,16 @@ $keystore = Join-Path $keys 'haula.jks'
 $password = Join-Path $keys 'haula.pass'
 $inputApk = 'app\build\outputs\apk\release\app-release-unsigned.apk'
 $apk = Join-Path $target 'Haula.apk'
+$staged = Join-Path $target 'Haula.staging.apk'
+$maxBytes = 97721886
+$expected = @{}
+foreach ($line in (Get-Content -LiteralPath 'scripts/trail.sha256')) {
+    $digest,$name = $line -split '  ',2
+    $expected[$name] = $digest
+}
 New-Item -ItemType Directory -Force -Path $keys,$target | Out-Null
 if (-not $SkipBuild) {
-    & .\gradlew.bat :app:assembleRelease :app:testDebugUnitTest
+    & .\gradlew.bat --offline -PfullMapTest=true -PhostUi=true :app:assembleRelease :app:testDebugUnitTest :app:lintDebug
     if ($LASTEXITCODE -ne 0) {throw 'Build Android gagal'}
 }
 if (-not (Test-Path $inputApk)) {throw 'APK release belum dibuat'}
@@ -24,9 +31,19 @@ try {
         $entry = $zip.GetEntry("assets/$asset")
         if (-not $entry -or $entry.Length -lt 1000) {throw "Aset tidak lengkap: $asset"}
         if ($asset -in 'indonesia.map','terrain.bin' -and $entry.Length -ne $entry.CompressedLength) {throw "Aset terkompresi: $asset"}
-        if ($asset -eq 'indonesia.map' -and $entry.Length -ne 1852193034) {throw 'Bukan peta nasional versi yang diperiksa'}
+        if ($expected.ContainsKey($asset)) {
+            $stream = $entry.Open()
+            try { $digest = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream)) }
+            finally { $stream.Dispose() }
+            if ($digest -ne $expected[$asset]) {throw "Aset nasional tidak cocok: $asset"}
+        }
     }
 } finally { $zip.Dispose() }
+# Never generate a different identity over a user's existing installation.
+if ((Test-Path -LiteralPath $apk) -and
+    (!(Test-Path -LiteralPath $keystore -PathType Leaf) -or !(Test-Path -LiteralPath $password -PathType Leaf))) {
+    throw 'Rilis lama ada. Pulihkan kedua berkas kunci asli agar Haula tetap dapat diperbarui.'
+}
 if (-not (Test-Path $keystore)) {
     if (-not (Test-Path $password)) {
         $bytes = [byte[]]::new(32)
@@ -36,16 +53,34 @@ if (-not (Test-Path $keystore)) {
     & $keytool -genkeypair -alias haula -keystore $keystore -storetype PKCS12 -keyalg RSA -keysize 3072 -validity 12000 -dname 'CN=Haula Personal, O=Haula, C=ID' -storepass:file $password -keypass:file $password
     if ($LASTEXITCODE -ne 0) {throw 'Pembuatan kunci gagal'}
 }
-& $signer sign --ks $keystore --ks-key-alias haula --ks-pass "file:$password" --v4-signing-enabled false --out $apk $inputApk
+& $signer sign --ks $keystore --ks-key-alias haula --ks-pass "file:$password" --v4-signing-enabled false --out $staged $inputApk
 if ($LASTEXITCODE -ne 0) {throw 'Penandatanganan gagal'}
-& $signer verify --verbose $apk
+& $signer verify --verbose $staged
 if ($LASTEXITCODE -ne 0) {throw 'Verifikasi tanda tangan gagal'}
-& (Join-Path $tools 'zipalign.exe') -c -P 16 4 $apk
+& (Join-Path $tools 'zipalign.exe') -c -P 16 4 $staged
 if ($LASTEXITCODE -ne 0) {throw 'Alignment APK tidak valid'}
-$permissions = & (Join-Path $tools 'aapt.exe') dump permissions $apk
+$pkg = & (Join-Path $tools 'aapt.exe') dump badging $staged | Select-Object -First 1
+if ($pkg -notmatch "name='id\.haula\.trail' versionCode='10' versionName='3\.2\.1'") {
+    throw 'Identitas paket atau versi APK tidak sesuai dengan rilis Haula 3.2.1'
+}
+$permissions = & (Join-Path $tools 'aapt.exe') dump permissions $staged
 if ($LASTEXITCODE -ne 0 -or $permissions -match "android.permission.INTERNET") {throw 'Manifest offline gagal diperiksa'}
 $permissions
-$sum = Get-FileHash -LiteralPath $apk -Algorithm SHA256
+if ((Get-Item -LiteralPath $staged).Length -ge $maxBytes) {
+    throw 'APK harus lebih kecil dari 3.2.0 kode 9 (97.721.886 byte). APK sebelumnya tetap tersedia.'
+}
+if (Test-Path -LiteralPath $apk) {
+    function Get-HaulaUpdateCertificate([string]$File) {
+        $cert = & $signer verify --print-certs $File | Select-String 'certificate SHA-256 digest'
+        if ($LASTEXITCODE -ne 0 -or !$cert) { throw 'Verifikasi sertifikat pembaruan gagal.' }
+        return ($cert.Line -join "`n")
+    }
+    if ((Get-HaulaUpdateCertificate $apk) -ne (Get-HaulaUpdateCertificate $staged)) {
+        throw 'Sertifikat berbeda. APK sebelumnya dipertahankan.'
+    }
+}
+$sum = Get-FileHash -LiteralPath $staged -Algorithm SHA256
+[IO.File]::Move($staged,$apk,$true)
 "$($sum.Hash.ToLower())  Haula.apk" | Set-Content -Encoding utf8NoBOM (Join-Path $target 'Haula.apk.sha256')
 Get-Item -LiteralPath $apk | Format-Table FullName,Length
 $sum.Hash

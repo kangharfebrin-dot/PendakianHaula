@@ -3,6 +3,12 @@
     <application android:label="Haula Uji" tools:replace="android:label">
         <activity android:name=".MainActivity" android:exported="false" tools:replace="android:exported">
             <intent-filter tools:node="removeAll" />
+            <!-- Keep QA off the home screen. The tracking notification needs a
+                 launch intent in the package, even on a private display. -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.INFO" />
+            </intent-filter>
         </activity>
     </application>
 </manifest>

@@ -72,6 +72,26 @@ class EngineTest {
     }
 
     @Test
+    fun terrainOnlyFillsMissingGpxHeightsAndNeverResamplesTheTrack() {
+        val data = """<gpx><trk><trkseg>
+            <trkpt lat="-7.45401234" lon="110.44005678"><ele>2720.125</ele></trkpt>
+            <trkpt lat="-7.45401235" lon="110.44005679"/>
+            </trkseg><trkseg>
+            <trkpt lat="-7.45409999" lon="110.44007891"><ele>0</ele></trkpt>
+            <trkpt lat="-7.45408765" lon="110.44006543"><ele>15.5</ele></trkpt>
+            </trkseg></trk></gpx>"""
+        var requests = 0
+        val points = Gpx.read(data.byteInputStream()) { requests++; 2710.0 }.points
+        assertEquals(1, requests)
+        assertEquals(listOf(
+            Geo(-7.45401234, 110.44005678, 2720.125, start = true),
+            Geo(-7.45401235, 110.44005679, 2710.0, estimated = true),
+            Geo(-7.45409999, 110.44007891, 0.0, start = true),
+            Geo(-7.45408765, 110.44006543, 15.5)
+        ), points)
+    }
+
+    @Test
     fun mixedGpxUsesTrackWithItsOwnName() {
         val data = read("""<gpx><rte><name>Jalur satu</name><rtept lat="-7" lon="111"><name>Pos A</name></rtept></rte>
             <trk><name>Jalur dua</name><trkseg><trkpt lat="-6" lon="111"/><trkpt lat="-6.12" lon="111"/></trkseg></trk></gpx>""")

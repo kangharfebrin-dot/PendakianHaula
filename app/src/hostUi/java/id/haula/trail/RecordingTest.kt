@@ -75,11 +75,17 @@ class RecordingTest {
         awaitState { store.data.current?.segment == 1 }
         fix(-7.0,110.0)
         fix(-7.00015,110.0)
+        val latest = store.live.value.fix
+        assertTrue(store.live.value.fixRemainingMs(SystemClock.elapsedRealtime()) > 0)
         send("PAUSE")
+        assertEquals(0L,store.live.value.fixRemainingMs(SystemClock.elapsedRealtime()))
+        assertEquals(latest, store.live.value.fix)
         fix(-7.01,110.005)
         assertEquals(store.live.value.status, 2, store.live.value.points.size)
         send("RESUME")
+        assertNull(store.live.value.acceptedAt)
         fix(-7.01,110.005)
+        assertTrue(store.live.value.fixRemainingMs(SystemClock.elapsedRealtime()) > 0)
         assertTrue(store.data.current!!.length in 16.0..17.0)
         fix(-7.01,110.005)
         assertTrue(store.live.value.offRoute)
@@ -99,6 +105,7 @@ class RecordingTest {
         send("START")
         awaitState { store.data.current?.segment == 3 }
         assertEquals(original, store.backtrack.value)
+        assertNull(store.live.value.acceptedAt)
         fix(-7.01005,110.005)
         repeat(35) { fix(-7.01005,110.005) }
         assertTrue(store.live.value.autoStopped)

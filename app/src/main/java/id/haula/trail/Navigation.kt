@@ -42,11 +42,11 @@ fun BoxScope.HeadingEffect(map: HaulaMap?, enabled: Boolean, p: Geo?) {
     val offset = remember(p) {
         p?.let { GeomagneticField(it.lat.toFloat(),it.lon.toFloat(),it.ele?.toFloat() ?: 0f,now()).declination } ?: 0f
     }
-    val degrees = angle?.takeIf { it.isFinite() }?.let { (((it + offset + 360f) % 360) / 3).roundToInt()*3f }
+    val degrees = angle?.takeIf { it.isFinite() }?.let { (it + offset + 360f) % 360 }
     LaunchedEffect(map, degrees) { map?.setHeading(degrees) }
     if (enabled) {
         Box(Modifier.align(Alignment.BottomStart).padding(start=10.dp,bottom=if (hub.expandedMap) 38.dp else 104.dp)) {
-            Tag(if(degrees==null) "Menunggu kompas" else "${degrees.toInt()%360}° • " +
+            Tag(if(degrees==null) "Menunggu kompas" else "${degrees.roundToInt()%360}° • " +
                 if(p==null) "magnetik" else "geografis", ink, card)
         }
     }

@@ -1,0 +1,56 @@
+package id.haula.trail
+
+import android.location.GnssStatus
+import android.os.SystemClock
+import androidx.compose.runtime.*
+import kotlinx.coroutines.delay
+
+/** Transient receiver diagnostics. These contain no coordinates and are never persisted. */
+internal data class Satellite(val constellation: Int, val svid: Int, val used: Boolean)
+internal data class SatelliteGroup(val system: String, val visible: Int, val used: Int)
+internal data class SkyReport(val groups: List<SatelliteGroup>) {
+    val total = groups.sumOf { it.visible }
+    val used = groups.sumOf { it.used }
+}
+
+internal fun skyReport(signals: List<Satellite>): SkyReport {
+    // One satellite can be reported on multiple carrier frequencies.
+    val groups = signals.groupBy { it.constellation }.map { (system, rows) ->
+        val name = when (system) {
+            GnssStatus.CONSTELLATION_GPS -> "GPS"
+            GnssStatus.CONSTELLATION_GLONASS -> "GLONASS"
+            GnssStatus.CONSTELLATION_GALILEO -> "Galileo"
+            GnssStatus.CONSTELLATION_BEIDOU -> "BeiDou"
+            GnssStatus.CONSTELLATION_QZSS -> "QZSS"
+            GnssStatus.CONSTELLATION_SBAS -> "SBAS"
+            GnssStatus.CONSTELLATION_IRNSS -> "NavIC"
+            else -> "Lainnya"
+        }
+        val satellites = rows.groupBy { it.svid }
+        SatelliteGroup(name, satellites.size, satellites.values.count { bands -> bands.any { it.used } })
+    }
+    return SkyReport(groups.sortedWith(compareByDescending<SatelliteGroup> { it.used }.thenBy { it.system }))
+}
+
+/** An old marker is still useful for orientation, but must not steer the compass. */
+internal fun Live.fixRemainingMs(elapsed: Long): Long {
+    val stamp = acceptedAt ?: return 0L
+    if (fix == null || accuracy == null || accuracy !in .01..48.0 || stamp < 0L || stamp > elapsed) return 0L
+    val window = maxOf(12_000L, interval * 2_000L + 2_000L)
+    return (window - (elapsed - stamp)).coerceAtLeast(0L)
+}
+
+@Composable
+internal fun currentRecordedPosition(live: Live): Boolean {
+    // One wakeup at expiry, instead of repainting the map every second.
+    val stamp = live.acceptedAt ?: return false
+    val accuracy = live.accuracy ?: return false
+    var fresh by remember(stamp, accuracy, live.interval) {
+        mutableStateOf(live.fixRemainingMs(SystemClock.elapsedRealtime()) > 0)
+    }
+    LaunchedEffect(stamp, accuracy, live.interval) {
+        delay(live.fixRemainingMs(SystemClock.elapsedRealtime()))
+        fresh = false
+    }
+    return fresh && live.fixRemainingMs(SystemClock.elapsedRealtime()) > 0
+}
