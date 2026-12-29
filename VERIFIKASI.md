@@ -1,6 +1,30 @@
+# Haula 3.3.0 • kode 11
+
+[APK bertanda tangan](out/Haula.apk) · [SHA-256](out/Haula.apk.sha256) · [48 gambar uji](out/pratinjau-3.3.0/index.html) · [35 fitur](docs/tracking/katalog.html)
+
+**97,290 MB** (97.289.615 byte). Turun 335.863 byte (0,344%) dari 3.2.1 kode 10.
+
+**153 dari 153 tes komputer lulus dalam satu putaran penuh**. Lint mencatat 0 kesalahan dan 31 peringatan. Pengujian Android menggunakan data simulasi di komputer.
+
+## Pengujian versi 3.3.0
+
+- APK rilis lokal 3.3.0 kode 11 memakai paket id.haula.trail. SHA-256 **0f315c3ece31ac72900c4b1cc5462834d37f4fbaa17bd0415fee7277c66673f8**. Pembanding 3.2.1 kode 10 sebesar 97.625.478 byte, SHA-256 266abe45fcf9c847312cebeb5cc8e995f9d0d9f4a6bdebca945ea681e3483a56.
+- Tanda tangan, kesamaan sertifikat, izin, penyelarasan ZIP, font dan 166 aset diperiksa memakai [Release.ps1](scripts/Release.ps1) dan [Compare-Release.ps1](scripts/Compare-Release.ps1). Peta 61.610.476 byte dan medan 32.037.796 byte tetap sama. Tidak ada izin INTERNET. Skema Room tidak berubah.
+- Sembilan WAV 1.069.610 byte dikemas menjadi FLAC 636.585 byte. Seluruh 534.607 sampel PCM cocok saat didekode kembali menggunakan pemeriksa lokal dan dekoder bawaan Windows. Pengurangan bersih APK sudah memperhitungkan tambahan kode.
+- Uji nasional membandingkan 7.577.795 titik dan 7.029.119 titik tengah dari 548.249 bagian jalur. Total 14.606.914 pembacaan elevasi tanpa titik hilang. Pemeriksaan jalur juga diuji dengan ubin nasional.
+- Gradle dijalankan offline dengan fullMapTest dan hostUi. Uji pembanding tiga jalur sempat gagal saat tab Progres belum terlihat. Setelah memperbaiki pengguliran dalam tes, semua 153 kasus lulus bersama dalam 4 menit 13 detik, tanpa kegagalan atau kasus yang dilewati. Seluruh 48 gambar dihasilkan kembali.
+- Uji layar termasuk geser bebas, putar sambil memperbesar, zoom satu tangan, 80 sampel sentuhan dalam satu bingkai, tema AMOLED, pemutaran, perbandingan rentang, interval pengingat dan pemulihan cadangan data sintetis. Pada pengujian terakhir, median waktu render sembilan pratinjau lereng di komputer mencapai 16,43 ms. Gambar akhir 1.151 × 2.560 piksel memerlukan 129,50 ms untuk dirender. Angka ini tidak mencakup seluruh proses penayangan di layar dan tidak menunjukkan FPS HP.
+- Paket uji Android hanya dibangun. APK rilis kemudian dipasang sebagai pembaruan lewat USB dari 3.2.1 kode 10 ke 3.3.0 kode 11. Android melaporkan pemasangan berhasil dan waktu instalasi pertama tetap sama. Aplikasi tidak dibuka dan isi data pengguna tidak diperiksa.
+
+## Belum diuji pada perangkat
+
+Isi riwayat setelah pembaruan dari 3.2.1, penerimaan GPS di vegetasi dan ruang tertutup, sensor fisik, audio FLAC, pemberitahuan dan getaran, layar terkunci, pemulihan setelah HP dimulai ulang, konsumsi baterai, memori dan laju bingkai Motorola. Tanda akses dan titik air di peta memerlukan konfirmasi di lapangan.
+
+---
+
 # Haula 3.2.1 • Hasil verifikasi 29 Desember 2026
 
-[APK bertanda tangan](out/Haula.apk) · [SHA-256](out/Haula.apk.sha256) · [40 gambar uji](out/pratinjau-3.2.1/index.html)
+[APK arsip 3.2.1](.local/previous/Haula-3.2.1-code10.apk) · [40 gambar uji](out/pratinjau-3.2.1/index.html)
 
 **97,625 MB** (97.625.478 byte). Berkurang 96.408 byte (0,099%) dari [3.2.0 kode 9](.local/previous/Haula-3.2.0-code9.apk).
 

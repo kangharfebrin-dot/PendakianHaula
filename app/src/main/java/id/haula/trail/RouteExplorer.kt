@@ -22,14 +22,17 @@ internal fun RouteExplorer(d: Destination) {
     val data = lib
     val db = repo
     val recorded = d.extra == "rekaman"
-    val trail = if (recorded) {
+    val source = if (recorded) {
         val h = data.hikes.find { it.id == d.id } ?: return
-        val loaded by produceState<Trail?>(null, h.id) {
-            val points = db.path(h.id)
-            value = Trail(h.name, points, data.pins.filter { it.hike == h.id }, id = h.id)
+        val loaded by produceState<Pair<Trail,QualityTrace>?>(null, h.id) {
+            val samples = db.points(h.id)
+            value = withContext(Dispatchers.Default) {
+                Trail(h.name,samples.map { it.geo() },data.pins.filter { it.hike == h.id },id=h.id) to QualityTrace(samples)
+            }
         }
         loaded
-    } else data.trail(d.id)
+    } else null
+    val trail = if (recorded) source?.first else data.trail(d.id)
     // Start both jobs together. An unfinished projection must never be treated as
     // an empty list of waypoints when saving sections or drafting a schedule.
     val index by rememberRouteIndex(trail?.points.orEmpty())
@@ -38,7 +41,7 @@ internal fun RouteExplorer(d: Destination) {
             value = null
             val source = trail ?: return@produceState
             value = if (source.pins.isEmpty()) emptyList() else withContext(Dispatchers.Default) {
-                nearRoute(source.points, source.pins, 100.0) { ensureActive() }
+                nearRoute(source.points, source.pins, 100.0, repeated=true) { ensureActive() }
             }
         }
     }
@@ -54,12 +57,12 @@ internal fun RouteExplorer(d: Destination) {
         return
     }
     val start = d.extra.toDoubleOrNull()?.takeIf { it.isFinite() }?.coerceIn(0.0, route.last) ?: 0.0
-    ExplorerBody(trail, route, start, recorded, stops)
+    ExplorerBody(trail, route, start, recorded, stops, source?.second)
 }
 
 @Composable
 private fun ExplorerBody(
-    trail: Trail, route: RouteIndex, initial: Double, recorded: Boolean, stops: List<Milestone>,
+    trail: Trail, route: RouteIndex, initial: Double, recorded: Boolean, stops: List<Milestone>, quality: QualityTrace?,
 ) {
     val v = hub
     val profile = lib.profile
@@ -69,6 +72,7 @@ private fun ExplorerBody(
     var layers by remember { mutableStateOf(false) }
     var probe by remember { mutableStateOf(false) }
     var measurement by remember { mutableStateOf<Geo?>(null) }
+    var showQuality by rememberSaveable { mutableStateOf(false) }
     var guides by rememberSaveable { mutableStateOf(true) }
     var rings by rememberSaveable { mutableStateOf(false) }
     var map by remember { mutableStateOf<HaulaMap?>(null) }
@@ -84,7 +88,6 @@ private fun ExplorerBody(
         if (from >= 0 && to >= from) RoutePart(route.point(from), route.point(to)) else null
     }
     val player = rememberPlayer(route, initial, map, part)
-    val sample = player.readout
     val section = remember(route, part) { if (part == null) emptyList() else route.slice(part) }
     fun pick(point: RouteSample, center: Boolean = true) {
         player.seek(point)
@@ -103,7 +106,7 @@ private fun ExplorerBody(
         val copy = section
         val selected = stops.filter {
             it.leg == keep.start.segment && it.along in keep.start.along..keep.end.along
-        }.map { it.pin }
+        }.map { it.pin }.distinctBy { it.id }
         val details = "Buat jalur baru sepanjang ${km(keep.length)} dengan ${selected.size} penanda. Jalur asal tetap utuh."
         v.ask("Simpan ruas?", details, "Simpan") {
             val t = Trail(trail.name + " • " + km(keep.start.along) + " – " + km(keep.end.along), copy, selected)
@@ -121,11 +124,12 @@ private fun ExplorerBody(
         val side = maxWidth >= 600.dp && maxWidth > maxHeight
         val chartWidth = if (side && !fullscreen) (maxWidth * .46f).coerceAtMost(440.dp) else 0.dp
         val chartHeight = if (side || fullscreen) 0.dp else (maxHeight * .49f).coerceAtMost(460.dp)
+        val sample = player.readout
         val frame = MapFrame(DpSize(maxWidth, maxHeight), DpSize(maxWidth-chartWidth, maxHeight-chartHeight))
         Box(Modifier.fillMaxSize().padding(end = chartWidth, bottom = chartHeight)) {
             MapSurface(
                 Scene(profile, reference = route.points, pins = pins,
-                    highlight = section, guides = guides, rings = rings, dark = card.luminance() < .45f),
+                    highlight = section, guides = guides, rings = rings, quality = quality.takeIf { showQuality }, dark = card.luminance() < .45f),
                 Modifier.fillMaxSize(), route.points.first(), 13, route.points,
                 onPan = player::stop, onContact = player::stop,
                 ready = { map = it },
@@ -164,6 +168,12 @@ private fun ExplorerBody(
                 }
                 if (short) Row(Modifier.align(Alignment.TopEnd).horizontalScroll(rememberScrollState()), horizontalArrangement = tight) { tools() }
                 else Column(Modifier.align(Alignment.TopEnd),verticalArrangement = tight) { tools() }
+            }
+            if (showQuality && quality != null && !probe) {
+                val band = quality.bands.getOrNull(kotlin.math.ceil(sample.index).toInt())?.toInt() ?: -1
+                Box(Modifier.align(Alignment.TopStart).padding(start=10.dp,top=76.dp)) {
+                    Tag("GPS • " + (qualityLabels.getOrNull(band) ?: "Awal atau jeda"),ink,card)
+                }
             }
             ProbeControl(probe,{ player.stop(); probe = it }) { measurement = map?.centerPoint }
             if (fullscreen && !probe && route.distance > 0 && tab == 0) {
@@ -209,7 +219,7 @@ private fun ExplorerBody(
                                         else -> show(if (a.index < sample.index) RoutePart(a,sample) else RoutePart(sample,a))
                                     }
                                 }, { player.stop(); clearPart(); map?.fit(route.points) }, ::copySection)
-                            1,2 -> SectionsPanel(route, tab == 2, part, ::show, ::copySection) { tab = 0 }
+                            1,2 -> SectionsPanel(route, stops, tab == 2, part, ::show, ::copySection) { tab = 0 }
                             3 -> StopsPanel(route, stops, sample, recorded, { at ->
                                 clearPart()
                                 focused = null
@@ -241,5 +251,6 @@ private fun ExplorerBody(
             pick(it)
         }
     }
-    if (layers) LayerDialog(guides, { guides = it }, rings, { rings = it }) { layers = false }
+    if (layers) LayerDialog(guides, { guides = it }, rings, { rings = it },
+        quality, showQuality, { showQuality = it }) { layers = false }
 }

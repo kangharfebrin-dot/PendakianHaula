@@ -17,13 +17,13 @@ fun FindCoordinates() {
     var value by rememberSaveable { mutableStateOf("") }
     val point = remember(value) { parseCoordinates(value) }
     Field("Lintang, bujur", value, hint = "-7.62738, 111.19432") { value = it }
-    Sub("Gunakan derajat desimal dengan titik. Lintang selatan bernilai negatif.")
+    Sub("Masukkan derajat desimal atau Plus Code lengkap, misalnya 6PH57VP3+PR.")
     if (point == null && value.isNotBlank()) {
-        Sub("Periksa kedua angka dan urutan koordinat.", color = warn)
+        Sub("Periksa koordinat atau gunakan Plus Code lengkap. Kode pendek perlu nama wilayah.", color = warn)
     }
     if (point != null) {
         Panel {
-            Item(coords(point), "Titik koordinat", I.Place)
+            Item(coords(point), "Plus Code • " + plusCode(point), I.Place)
             if (point.lat !in -11.71..7.1 || point.lon !in 92.66..141.13) {
                 Note("Di luar cakupan peta detail Indonesia.", true)
             }

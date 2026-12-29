@@ -10,6 +10,20 @@ plugins {
 
 val hostUi = providers.gradleProperty("hostUi").orNull == "true"
 
+// Only the release overlays these PCM resources. A byte-for-byte round trip
+// is checked before any generated cue can be packaged.
+val packVoice by tasks.registering(Exec::class) {
+    val source = rootProject.layout.projectDirectory.file("scripts/PackVoice.java")
+    val wav = layout.projectDirectory.dir("src/main/res/raw")
+    val built = layout.buildDirectory.dir("generated/haulaVoice/res")
+    inputs.file(source)
+    inputs.dir(wav)
+    outputs.dir(built)
+    val java = File(System.getProperty("java.home"), "bin/java")
+    commandLine(java.absolutePath, source.asFile.absolutePath, wav.asFile.absolutePath,
+        built.get().dir("raw").asFile.absolutePath)
+}
+
 android {
     if (hostUi) {
         testOptions.unitTests.isIncludeAndroidResources = true
@@ -21,8 +35,8 @@ android {
         applicationId = "id.haula.trail"
         minSdk = 28
         targetSdk = 36
-        versionCode = 10
-        versionName = "3.2.1"
+        versionCode = 11
+        versionName = "3.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
     }
@@ -40,6 +54,7 @@ android {
     // The old release assets directory can contain a hard link to the source map.
     // Never include it alongside the compact national archive.
     sourceSets.getByName("release").assets.setSrcDirs(listOf("src/compact/assets"))
+    sourceSets.getByName("release").res.srcDir(packVoice)
     if (providers.gradleProperty("fullMapTest").orNull == "true") {
         sourceSets.getByName("debug").assets.setSrcDirs(listOf("src/compact/assets"))
         sourceSets.getByName("test").java.srcDir("src/fullMapTest/java")
@@ -49,7 +64,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    androidResources { localeFilters += listOf("id", "en"); noCompress += listOf("map", "bin") }
+    androidResources { localeFilters += listOf("id", "en"); noCompress += listOf("map", "bin", "flac") }
     // The APK is distributed directly. Keep map/DEM random access and WAV file
     // descriptors, but let AGP compress the managed code inside the installer.
     packaging.dex.useLegacyPackaging = true
@@ -115,7 +130,7 @@ val verifyOfflineAssets by tasks.registering {
         }
     }
 }
-tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(verifyOfflineAssets) }
+tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(verifyOfflineAssets,packVoice) }
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.10.01"))

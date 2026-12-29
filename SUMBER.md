@@ -1,5 +1,17 @@
 # Sumber dan batas penggunaan Haula
 
+## Riset fitur 3.3.0
+
+Riset ini meninjau perilaku aplikasi dan dokumentasi publik secara baca-saja. Implementasi 3.3.0 ditulis dalam proyek ini. Tidak ada paket baru, aplikasi pembanding yang dijalankan, kode vendor yang disalin atau pengiriman data pribadi. Rincian per fitur tercantum pada [katalog](docs/tracking/katalog.html) dan [catatan rujukan serta lisensi](docs/tracking/RISET.md).
+
+- [GPSTest](https://github.com/barbeau/gpstest/blob/master/ACCURACY.md) dan [OpenTracks](https://github.com/OpenTracksApp/OpenTracks) menjadi rujukan untuk acuan GPS dan pengenalan impor yang pernah disimpan. Keduanya memakai Apache-2.0. Kriteria pengenalan Haula menggunakan geometri dan batas segmen. Lihat juga [laporan posisi Android](https://developer.android.com/reference/android/location/Location).
+- [Trail Sense](https://github.com/kylecorry31/Trail-Sense) dan [gpx.studio](https://gpx.studio/help/toolbar/merge) memberi contoh alur alat lapangan, sketsa dan penggabungan GPX. Kode kedua proyek memakai MIT. Panduan dan aset terpisah tidak disalin.
+- [Organic Maps](https://github.com/organicmaps/organicmaps) dan [Mapsforge](https://github.com/mapsforge/mapsforge) menjadi pembanding navigasi offline. Lisensi kode dan [data Organic Maps](https://github.com/organicmaps/organicmaps/blob/master/DATA_LICENSE.txt) terpisah. Haula tetap menggunakan data yang disebut pada bagian berikut.
+- [Topografi OsmAnd](https://osmand.net/docs/user/plugins/topography/), [Garmin ClimbPro](https://support.garmin.com/en-US/?faq=KKRLD2Fo6MAlCXOzUZb1e9) dan [pengaturan tampilan peta Strava](https://support.strava.com/en-us/articles/15402012-how-do-i-edit-my-map-visibility-on-strava) menjadi pembanding warna lereng, tanjakan dan penyembunyian ujung. Haula menyunting salinan ekspor secara lokal.
+- [Spesifikasi Open Location Code](https://github.com/google/open-location-code/blob/main/Documentation/Specification/specification.md) menjadi acuan format Plus Code lengkap. Algoritme konversi ditulis sendiri. Proyek acuan berlisensi Apache-2.0.
+- [Rekomendasi Compose](https://developer.android.com/develop/ui/compose/performance/bestpractices) dan [kontras teks WCAG](https://www.w3.org/WAI/WCAG21/Understanding/contrast-minimum.html) menjadi acuan pemisahan gambar dari tata letak dan pengujian warna. Uji rasio hanya berlaku untuk pasangan warna yang dinyatakan dalam pengujian.
+- [RFC 9639](https://www.rfc-editor.org/rfc/rfc9639.html) dan [format media Android](https://developer.android.com/media/platform/supported-formats) menjadi acuan pengemasan suara FLAC tanpa kehilangan sampel. [PackVoice.java](scripts/PackVoice.java) bekerja pada sembilan WAV lokal dan hanya dijalankan pada komputer saat membangun atau memeriksa APK.
+
 ## Data geografis
 
 - **Peta dan indeks** menggunakan © OpenStreetMap contributors, [ODbL 1.0](https://www.openstreetmap.org/copyright). Berkas [indonesia.map](https://download.mapsforge.org/maps/v5/asia/indonesia.map) diterbitkan oleh [Mapsforge](https://download.mapsforge.org/) pada 29 September 2026. Nama, tinggi dan posisi dalam indeks gunung serta daftar lokasi sekitar diekstraksi dari POI di peta. Salinan data OSM dan turunan basis datanya tetap berada di bawah ODbL. Kode ekstraksi tersedia di [PeakIndex.java](scripts/PeakIndex.java).
@@ -94,7 +106,7 @@ Rujukan perilaku aplikasi dan desain fitur di GitHub. Daftar ini tidak menyataka
 - Pencatatan perjalanan dan status GPS mengacu pada [OpenTracks](https://github.com/OpenTracksApp/OpenTracks), [GPSTest](https://github.com/barbeau/gpstest), [PathTrackerApp](https://github.com/Daanfb/PathTrackerApp), [GPSLogger](https://github.com/mendhak/gpslogger) dan [Trail Sense](https://github.com/kylecorry31/Trail-Sense).
 - Inventaris dan jurnal mengacu pada [packlist](https://github.com/jimothyGator/packlist), [ZenPak](https://github.com/zenpakapp/zenpak) dan [AdventureLog](https://github.com/seanmorley15/AdventureLog). Susunan isi tas mengacu pada [REI](https://www.rei.com/learn/expert-advice/loading-backpack.html). Optimasi membandingkan berat dan volume hingga 256 kombinasi tersaring per kategori. Kecocokan barang dan batas angkut harus dikonfirmasi pemilik.
 - Senter merujuk [Fossify Flashlight](https://github.com/FossifyOrg/Flashlight), [Simple Flashlight](https://github.com/SimpleMobileTools/Simple-Flashlight) dan [CameraManager](https://developer.android.com/reference/android/hardware/camera2/CameraManager). Terbit dan terbenam menggunakan pendekatan [NOAA](https://gml.noaa.gov/grad/solcalc/solareqns.PDF) dengan pembanding [solarpositioning](https://github.com/KlausBrunner/solarpositioning) dan [commons-suncalc](https://github.com/shred/commons-suncalc).
-- Sembilan suara Indonesia dibuat saat pengembangan dengan [eSpeak NG](https://github.com/espeak-ng/espeak-ng) melalui [Emscripten](https://github.com/echogarden-project/espeak-ng-emscripten). Lihat `scripts/voices.mjs`. APK hanya memutar rekaman WAV dan tidak memerlukan mesin TTS di HP.
+- Sembilan suara Indonesia dibuat saat pengembangan dengan [eSpeak NG](https://github.com/espeak-ng/espeak-ng) melalui [Emscripten](https://github.com/echogarden-project/espeak-ng-emscripten). Lihat `scripts/voices.mjs`. Sumber WAV disimpan dalam proyek. APK rilis 3.3.0 memutar FLAC dengan sampel yang sama dan tidak memerlukan mesin TTS di HP.
 
 ### Katalog jalur
 

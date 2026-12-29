@@ -157,7 +157,7 @@ fun About() {
     var file by remember { mutableStateOf("") }
     Page("Tentang Haula") {
         Brand()
-        Sub("3.2.1 • Android • Pribadi dan offline")
+        Sub("3.3.0 • Android • Pribadi dan offline")
         Panel {
             Cap("Peta Indonesia")
             Sub("Peta pendakian nasional tersedia tanpa internet. Jalur jalan kaki, trek dan titik lokasi memakai data asli. Jalan umum, bangunan dan unsur latar disederhanakan. Beberapa jalan lokal dapat tidak terlihat.")
@@ -249,6 +249,7 @@ fun Statistics() {
                 dim = white,
             )
         }
+        PeriodSummary(h)
         Panel {
             Metrics(
                 "Terekam" to clock(h.sumOf { it.activeTime }),

@@ -66,6 +66,15 @@ internal fun TimingPanel(
             TimePickerDialog(ctx, { _, h, m -> departure = h*60 + m }, departure/60, departure%60, true).show()
         } }
         item { Choices(timeZones, zoneId) { zoneId = it } }
+        item {
+            Column(verticalArrangement=tight) {
+                PaceCard(if (recorded) trail.id else "") { pace ->
+                    speed = (pace.level.roundToInt()-1).coerceIn(0,5)
+                    pace.climb?.let { climb=(it/5.0).roundToInt().coerceIn(0,5) }
+                    rest=(pace.rests/5.0).roundToInt().coerceIn(0,5)
+                }
+            }
+        }
         item { Cap("Kecepatan datar • km/jam") }
         item { Choices(listOf("1", "2", "3", "4", "5", "6"), speed) { speed = it } }
         val choices = listOf("0", "5", "10", "15", "20", "25")

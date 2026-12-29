@@ -33,6 +33,7 @@ data class Pin(
     val id: String = uid(),
     val added: Long = now(),
     val hike: String = "",
+    val group: String = "",
 )
 
 val pinTypes =
@@ -48,6 +49,7 @@ val pinTypes =
         "Foto",
         "Istirahat",
         "Evakuasi",
+        "Sinyal seluler",
         "Favorit",
     )
 
@@ -268,6 +270,12 @@ data class Hike(
     val returnCount: Int = 0,
     val turnAt: Long = 0,
     val alerts: Map<String, Long> = emptyMap(),
+    val progressHint: Double? = null,
+    val pinRadius: Int = 0,
+    val visitTimes: Map<String,List<Long>> = emptyMap(),
+    val shoeId: String = "",
+    val shoeName: String = "",
+    val report: ProgressReport? = null,
 ) {
     val done
         get() = end > 0
@@ -308,6 +316,12 @@ data class Profile(
     val showReferences: Boolean = true,
     val localRules: Map<String, LocalRule> = emptyMap(),
     val highlightPaths: Boolean = true,
+    val dashboard: List<Int> = listOf(0,1,2),
+    val shoeChecks: Map<String,Int> = emptyMap(),
+    val reportMinutes: Int = 0,
+    val reportMeters: Int = 0,
+    val reportVibration: Boolean = false,
+    val mapGroup: String = "",
 )
 
 @Serializable

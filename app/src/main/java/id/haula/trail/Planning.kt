@@ -44,6 +44,7 @@ fun Plans() {
         action = { Glyph(I.Add, "Rencana baru", Clay, Deep) { v.push(Screen.EDIT_PLAN) } },
     ) {
         Choices(listOf("Terbuka", "Templat", "Selesai"), tab) { tab = it }
+        if (tab==0) OverduePlans(plans.filter { it.lastDate<today() })
         if (plans.isEmpty())
             Empty(
                 when (tab) {

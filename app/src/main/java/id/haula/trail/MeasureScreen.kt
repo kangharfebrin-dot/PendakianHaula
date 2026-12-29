@@ -136,6 +136,7 @@ fun RouteEditor(d: Destination) {
     val source = data.trail(d.id)
     val peaks by db.peaks.collectAsStateWithLifecycle()
     var sketch by remember { mutableStateOf(v.draft) }
+    var editing by rememberSaveable { mutableIntStateOf(-1) }
     var name by rememberSaveable { mutableStateOf(false) }
     var profile by rememberSaveable { mutableStateOf(false) }
     var map by remember { mutableStateOf<HaulaMap?>(null) }
@@ -148,12 +149,13 @@ fun RouteEditor(d: Destination) {
         v.draft = next
     }
     fun add(at: Geo) {
-        if (name) return
+        if (name || editing>=0) return
         if (sketch.canAdd(at)) update(sketch.add(at))
         else v.message = "Geser bidikan setidaknya 1 m dari titik terakhir."
     }
     fun leave() {
-        if (name) name = false
+        if (editing >= 0) editing = -1
+        else if (name) name = false
         else if (!sketch.dirty) v.back()
         else v.ask("Tinggalkan sketsa?", "Titik yang belum disimpan akan hilang.", "Keluar") {
             update(Sketch())
@@ -175,7 +177,30 @@ fun RouteEditor(d: Destination) {
         }
     }
     val panel: @Composable (Modifier) -> Unit = { modifier ->
-        if (!name) RulerPanel(map, origin, sketch, ::add, { name = true }, modifier)
+        if (editing in points.indices) {
+            fun choose(i: Int) { editing=i; map?.move(points[i]) }
+            fun finish(next: Sketch) {
+                if (next == sketch) v.message = "Geser bidikan minimal 1 m dari titik yang berdekatan."
+                else { editing = -1; update(next) }
+            }
+            Column(modifier.background(card).verticalScroll(rememberScrollState()).padding(12.dp),verticalArrangement=tight) {
+                Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement=tight) {
+                    IconButton({ choose(editing-1) }, enabled=editing>0) { Ic(I.SkipPrevious,label="Titik sebelumnya") }
+                    Column(Modifier.weight(1f)) {
+                        Txt("Titik ${editing+1} dari ${points.size}",14,ink,bold)
+                        Sub(coords(points[editing]))
+                    }
+                    IconButton({ choose(editing+1) },enabled=editing<points.lastIndex) { Ic(I.SkipNext,label="Titik berikut") }
+                    Glyph(I.Close,"Batal menyunting") { editing=-1 }
+                }
+                Sub("Geser bidikan ke lokasi pengganti atau sisipkan titik setelah pilihan.")
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=tight) {
+                    Action("Pindah",mod=Modifier.weight(1f)) { map?.let { finish(sketch.move(editing,it.centerPoint)) } }
+                    Action("Sisipkan",mod=Modifier.weight(1f),alt=true) { map?.let { finish(sketch.insert(editing+1,it.centerPoint)) } }
+                    Glyph(I.DeleteOutline,"Hapus titik",tint=bad) { finish(sketch.remove(editing)) }
+                }
+            }
+        } else if (!name) RulerPanel(map, origin, sketch, ::add, { name = true }, modifier)
         else {
             var title by rememberSaveable { mutableStateOf("") }
             Column(modifier.background(card).verticalScroll(rememberScrollState()).padding(15.dp),
@@ -195,7 +220,7 @@ fun RouteEditor(d: Destination) {
         Box(modifier) {
             MapSurface(
                 Scene(data.profile, reference = points, ruler = true, dark = card.luminance() < .45f,
-                    secondary = source?.points.orEmpty(),
+                    secondary = source?.points.orEmpty(), target = points.getOrNull(editing),
                     peaks = if (data.profile.showPeaks) peaks else emptyList(),
                     pins = if (data.profile.showPins) data.pins + source?.pins.orEmpty() else emptyList()),
                 Modifier.fillMaxSize(), origin, zoom, fit = points, fitInitially = false,
@@ -203,6 +228,13 @@ fun RouteEditor(d: Destination) {
                 ready = { map = it },
             )
             Box(Modifier.align(Alignment.Center)) { RulerTarget() }
+            if (!name && editing<0 && points.isNotEmpty()) Box(Modifier.align(Alignment.TopStart).padding(10.dp)) {
+                Glyph(I.Edit,"Sunting titik sketsa",card) {
+                    val at = map?.centerPoint ?: origin
+                    editing = points.indices.minBy { distance(at,points[it]) }
+                    map?.move(points[editing])
+                }
+            }
         }
     }
     DisposableEffect(map) {
@@ -220,20 +252,20 @@ fun RouteEditor(d: Destination) {
             verticalAlignment = Alignment.CenterVertically) {
             Glyph(Icons.AutoMirrored.Outlined.ArrowBack, "Kembali", card, click = ::leave)
             Txt("Ukur jarak", 17, ink, bold, Modifier.weight(1f).padding(start = 8.dp), lines = 2)
-            IconButton({ update(sketch.undo()) }, enabled = !name && points.isNotEmpty()) {
+            IconButton({ update(sketch.undo()) }, enabled = !name && editing < 0 && sketch.canUndo) {
                 Ic(Icons.AutoMirrored.Outlined.Undo, LocalContentColor.current, label = "Batalkan titik terakhir")
             }
-            IconButton({ update(sketch.redo()) }, enabled = !name && sketch.undone.isNotEmpty()) {
+            IconButton({ update(sketch.redo()) }, enabled = !name && editing < 0 && sketch.undone.isNotEmpty()) {
                 Ic(Icons.AutoMirrored.Outlined.Redo, LocalContentColor.current, label = "Kembalikan titik")
             }
-            IconButton({ profile = true }, enabled = !name && points.size >= 2) {
+            IconButton({ profile = true }, enabled = !name && editing < 0 && points.size >= 2) {
                 Ic(Icons.AutoMirrored.Outlined.ShowChart, LocalContentColor.current, label = "Profil pengukuran")
             }
             IconButton({
                 v.ask("Kosongkan sketsa?", "Semua titik pengukuran ini akan dihapus.", "Kosongkan") {
                     update(Sketch())
                 }
-            }, enabled = !name && sketch.dirty) { Ic(I.DeleteOutline, LocalContentColor.current, label = "Kosongkan sketsa") }
+            }, enabled = !name && editing < 0 && sketch.dirty) { Ic(I.DeleteOutline, LocalContentColor.current, label = "Kosongkan sketsa") }
         }
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             if (maxWidth >= 550.dp && maxHeight < 470.dp) {

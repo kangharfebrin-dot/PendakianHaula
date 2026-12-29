@@ -104,6 +104,7 @@ internal fun LevelAndPressure() {
                 alt = true, enabled = angle != null) { locked = if (locked == null) tilt else null }
         Sub("Letakkan punggung HP sejajar permukaan dan diamkan. Sudut ini menunjukkan kemiringan HP saat diukur.")
     }
+    HeightTool(locked)
     Panel {
         Cap("Barometer")
         val p = pressure
@@ -116,5 +117,27 @@ internal fun LevelAndPressure() {
             Link("Atur ulang acuan") { reset(p) }
         }
         Sub("Perubahan ketinggian juga memengaruhi tekanan. Data hanya berlaku selama panel ini terbuka.")
+    }
+}
+
+@Composable
+private fun HeightTool(locked: Double?) {
+    var active by rememberSaveable { mutableStateOf(false) }
+    var range by rememberSaveable { mutableStateOf("") }
+    var eye by rememberSaveable { mutableStateOf("1,5") }
+    var angle by rememberSaveable { mutableStateOf("") }
+    fun read(s:String) = s.replace(',','.').toDoubleOrNull() ?: Double.NaN
+    Panel {
+        SwitchRow("Perkiraan tinggi objek",active,"Klinometer • jarak datar dan sudut ke puncak objek.") { active=it }
+        if (active) {
+            Sub("Gunakan bila kaki objek sejajar tanah tempatmu berdiri. Sejajarkan sisi panjang HP ke puncak tanpa memiringkannya ke samping, lalu tahan sudut di atas.")
+            Field("Jarak mendatar (m)",range,number=true) { range=it }
+            Field("Tinggi alat dari tanah (m)",eye,number=true) { eye=it }
+            Field("Sudut ke atas (0–85°)",angle,number=true) { angle=it }
+            if (locked != null) Link("Gunakan sudut tertahan • "+num(locked,1)+"°") { angle=locked.toString() }
+            val h = objectHeight(read(range),read(eye),read(angle))
+            if (h != null) Txt("Perkiraan tinggi • "+num(h,1)+" m",17,accent,bold)
+            else Sub("Masukkan jarak 0,1–10.000 m, tinggi alat 0–5 m dan sudut ke atas.")
+        }
     }
 }

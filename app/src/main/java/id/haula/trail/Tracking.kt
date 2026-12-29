@@ -98,6 +98,7 @@ fun Recovery(h: Hike) {
                 true,
             )
         }
+        RecoveryPreview(h)
         Action("Lanjutkan rekaman", I.PlayArrow, orange = true) {
             v.locate {
                 if (it && ctx.gpsOn()) ctx.trackAction("START")
@@ -349,11 +350,22 @@ private fun Timing(h: Hike, live: Live) {
             live.fix?.estimated == true -> "Elevasi DEM"
             else -> "Elevasi GPS"
         }
-    Metrics(
-        "Jarak" to km(h.length),
-        "Durasi" to clock(t),
-        eleTitle to meters(live.fix?.ele),
-    )
+    val order = dashboardOrder(lib.profile.dashboard)
+    Metrics(*order.map { index ->
+        val label = if (index==2) eleTitle else dashboardLabels[index]
+        label to when (index) {
+            0 -> km(h.length)
+            1 -> clock(t)
+            2 -> meters(live.fix?.ele)
+            3 -> meters(h.up)
+            4 -> meters(h.down)
+            5 -> clock(h.moving)
+            6 -> meters(live.accuracy.takeIf { live.fix!=null })
+            7 -> if (live.fix==null) "—" else num(live.speed*3.6,1)+" km/j"
+            8 -> if (live.battery<0) "—" else "${live.battery}%"
+            else -> live.progress?.takeIf { live.fix!=null }?.let { km(it.total-it.covered) } ?: "—"
+        }
+    }.toTypedArray())
 }
 
 @Composable
@@ -432,7 +444,7 @@ fun Dashboard(h: Hike) {
                         profile,
                         if (profile.showReferences || back.isNotEmpty()) track else emptyList(),
                         live.points,
-                        pins = if (profile.showPins) data.pins + t?.pins.orEmpty() else emptyList(),
+                        pins = rememberedMapPins(data.pins,t?.pins.orEmpty(),profile,pin?.id),
                         peaks = if (profile.showPeaks) peaks else emptyList(),
                         position = live.fix,
                         lastKnown = stale,
@@ -524,6 +536,9 @@ fun Dashboard(h: Hike) {
                             updated
                         }
                     }
+                    LatestReport(h)
+                    DashboardPicker()
+                    BackByDaylight(h,live.points,safe)
                     Link("Pengingat perjalanan") { v.push(Screen.ALERTS) }
                     ElevationChart(live.points, speed = true)
                         }
@@ -599,8 +614,13 @@ fun Dashboard(h: Hike) {
                         clipboard.setText(AnnotatedString(coords(gps)))
                         v.message = "Koordinat disalin"
                     }
-                if (pin != null)
-                    Link("Lepas tujuan") { db.updateHike(h.id) { it.copy(targetPin = "") } }
+                if (pin != null) {
+                    TargetAlert(h,pin)
+                    Link("Lepas tujuan") { db.updateHike(h.id) { it.copy(targetPin = "",pinRadius=0) } }
+                }
+                if (gps != null) Link("Tandai sinyal seluler di sini") {
+                    v.push(Screen.PIN,id="Sinyal seluler",extra="Sinyal seluler",at=gps)
+                }
                 Action("Pilih penanda tujuan", I.Place, alt = true) { v.push(Screen.PINS) }
                 if (h.plan != "")
                     Action("Rencana & perlengkapan", I.Backpack, alt = true) {
@@ -628,6 +648,10 @@ fun Dashboard(h: Hike) {
                             meters(match.offset)
                     )
                     Gauge(match.covered, match.total, if (live.offRoute) bad else accent)
+                    if (match.alternative!=null && !live.offRoute) {
+                        Txt("Jalur bertumpuk • ${km(match.covered)}  →  pilih ${km(match.alternative)}",
+                            13, accent,bold,Modifier.fillMaxWidth().clickable { ctx.trackAction("OTHER_PASS") }.padding(vertical=7.dp))
+                    }
                 }
                 Timing(h, if (safe) live else live.copy(fix = null, speed = 0.0, barometric = false))
                 Row(

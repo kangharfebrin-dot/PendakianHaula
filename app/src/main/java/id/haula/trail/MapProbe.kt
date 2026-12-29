@@ -45,11 +45,11 @@ internal fun BoxScope.ProbeControl(active: Boolean, set: (Boolean) -> Unit, insp
 internal fun ProbeResult(route: RouteIndex, at: Geo, close: () -> Unit, show: (RouteSample) -> Unit) {
     val db = repo
     val v = hub
-    val measured by produceState<Pair<Geo,RouteSample>?>(null,route,at) {
+    val measured by produceState<Triple<Geo,RouteSample,FieldSlope?>?>(null,route,at) {
         value = withContext(Dispatchers.Default) {
             val altitude = estimatedPoint(at) { db.terrain?.elevation(it) }
             val hit = route.nearest(at,Double.MAX_VALUE) ?: route.point(0.0)
-            altitude to hit
+            Triple(altitude, hit, db.terrain?.slopeAt(at))
         }
     }
     AlertDialog(
@@ -58,15 +58,21 @@ internal fun ProbeResult(route: RouteIndex, at: Geo, close: () -> Unit, show: (R
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = gap) {
                 Txt(coords(at),15,ink,bold)
+                Sub("Plus Code • " + plusCode(at))
                 val pair = measured
                 if (pair == null) LinearProgressIndicator(Modifier.fillMaxWidth())
                 else {
-                    val (point,sample) = pair
+                    val (point,sample,slope) = pair
                     val d = distance(point,sample.at)
                     val h = if (point.ele != null && sample.at.ele != null) sample.at.ele - point.ele else null
                     Metrics("Est. medan" to meters(point.ele), "Ke jalur" to trailDistance(d))
                     Metrics("Arah ke jalur" to directionText(point,sample.at),
                         "Beda tinggi" to if (h == null) "—" else (if (h > 0) "+" else "") + meters(h))
+                    if (slope != null) {
+                        Metrics("Lereng medan" to (num(slope.degrees,1)+"°"),
+                            "Arah turun" to (slope.downhill?.let(::headingText) ?: "Landai"))
+                        Sub("Perkiraan dari elevasi sekitar ±${slope.spacing.toInt()} m. Arah turun mengikuti permukaan, bukan petunjuk jalan.")
+                    }
                     Sub("Titik terdekat pada segmen ${sample.segment+1}, ${trailDistance(sample.along)} dari awal. Beda tinggi dihitung dari pusat ke jalur.")
                     Note("Acuan adalah pusat peta. Jarak lurus tidak menunjukkan jalur yang bisa dilalui.")
                     Action("Lihat titik jalur",I.Route) { show(sample) }

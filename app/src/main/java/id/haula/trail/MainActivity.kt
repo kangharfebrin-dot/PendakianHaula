@@ -94,6 +94,15 @@ class Hub(app: Application) : AndroidViewModel(app) {
     var mapZoom = 4
     var exportWriter: ((OutputStream) -> Unit)? = null
     var importedFor = ""
+    internal var duplicate by mutableStateOf<DuplicateRoute?>(null)
+
+    internal fun finishImport(t: Trail, planId: String, existing: Boolean = false) {
+        duplicate = null
+        if (!existing) db.save(t)
+        db.data.plan(planId)?.let { db.save(it.copy(trail = t.id)) }
+        push(Screen.ROUTE, t.id)
+        message = if (existing) "Jalur lama dipilih" else "GPX disimpan di perangkat"
+    }
     var afterPhoto: ((String) -> Unit)? = null
     var afterRestore: ((Uri) -> Unit)? = null
     var permissionResult: ((Boolean) -> Unit)? = null
@@ -248,6 +257,7 @@ private fun FilesAndPermissions() {
     val db = repo
     val ctx = LocalContext.current
     val resolver = ctx.contentResolver
+    vm.duplicate?.let { DuplicateDialog(it) }
     val load =
         rememberLauncherForActivityResult(OpenDocument()) { uri ->
             if (uri != null)
@@ -272,10 +282,10 @@ private fun FilesAndPermissions() {
                                 Gpx.read(it, name ?: "Rute GPX") { p -> db.terrain?.elevation(p) }
                             }
                         }
-                    db.save(t)
-                    db.data.plan(vm.importedFor)?.let { db.save(it.copy(trail = t.id)) }
-                    vm.push(Screen.ROUTE, t.id)
-                    vm.message = "GPX disimpan di perangkat"
+                    val routes = db.data.trails
+                    val existing = withContext(Dispatchers.Default) { routes.firstOrNull { t.sameGeometry(it) } }
+                    if (existing != null) vm.duplicate = DuplicateRoute(t,existing,vm.importedFor)
+                    else vm.finishImport(t,vm.importedFor)
                 }
         }
     val save =

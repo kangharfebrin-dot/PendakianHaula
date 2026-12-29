@@ -137,6 +137,7 @@ fun RoutePage(id: String) {
                 if (data.current != null) v.root(Screen.TRACK) else v.push(Screen.PREP, extra = id)
             }
             AlongRoutePanel(t)
+            SurveyPanel(t)
             Action("Buat rencana dari jalur", I.EventNote, alt = true) {
                 v.push(Screen.EDIT_PLAN, extra = "trail:$id")
             }
@@ -153,12 +154,16 @@ fun RoutePage(id: String) {
                         compare = others.getOrNull(i - 1)?.id.orEmpty()
                     }
                     if (other != null) {
-                        val otherStats = remember(other) { other.points.stats() }
-                        Metrics(
-                            "Jarak" to km(otherStats.distance),
-                            "Naik" to meters(otherStats.up),
-                            "Turun" to meters(otherStats.down),
-                        )
+                        val otherIndex by rememberRouteIndex(other.points)
+                        val otherStats = otherIndex?.totals
+                        if (otherStats != null) {
+                            Metrics(
+                                "Jarak" to km(otherStats.distance),
+                                "Naik" to meters(otherStats.up),
+                                "Turun" to meters(otherStats.down),
+                            )
+                        }
+                        RouteComparison(t,other,others)
                         Action("Bandingkan di peta", I.Layers, alt = true) {
                             v.push(Screen.MAP, t.id, compare)
                         }
@@ -199,6 +204,7 @@ fun RoutePage(id: String) {
                     db.save(r)
                     v.replace(Screen.ROUTE, r.id)
                 }
+            if (valid) PrivateExport(t.points)
             Item("Ekspor GPX", "Termasuk waypoint", I.FileDownload) {
                 v.export(t.name + ".gpx") { Gpx.write(t, it) }
             }
@@ -239,6 +245,7 @@ fun PinEditor(d: Destination) {
         mutableStateOf(pin?.type ?: d.id.takeIf { it in pinTypes } ?: "Penanda")
     }
     var photo by rememberSaveable { mutableStateOf(pin?.photo.orEmpty()) }
+    var group by rememberSaveable { mutableStateOf(pin?.group.orEmpty()) }
     val current = lib.current
     Page(if (pin == null) "Tandai lokasi" else "Titik saya") {
         Panel {
@@ -253,6 +260,9 @@ fun PinEditor(d: Destination) {
             }
             Field("Nama titik", name) { name = it }
             Pick("Jenis", type, pinTypes) { type = pinTypes[it] }
+            Sub("Plus Code • " + plusCode(point))
+            Field("Gunung atau kelompok",group,hint="Misalnya Lawu") { group=it.take(60) }
+            if (type=="Sinyal seluler") Sub("Tandai hanya jika kamu memeriksa sendiri. Cakupan bisa berubah.")
             Field("Catatan", note, multi = true) { note = it }
             PhotoPicker(photo) { photo = it }
         }
@@ -267,7 +277,7 @@ fun PinEditor(d: Destination) {
                             ),
                             hike = current?.id.orEmpty(),
                         ))
-                    .copy(name = name.ifBlank { type }, note = note, type = type, photo = photo)
+                    .copy(name = name.ifBlank { type }, note = note, type = type, photo = photo,group=group.trim())
             db.save(saved)
             return saved
         }
@@ -279,7 +289,7 @@ fun PinEditor(d: Destination) {
         if (current != null)
             Action("Jadikan arah tujuan", I.Explore, alt = true) {
                 val saved = save()
-                db.updateHike(current.id) { it.copy(targetPin = saved.id) }
+                db.updateHike(current.id) { it.copy(targetPin = saved.id,pinRadius=0,alerts=it.alerts-("target:"+saved.id)) }
                 v.root(Screen.TRACK)
             }
         if (pin != null) {
@@ -288,7 +298,7 @@ fun PinEditor(d: Destination) {
             }
             Link("Hapus titik", bad) {
                 v.ask("Hapus penanda?", pin.name) {
-                    db.change { l -> l.copy(pins = l.pins.filterNot { it.id == pin.id }) }
+                    db.change { l -> l.copy(pins = l.pins.filterNot { it.id == pin.id },hikes=l.hikes.map { if (it.targetPin==pin.id) it.copy(targetPin="",pinRadius=0) else it }) }
                     v.back()
                 }
             }
@@ -300,19 +310,26 @@ fun PinEditor(d: Destination) {
 fun PinLibrary() {
     val v = hub
     var q by rememberSaveable { mutableStateOf("") }
-    val pins =
-        lib.pins
-            .sortedByDescending { it.added }
-            .filter { (it.name + " " + it.type).contains(q, true) }
+    val source=lib.pins
+    var group by rememberSaveable { mutableStateOf("") }
+    val groups=remember(source) { listOf("")+source.map { it.group }.filter { it.isNotBlank() }.distinct().sorted() }
+    val chosen=group.takeIf { it in groups }.orEmpty()
+    val pins = remember(source,chosen,q) {
+        source.sortedByDescending { it.added }.filter {
+            (chosen.isEmpty() || it.group==chosen) && (it.name+" "+it.type+" "+it.group+" "+it.note).contains(q,true)
+        }
+    }
     Page("Titik saya") {
         Field("Cari penanda", q) { q = it }
-        if (pins.isEmpty())
+        if (groups.size>1) Choices(groups.map { it.ifBlank { "Semua" } },groups.indexOf(chosen)) { group=groups[it] }
+        if (pins.isEmpty() && source.isNotEmpty()) Sub("Tidak ada penanda yang cocok.")
+        else if (pins.isEmpty())
             Note(
                 "Tekan lama di peta untuk menandai pos, sumber air, area kemah atau lokasi penting lainnya."
             )
         pins.forEach { p ->
             Panel {
-                Item(p.name, p.type + " • " + coords(p.at), I.Place, meters(p.at.ele)) {
+                Item(p.name, listOf(p.group,p.type,coords(p.at)).filter { it.isNotBlank() }.joinToString(" • "), I.Place, meters(p.at.ele)) {
                     v.push(Screen.PIN, p.id)
                 }
             }

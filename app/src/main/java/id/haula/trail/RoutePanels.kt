@@ -131,17 +131,16 @@ internal fun ProfilePanel(
     }
 }
 
-internal val gradeColors = intArrayOf(0xff216bd0.toInt(),0xff168265.toInt(),0xffe49a10.toInt(),0xffdb4330.toInt())
-
 @Composable
 private fun GradientSummary(index: RouteIndex) {
+    val colors = if (card.luminance() < .4f) gradeNight else gradeColors
     val labels = listOf("Turun < −5%", "−5 s.d. <5%", "Naik 5–<15%", "Naik ≥15%", "Tak diketahui")
     var more by rememberSaveable { mutableStateOf(false) }
     Column(verticalArrangement = tight) {
         Row(Modifier.fillMaxWidth().height(10.dp).clip(pill)) {
             index.grades.forEachIndexed { i, n ->
                 if (n > 0) Spacer(Modifier.fillMaxHeight().weight(n.toFloat())
-                    .background(if (i == 4) edge else Color(gradeColors[i])))
+                    .background(if (i == 4) edge else Color(colors[i])))
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -151,7 +150,7 @@ private fun GradientSummary(index: RouteIndex) {
         if (more) {
             index.grades.forEachIndexed { i, n ->
                 if (n > 0) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = gap) {
-                    Spacer(Modifier.size(12.dp).background(if (i == 4) edge else Color(gradeColors[i]), pill))
+                    Spacer(Modifier.size(12.dp).background(if (i == 4) edge else Color(colors[i]), pill))
                     Sub(labels[i], Modifier.weight(1f))
                     Txt(km(n) + "  •  " + num(100*n/index.distance,1) + "%", 13, ink, bold)
                 }
@@ -163,14 +162,28 @@ private fun GradientSummary(index: RouteIndex) {
 
 @Composable
 internal fun SectionsPanel(
-    route: RouteIndex, climbs: Boolean, selected: RoutePart?, pick: (RoutePart) -> Unit,
+    route: RouteIndex, stops: List<Milestone>, climbs: Boolean, selected: RoutePart?, pick: (RoutePart) -> Unit,
     save: () -> Unit, profile: () -> Unit,
 ) {
     var step by rememberSaveable { mutableIntStateOf(1) }
-    val rows = remember(route, step) { RouteSplits(route, intArrayOf(500,1000,5000,0)[step]) }
-    val count = if (climbs) route.climbs.size else rows.count
+    val rows = remember(route, step) { RouteSplits(route, intArrayOf(500,1000,5000,0).getOrElse(step) { 0 }) }
+    val split by key(step,route,stops) {
+        produceState<List<RoutePart>?>(null) {
+            if (step >= 4 && !climbs) value = withContext(Dispatchers.Default) {
+                route.automaticParts(stops,step == 5) { ensureActive() }
+            }
+        }
+    }
+    val auto = step >= 4 && !climbs
+    val parts = split
+    val count = when {
+        climbs -> route.climbs.size
+        auto -> parts?.size ?: 0
+        else -> rows.count
+    }
     Column(verticalArrangement = tight) {
-        if (!climbs) Choices(listOf("500 m", "1 km", "5 km", "Segmen"), step) { step = it }
+        if (!climbs) Choices(listOf("500 m", "1 km", "5 km", "Segmen", "Antarpos", "Lereng"), step) { step = it }
+        if (auto && parts == null) { LinearProgressIndicator(Modifier.fillMaxWidth()); return }
         key(step) {
             LazyColumn(contentPadding = PaddingValues(bottom = 16.dp), verticalArrangement = tight) {
                 item {
@@ -178,11 +191,13 @@ internal fun SectionsPanel(
                         GradientSummary(route)
                         Sub("Kenaikan bersih ≥30 m sepanjang ≥100 m. Turun ≥12 m atau data terputus memisahkan tanjakan.")
                     }
+                    else if (auto) Sub("$count ruas • " + if (step == 5) "Perubahan lereng yang bertahan sekitar 80 m atau lebih."
+                        else "Batas di pos dekat jalur, awal dan akhir setiap segmen.")
                     else Sub("${if (rows.limited) "≥" else ""}$count ruas  •  Ketuk untuk memperbesar di peta")
                 }
                 if (count == 0) item { Note("Belum ada tanjakan yang terdeteksi dengan data elevasi ini.") }
                 items(count) { n ->
-                    val part = if (climbs) route.climbs[n] else rows.part(n)
+                    val part = if (climbs) route.climbs[n] else parts?.get(n) ?: rows.part(n)
                     val on = part == selected
                     val leg = if (route.segments > 1) "S${part.start.segment + 1}   " else ""
                     Column(Modifier.fillMaxWidth().clip(small).background(if (on) soft else card)
@@ -206,7 +221,7 @@ internal fun SectionsPanel(
                     }
                     Line()
                 }
-                if (rows.limited && !climbs) item { Note("Daftar dibatasi. Pilih Segmen untuk melihat jalur lengkap.", true) }
+                if (rows.limited && !climbs && !auto) item { Note("Daftar dibatasi. Pilih Segmen untuk melihat jalur lengkap.", true) }
                 item { Sub("Persen menunjukkan perubahan elevasi bersih per jarak. Waktu hanya tampil jika kedua titik memiliki catatan yang berurutan.") }
             }
         }

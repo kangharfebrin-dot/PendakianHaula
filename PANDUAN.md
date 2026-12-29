@@ -1,6 +1,38 @@
 # Haula • Panduan pendakian pribadi
 
-## Haula 3.2.1 • Peta, simulasi dan medan HD
+## Haula 3.3.0 • Meninjau jalur lebih rinci
+
+### Dari GPX ke rencana
+
+1. Buka **Koleksi** dan pilih GPX. Haula memeriksa urutan koordinat dan batas segmen. Bila ada kecocokan, pastikan waktu, tinggi dan jumlah penandanya sesuai sebelum menggunakan jalur lama. Pilih salinan baru untuk mempertahankan kedua versi.
+2. Buka **Detail jalur**. Di grafik, biru berarti turun lebih dari 5%, hijau dari −5% hingga kurang dari 5%, jingga dari 5% hingga kurang dari 15%, dan merah mulai 15%. Angka menyatakan kemiringan sepanjang jalur. Bagian yang kekurangan data tidak memperoleh kelas lereng. Di peta, aktifkan **Lapisan → Kemiringan GPX** untuk mewarnai jalur.
+3. Aktifkan **Periksa jalur offline**. Buka salah satu hasil untuk melihat lokasinya. Jenis jalan diestimasi dari kecocokan dalam 12 m, tanda akses dicari hingga 15 m. Jalan paralel, cabang, jembatan atau penyeberangan yang belum dipetakan bisa menyesatkan. Bagian yang belum terbaca tetap dihitung terpisah. Pastikan izin dan kondisi aktual secara mandiri.
+4. Tekan **Jelajahi jalur**. Di **Profil**, pilih tombol kecepatan lalu **0,25×** untuk mengamati belokan. Kecepatan gerak di layar dibatasi saat peta diperbesar. Geser peta untuk menjeda dan mengambil alih kamera. **Ruas** dapat dibagi berdasarkan pos atau perubahan lereng.
+5. Di **Bandingkan jalur**, pilih satu atau dua pembanding. Sumbu **Jarak** memakai rentang kilometer yang sama. Sumbu **Progres** membandingkan persentase panjang masing-masing. Aktifkan **Bandingkan ruas** dan geser dua ujung rentang untuk melihat angka per jalur. Tombol di sisi kanan legenda menyembunyikan garis. **Gabung sebagai jalur baru** menjaga batas segmen.
+6. Di tab **Waktu**, aktifkan **Pelajari laju pribadi** untuk melihat contoh dari riwayat perangkat. Bila data cukup, ada uji pada satu pendakian dengan model yang dihitung hanya dari sesi yang selesai lebih awal. Angka ini bergantung pada mutu dan kesamaan medan. Terapkan nilai terdekat secara manual atau tetap gunakan asumsi sendiri.
+
+### Warna dan ketajaman medan
+
+- Buka **Medan 3D** dan pilih **Warna lereng**. Legenda menunjukkan sudut permukaan dalam derajat. Garis GPX berwarna nila dengan tepi putih, sedangkan mode elevasi memakai garis jingga. Periksa titik bidik di penjelajah untuk melihat arah turun lokal.
+- Geser untuk memutar, cubit untuk memperbesar atau geser dua jari untuk mengubah pusat. Setelah tangan berhenti, tunggu tanda **HD**. Resolusi gambar disesuaikan dengan layar dan memori. Pembesaran tidak menambah ketelitian sumber elevasi. Kisi sekitar 38 m atau 153 m tetap membatasi informasi bentuk medan.
+- Untuk menyalin secara manual, buka **Salin peta ke kertas**, sesuaikan area dan lapisan lalu tekan gembok. Utara mengarah ke atas. Tekan kembali untuk keluar. Haula tidak mengubah pengaturan kecerahan atau mengunci sistem HP.
+
+### Sebelum dan selama merekam
+
+- **Diagnostik → Baca posisi sekarang** memisahkan respons penerima, posisi Android dan kelayakan titik. Hasil **Simpan ringkasan tanpa koordinat** tidak menyertakan koordinat. Pengukuran ini terpisah dari sesi rekaman. Untuk rata-rata, diam saat sedikitnya lima bacaan lokasi berbeda memenuhi kriteria. Bandingkan dengan koordinat acuan bila diketahui.
+- **Pengingat perjalanan → Ringkasan otomatis** menyediakan pilihan mati, jarak 500 m hingga 5 km, atau waktu aktif 10 hingga 120 menit. Getar singkat bersifat opsional. Bila Android menolak notifikasi, lihat **Statistik**. Layanan yang dihentikan tidak mengirim pengingat.
+- Pilih tujuan pribadi dan radius jika ingin diberi tahu ketika mendekat. Dua posisi baru yang cukup akurat harus berada di dalam lingkaran. Setelah peringatan, pilih radius lagi untuk mengaktifkannya kembali. **Tandai sinyal seluler di sini** menyimpan pengamatan manual, lengkap dengan waktu penyimpanan.
+- **Statistik → Atur tiga angka utama** mengatur tampilan rekam. **Simulasi waktu kembali** memerlukan posisi baru dan jejak keluar yang utuh. Tentukan target tiba hari ini dan cadangan. Perhitungan mengikuti batas lebih awal antara target dan terbenam. Penetapan pengingat memerlukan konfirmasi. Alarm yang sudah disimpan tidak bergerak sendiri.
+- Jika jalur pergi dan pulang bertumpuk, periksa pilihan kilometer alternatif sebelum berganti arah. Saat rekaman terhenti, periksa waktu dan lokasi terakhir, lalu salin GPX jika perlu. Selama tidak ada titik yang tersimpan, posisi di antara dua rekaman tidak diketahui.
+
+### Sesudah perjalanan
+
+- Di **Laporan → Analisis rekaman**, pilih GPS, Pos, Per hari atau Dua jejak. Ambang simulasi 10, 25 dan 48 m tidak mengubah sumber. Untuk peta mutu posisi, buka **Jelajahi rekaman → Lapisan**. Koreksi kunjungan hanya mengubah ringkasan dan dapat dipulihkan.
+- **Per hari** dapat menggabungkan sesi yang memiliki ID rencana sama. **Dua jejak** membandingkan jarak sejak menit pertama. Pilih apakah jeda ikut dihitung. Ketika posisi pada suatu waktu tidak diketahui, indikator bersangkutan menunjukkan jeda.
+- Pilih sepatu yang benar-benar dipakai dan target pemeriksaan dalam kilometer. Rekap berdasarkan minggu, bulan atau tahun menggunakan zona jam HP. Pada beranda, hubungkan rencana lewat tanggal dengan rekaman bebas yang sudah selesai atau jadwalkan ulang.
+- **Ekspor GPX tersamar** membuat salinan tanpa waktu atau penanda dan membuang bagian di sekitar kedua ujung. Radius 100 m, 250 m, 500 m, 1 km dan 2 km tersedia. Salinan dapat terpecah atau menjadi terlalu pendek untuk diekspor. Elevasi dan bagian lain yang tersisa masih bisa mengungkap lokasi. Periksa salinan sebelum membagikannya.
+
+## Peta, simulasi dan medan HD
 
 ### Jelajahi peta dengan satu atau dua tangan
 
@@ -16,7 +48,7 @@
 
 Buka **Detail jalur → Jelajahi jalur → Profil**. Ketuk segitiga penanda di grafik atau nama pos di bawah grafik. Pilih ruas untuk membatasi profil dan simulasi pada ruas tersebut. Tanda yang berdekatan bisa terlihat sebagai satu tanda, masing-masing tetap dapat dipilih melalui nama pos.
 
-Gunakan **Play** dan ketuk ikon kecepatan untuk memilih 0,5×, 1× atau 2×. Pada 1×, jalur 5 km memerlukan sekitar 124 detik sebelum memperhitungkan jeda antarsegmen dan pembatasan saat zoom dekat. Peta bergerak mengikuti penanda saat mendekati tepi. Sentuh peta, geser grafik atau pindah tab untuk menjeda. Ketuk lagi untuk melanjutkan. Setelah sampai akhir, Play berikutnya mulai dari awal ruas atau jalur.
+Gunakan **Play** dan ketuk ikon kecepatan untuk memilih 0,25×, 0,5×, 1× atau 2×. Pada 1×, jalur 5 km memerlukan sekitar 124 detik sebelum memperhitungkan jeda antarsegmen dan pembatasan saat zoom dekat. Peta bergerak mengikuti penanda saat mendekati tepi. Sentuh peta, geser grafik atau pindah tab untuk menjeda. Ketuk lagi untuk melanjutkan. Setelah sampai akhir, Play berikutnya mulai dari awal ruas atau jalur.
 
 **Putar ulang jejak** memakai gerakan berbasis jarak yang sama dengan pilihan tambahan 4× dan 12×. Jam pada panel mengacu pada rekaman, dengan perkiraan di antara dua sampel berurutan yang waktunya valid. Waktu animasi tidak mewakili waktu pendakian. Garis tidak melintasi celah GPX. Berpindah aplikasi menjeda simulasi dan tidak menghentikan layanan perekam GPS.
 
@@ -26,7 +58,7 @@ Buka **Medan 3D** dari peta, atau **Medan 3D di titik ini** di panel Profil untu
 
 1. Geser satu jari ke samping untuk memutar, ke atas atau bawah untuk memiringkan. Gunakan dua jari untuk menggeser, memutar dan mencubit. Pilih **Mode geser** untuk menggeser dengan satu jari.
 2. Ketuk dua kali di lokasi yang ingin diperbesar atau gunakan tombol + dan −. Batas zoom medan 0,6× hingga 8×. Pilih **Atur ulang** untuk mengembalikan tampilan.
-3. Berhenti sejenak. Tulisan **HD** menandai gambar tajam untuk sudut dan zoom terakhir. Resolusi menyesuaikan layar dengan batas 2,56 juta piksel. Saat bergerak digunakan tampilan sementara yang lebih ringan.
+3. Berhenti sejenak. Tulisan **HD** menandai gambar tajam untuk sudut dan zoom terakhir. Batas normalnya 2,56 juta piksel. Saat zoom mulai 2,5× di layar padat dengan cukup memori, batas naik menjadi 3,3 juta piksel. Saat bergerak digunakan tampilan sementara yang lebih ringan.
 4. **Garis kontur 3D** bisa dimatikan. Interval berganti otomatis antara 10, 25, 50, 100 atau 200 meter sesuai luas tampilan dan data medan. Garis kelima lebih tebal. Pada bagian yang terlalu rapat sebagian garis disembunyikan. Penggeser skala tinggi mengubah tampilan vertikal.
 5. Garis oranye berasal dari GPX. Garis hijau menampilkan rekaman. Permukaan dan posisi garis dalam gambar adalah model dari data bawaan. Titik, waktu dan elevasi asli tetap disimpan terpisah. Kisi sumber di pusat sekitar 38 m pada area detail atau 153 m di area umum. Interval kontur lebih kecil dari jarak kisi dimungkinkan dengan interpolasi. Gunakan peta 2D untuk navigasi.
 

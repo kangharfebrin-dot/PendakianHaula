@@ -40,12 +40,15 @@ internal data class TerrainPose(
 internal data class TerrainRaster(val width: Int, val height: Int, val preview: Boolean = false) {
     companion object {
         // Bound both the long side and the number of pixels on tall phones and tablets.
-        fun fit(width: Int, height: Int, preview: Boolean, zoom: Float): TerrainRaster {
+        fun fit(width: Int, height: Int, preview: Boolean, zoom: Float, extraDetail: Boolean = false): TerrainRaster {
             val w = width.coerceAtLeast(1)
             val h = height.coerceAtLeast(1)
+            // Spend the extra pixels only when looking close up on a dense
+            // display. Interactive frames always keep the same small budget.
+            val close = !preview && extraDetail && zoom >= 2.5f && max(w,h) >= 1440
             val target = if (preview) 528.0 else
-                max(1160.0, max(w,h) * (1.15 + min(zoom,4f) * .1)).coerceAtMost(2048.0)
-            val maxPixels = if (preview) 245_000.0 else 2_560_000.0
+                max(1160.0, max(w,h) * (1.15 + min(zoom,4f) * .1)).coerceAtMost(if (close) 2560.0 else 2048.0)
+            val maxPixels = if (preview) 245_000.0 else if (close) 3_300_000.0 else 2_560_000.0
             val scale = min(target / max(w,h), sqrt(maxPixels / (w.toDouble()*h)))
             return TerrainRaster(max(1,(w*scale).toInt()),max(1,(h*scale).toInt()),preview)
         }

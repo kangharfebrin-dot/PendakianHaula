@@ -1,6 +1,23 @@
+# Haula 3.3.0 • kode 11
+
+[APK bertanda tangan](out/Haula.apk) · [SHA-256](out/Haula.apk.sha256) · [48 gambar uji](out/pratinjau-3.3.0/index.html) · [35 fitur](docs/tracking/katalog.html)
+
+**97,290 MB** (97.289.615 byte). Turun 335.863 byte (0,344%) dari 3.2.1 kode 10.
+
+**153 dari 153 tes komputer lulus dalam satu putaran penuh**. Lint mencatat 0 kesalahan dan 31 peringatan. Pengujian Android menggunakan data simulasi di komputer.
+
+- **Detail jalur** memberi jarak pada ikon katalog saat peta diperkecil. Warna profil membedakan turunan, landai, tanjakan dan terjal. Kecepatan pemutaran mulai 0,25×. Pembaruan kamera sentuh digabung menurut bingkai layar.
+- **Medan 3D** menampilkan elevasi atau sudut lereng dengan garis GPX kontras. Setelah gerakan berhenti, gambar dapat mencapai 2.560 piksel pada sisi panjang ketika diperbesar di perangkat yang memadai.
+- **GPX** mendukung perbandingan tiga profil dengan pilihan rentang, pembagian otomatis, sketsa yang bisa diedit, pemeriksaan akses dan aliran air, deteksi duplikat, gabung jalur dan ekspor tersamar.
+- **Perjalanan** dilengkapi diagnostik GPS, titik rata-rata, kelompok penanda, statistik yang dapat disusun, simulasi waktu balik, ringkasan berkala, analisis kunjungan, sesi lintas hari, perbandingan dua rekaman dan kilometer sepatu.
+
+[Katalog fitur](RENCANA-FITUR.md) mencakup 33 entri tersedia, termasuk fitur terdahulu, dan dua yang masih memerlukan verifikasi perangkat. Baca [panduan](PANDUAN.md) dan [batasan data](SUMBER.md).
+
+---
+
 # Haula 3.2.1 • kode 10
 
-[APK bertanda tangan](out/Haula.apk) · [SHA-256](out/Haula.apk.sha256) · [40 gambar uji](out/pratinjau-3.2.1/index.html)
+[APK arsip 3.2.1](.local/previous/Haula-3.2.1-code10.apk) · [40 gambar uji](out/pratinjau-3.2.1/index.html)
 
 **97,625 MB** (97.625.478 byte). Berkurang 96.408 byte (0,099%) dari [3.2.0 kode 9](.local/previous/Haula-3.2.0-code9.apk).
 

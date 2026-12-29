@@ -111,7 +111,7 @@ class Voice(private val ctx: Context) {
 data class Milestone(val pin: Pin, val along: Double, val index: Int, val leg: Int, val offset: Double = 0.0)
 
 // Avoid O(points * pins) work for large tracks. Grid bins span each segment's extent.
-fun itinerary(t: Trail): List<Milestone> = nearRoute(t.points, t.pins, 100.0)
+fun itinerary(t: Trail): List<Milestone> = nearRoute(t.points, t.pins, 100.0, repeated=true)
 
 /** Project candidates onto individual segments. A result is a proximity hit,
  * not a route to a facility. Repeated passes keep the nearest occurrence. */
@@ -119,6 +119,7 @@ internal fun nearRoute(
     points: List<Geo>,
     candidates: List<Pin>,
     radius: Double,
+    repeated: Boolean = false,
     checkActive: () -> Unit = {},
 ): List<Milestone> {
     require(radius in 0.0..500.0)
@@ -129,6 +130,7 @@ internal fun nearRoute(
     fun cell(v: Double) = floor(v*250).toInt()
     candidates.forEachIndexed { i, pin -> bins.getOrPut(key(cell(pin.at.lon), cell(pin.at.lat))) { mutableListOf() }.add(i) }
     val found = arrayOfNulls<Milestone>(candidates.size)
+    val visits = ArrayList<Milestone>()
     val best = DoubleArray(candidates.size) { radius }
     var leg = 0
     val latMargin = ceil(radius * 250 / 111195.0).toInt()
@@ -149,6 +151,17 @@ internal fun nearRoute(
             val y = (pin.at.lat-a.lat)*111195
             val k = if (d == 0.0) 1.0 else ((x*u+y*v)/d).coerceIn(0.0,1.0)
             val delta = hypot(x-k*u, y-k*v)
+            if (repeated && delta < radius) {
+                val last = found[j]
+                val before = course.cumulative[max(0,i-1)]
+                val along = before + k*(course.cumulative[i]-before)
+                if (last != null && (leg != last.leg || along-last.along > 2*radius+1) &&
+                    visits.size<20_000) {
+                    visits.add(last)
+                    best[j]=radius
+                    found[j]=null
+                }
+            }
             if (delta < best[j] && (found[j] == null || best[j] - delta > .001)) {
                 best[j] = delta
                 val before = course.cumulative[max(0,i-1)]
@@ -162,7 +175,7 @@ internal fun nearRoute(
         if ((xs.last-xs.first+1L)*(ys.last-ys.first+1) > 256) candidates.indices.forEach(::test)
         else for (x in xs) for (y in ys) bins[key(x,y)]?.forEach(::test)
     }
-    return found.filterNotNull().sortedBy { it.along }
+    return (visits+found.filterNotNull()).sortedBy { it.along }
 }
 
 fun nextStop(stops: List<Milestone>, points: List<Geo>, match: Match): Milestone? {

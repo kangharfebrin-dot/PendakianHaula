@@ -55,7 +55,7 @@ internal class RoutePlayer(initial: RouteSample, speed: Int = 1) {
                 if (!playing) return@withFrameNanos
                 val view = map
                 val limit = if (view == null) Double.POSITIVE_INFINITY
-                    else 72 * view.resources.displayMetrics.density * view.plane.metersPerPixel(clock.point.at)
+                    else 64 * view.resources.displayMetrics.density * view.plane.metersPerPixel(clock.point.at) / maxOf(1.0,playRates[rate])
                 val next = clock.frame(frame, playRates[rate], limit)
                 head.value = next
                 view?.playhead(next, trace, follow = true)
@@ -81,8 +81,11 @@ internal fun rememberPlayer(route: RouteIndex, initial: Double, map: HaulaMap?,
     }
     val player = rememberSaveable(route, saver = saver) { RoutePlayer(route.point(initial)) }
     val owner = LocalLifecycleOwner.current
-    DisposableEffect(player, map, owner) {
+    DisposableEffect(player, map, replay) {
         player.attach(map, if (replay) route.points else null)
+        onDispose { player.attach(null,null) }
+    }
+    DisposableEffect(player, owner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) player.stop()
         }
@@ -90,7 +93,6 @@ internal fun rememberPlayer(route: RouteIndex, initial: Double, map: HaulaMap?,
         onDispose {
             owner.lifecycle.removeObserver(observer)
             player.stop()
-            player.attach(null, null)
         }
     }
     LaunchedEffect(player, player.playing, part) {
@@ -110,7 +112,7 @@ internal fun SpeedButton(player: RoutePlayer, replay: Boolean = false) {
             Txt(playLabels[player.rate], 13, accent, bold)
         }
         DropdownMenu(show, { show = false }) {
-            for (i in 0 until if (replay) playRates.size else 3) {
+            for (i in if (replay) listOf(5,0,1,2,3,4) else listOf(5,0,1,2)) {
                 DropdownMenuItem(text = { Txt(playLabels[i], 15, ink, bold) },
                     trailingIcon = { if (player.rate == i) Ic(I.Check, accent) },
                     onClick = { player.rate = i; show = false })

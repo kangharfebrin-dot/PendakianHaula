@@ -151,7 +151,7 @@ internal class MapGestures(private val view: HaulaMap) : GestureDetector.SimpleO
             x - halfW, y - halfH, nx - halfW, ny - halfH,
             current.zoom + log2(length / span),
             current.angle + if (twisting) turn else 0.0,
-        ))
+        ), touch = true)
         x = nx
         y = ny
         if (twisting) bearing = angle
@@ -167,8 +167,8 @@ internal class MapGestures(private val view: HaulaMap) : GestureDetector.SimpleO
         if (quick) {
             val px = firstX - view.width * .5
             val py = firstY - view.height * .5
-            view.applyPlane(plane.transform(px, py, px, py, plane.zoom + (ny - y) / (150 * density)))
-        } else view.applyPlane(plane.pan(nx - x, ny - y))
+            view.applyPlane(plane.transform(px, py, px, py, plane.zoom + (ny - y) / (150 * density)), touch = true)
+        } else view.applyPlane(plane.pan(nx - x, ny - y), touch = true)
         x = nx
         y = ny
     }

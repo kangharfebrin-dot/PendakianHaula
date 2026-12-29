@@ -90,6 +90,38 @@ class MapDetailsTest {
         assertTrue(first.sameAs(restored))
         for (image in listOf(first,next,restored)) image.recycle()
     }
+    @Test fun rotatePreviewAndSettleInDenseSlopeModeAtPhoneAspect() {
+        val terrain = requireNotNull(RuntimeEnvironment.getApplication().store.terrain)
+        val center = Geo(-7.454,110.44)
+        val points = listOf(center.copy(lat=-7.459),center,center.copy(lat=-7.449))
+        val scene = TerrainScene(terrain,center,4800.0,points)
+        val quick = TerrainRaster.fit(1220,2712,true,4f,true)
+        val quality = TerrainRaster.fit(1220,2712,false,4f,true)
+        val time = mutableListOf<Long>()
+        for (i in 0..10) {
+            val start = System.nanoTime()
+            val preview = scene.render(TerrainPose(-50f+i*5,58f,4f),1.1f,quick,slopeMap=true)
+            if (i>1) time.add(System.nanoTime()-start)
+            preview.recycle()
+        }
+        val pose = TerrainPose(0f,58f,4f)
+        val start = System.nanoTime()
+        val hd = scene.render(pose,1.1f,quality,slopeMap=true)
+        val elapsed = System.nanoTime()-start
+        val pixels = IntArray(hd.width*hd.height)
+        hd.getPixels(pixels,0,hd.width,0,0,hd.width,hd.height)
+        val ink = pixels.count { it==0xff332e91.toInt() }
+        println("Slope view ${hd.width} x ${hd.height}, GPX pixels $ink, preview median ${time.sorted()[4]/1e6} ms, settled ${elapsed/1e6} ms")
+        assertTrue(ink > 500)
+        assertTrue(pixels.count { it!=0 } > pixels.size/2)
+        System.getProperty("haula.screens")?.let { folder ->
+            val dir = java.io.File(folder)
+            dir.mkdirs()
+            java.io.File(dir,"lereng-hd.png").outputStream().use { hd.compress(Bitmap.CompressFormat.PNG,100,it) }
+        }
+        hd.recycle()
+    }
+
     @Test fun hdUsesTheNativeTerrainAndContoursPreserveTheTrackAndGpxBreak() {
         val app = RuntimeEnvironment.getApplication()
         val terrain = requireNotNull(app.store.terrain)

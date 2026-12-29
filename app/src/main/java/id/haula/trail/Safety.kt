@@ -62,6 +62,7 @@ fun AlertSettings() {
             Action("Coba suara", I.VolumeUp, alt = true) { voice.play(0) }
             Sub("Peringatan jalur, pos, GPS, baterai dan waktu. Aktifkan izin notifikasi agar teks muncul saat layar terkunci.")
         }
+        ReportSettings()
         Panel {
             Cap("Berdasarkan durasi aktif")
             val mins = listOf(0,10,15,20,25,30,40,45,60,75,90,120,150,180,240)
@@ -127,6 +128,7 @@ fun SafetyPage() {
                 val details = (if (at.estimated) "DEM " else "Elevasi ") + meters(at.ele) + " • Akurasi " +
                     (accuracy?.let { "±" + meters(it) } ?: "tidak tersedia")
                 Txt(coords(at),23,white,bold)
+                Txt("Plus Code • " + plusCode(at),14,white,bold)
                 Txt(details,13,white)
                 Txt(time,14,white,bold)
                 LiveAge(at.time)

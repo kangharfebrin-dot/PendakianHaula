@@ -57,6 +57,7 @@ internal fun RouteOverview(t: Trail, base: List<Geo>, other: Trail?) {
     Panel {
         Metrics("Jarak" to km(s.distance), "Naik" to meters(s.up.takeIf { route.verticalKnown }), "Turun" to meters(s.down.takeIf { route.verticalKnown }))
         RouteChart(route, sample) { cursor = it.index; map?.move(it.at) }
+        if (route.verticalKnown) GradeLegend()
         if (sample != null) Metrics(
             "Dari awal" to km(sample.along), "Elevasi" to meters(sample.at.ele),
             "Lereng" to percentGrade(route.slope(sample)),
@@ -70,5 +71,20 @@ internal fun RouteOverview(t: Trail, base: List<Geo>, other: Trail?) {
             Note("Ada ketinggian yang tidak diketahui. Total naik dan turun dapat kurang lengkap.", true)
         else if (s.hasEstimate) Sub("Sebagian elevasi merupakan estimasi medan.")
         ItineraryPanel(t)
+    }
+}
+
+@Composable
+internal fun GradeLegend() {
+    val colors=if (card.luminance()<.4f) gradeNight else gradeColors
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+        listOf("Turun","Landai","Naik","Terjal").forEachIndexed { i,label ->
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+                val color=Color(colors[i])
+                Spacer(Modifier.fillMaxWidth().height(3.dp).background(color,pill))
+                Txt(label,11,color,bold)
+                Txt(listOf("< −5%","−5–<5%","5–<15%","≥15%")[i],10,muted)
+            }
+        }
     }
 }

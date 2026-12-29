@@ -1,4 +1,19 @@
-# Haula 3.2.1 • Pilih alat sesuai kebutuhan
+# Haula 3.3.0 • Pilih alat sesuai kebutuhan
+
+Buka [katalog 35 fitur](docs/tracking/katalog.html), [panduan 3.3.0](PANDUAN.md) atau [hasil uji](VERIFIKASI.md). Setiap entri katalog memuat letak kode, pertimbangan penggunaan dan batas pengujian.
+
+| Tujuan | Tempat membuka |
+| --- | --- |
+| Melihat sudut dan warna lereng | Medan 3D → Warna lereng |
+| Memutar jalur perlahan | Jelajahi jalur → Profil → Kecepatan putar → 0,25× |
+| Mencari penyeberangan, tangga dan akses khusus | Detail jalur → Periksa jalur offline |
+| Menyorot bagian dari dua atau tiga jalur | Bandingkan jalur → Progres atau Jarak → Bandingkan ruas |
+| Memeriksa penerima tanpa menyimpan posisi | Diagnostik → Baca posisi sekarang |
+| Menentukan kapan sebaiknya berbalik | Rekam → Statistik → Simulasi waktu kembali |
+| Memperoleh pembaruan berkala | Pengingat perjalanan → Ringkasan otomatis |
+| Memeriksa titik tersaring atau kunjungan | Laporan → Analisis rekaman |
+| Meninjau sesi lintas hari dan membandingkan rekaman | Analisis rekaman → Per hari atau Dua jejak |
+| Memotong kedua ujung sebelum berbagi | Ekspor GPX tersamar |
 
 ## Peta dan penelusuran
 
@@ -6,7 +21,7 @@
 | --- | --- |
 | Periksa belokan | Cubit, putar dan geser bersamaan di peta 2D. Ketuk panah merah untuk kembali ke utara. |
 | Tentukan posisi pos | Ketuk penanda di profil elevasi atau nama pos. Pergeseran peta atau pemilihan titik menjeda simulasi. |
-| Ikuti perjalanan secara visual | Play 0,5×, 1× dan 2× di Jelajahi Jalur. Riwayat juga memiliki 4× dan 12×. Pemutaran mengikuti jarak dan batas segmen. |
+| Ikuti perjalanan secara visual | Play 0,25×, 0,5×, 1× dan 2× di Jelajahi Jalur. Riwayat juga memiliki 4× dan 12×. Pemutaran mengikuti jarak dan batas segmen. |
 | Periksa area sekitar | Pilih Lingkar jarak di Lapisan peta. Perbesar untuk melihat tangga dan jembatan bertanda. |
 | Lihat kontur dan GPX | Buka Medan 3D, perbesar hingga 8×, lalu berhenti sejenak hingga HD muncul. Pilih garis kontur atau atur skala tinggi. |
 

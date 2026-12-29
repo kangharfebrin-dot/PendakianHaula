@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -76,9 +77,9 @@ fun MapSurface(
         AndroidView(
             factory = { ctx ->
                 HaulaMap(ctx).apply {
+                    this.viewport(viewport.width, viewport.height)
                     handle = this
                     problem = failure
-                    this.viewport(viewport.width, viewport.height)
                     if (!camera.attach(this)) {
                         move(initial, zoom)
                         if (fitInitially && fit.isNotEmpty() && !(follow && scene.position != null)) fitOnLoad(fit)
@@ -243,7 +244,7 @@ fun MapPage(d: Destination) {
             if (prof.showReferences || (active && back.isNotEmpty() && v.stack.size == 1)) planned else emptyList(),
             actual,
             paths,
-            (if (prof.showPins) data.pins + ref?.pins.orEmpty() else emptyList()),
+            rememberedMapPins(data.pins,ref?.pins.orEmpty(),prof,data.current?.targetPin),
             if (prof.showPeaks) peaks else emptyList(),
             if (active) live.fix else fix?.geo(),
             if (active) live.accuracy.takeIf { fresh } else fix?.accuracy?.toDouble(),
@@ -263,7 +264,7 @@ fun MapPage(d: Destination) {
             scene,
             Modifier.fillMaxSize(),
             d.at ?: v.mapCenter,
-            if (d.at != null) 13 else v.mapZoom,
+            if (d.at != null && d.extra=="survey") 17 else if (d.at != null) 13 else v.mapZoom,
             fit,
             follow,
             root,
@@ -441,7 +442,8 @@ private fun MapLegend(night: Boolean) {
 
 @Composable
 fun LayerDialog(guides: Boolean? = null, setGuides: (Boolean) -> Unit = {},
-                rings: Boolean = false, setRings: (Boolean) -> Unit = {}, close: () -> Unit) {
+                rings: Boolean = false, setRings: (Boolean) -> Unit = {},
+                quality: QualityTrace? = null, showQuality: Boolean = false, setQuality: (Boolean) -> Unit = {}, close: () -> Unit) {
     val p = lib.profile
     val db = repo
     val recordingView = hub.dest.page == Screen.TRACK
@@ -470,6 +472,20 @@ fun LayerDialog(guides: Boolean? = null, setGuides: (Boolean) -> Unit = {},
                     Sub("Palang cokelat menandai tangga. Garis ganda biru menandai jembatan. Periksa akses secara langsung, termasuk saat tidak ada keterangan peta.")
                     Sub("Peta Indonesia offline. Perbesar untuk melihat jalur, anak sungai dan jalan kecil di area pendakian terpilih. Cakupan bangunan dan jalan lain terbatas.")
                 }
+                if (quality != null) {
+                    SwitchRow("Akurasi rekaman",showQuality,"Ganti warna jalur dengan estimasi akurasi posisi dari HP.",setQuality)
+                    if (showQuality) {
+                        val patterns = listOf("utuh","garis panjang","garis pendek","titik")
+                        qualityLabels.forEachIndexed { i,label ->
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = tight) {
+                                Spacer(Modifier.size(12.dp).background(Color(qualityColors[i]),pill))
+                                Sub(label + " • " + patterns[i],Modifier.weight(1f))
+                                Txt(km(quality.lengths[i]),12,ink,bold)
+                            }
+                        }
+                        Sub("Nilai yang lebih besar dari kedua ujung ruas. ${quality.gaps} jeda atau batas segmen. Waktu kosong, terbalik atau >2 menit memutus garis.")
+                    }
+                }
                 if (guides != null) SwitchRow("Arah dan patok jarak", guides,
                     "Panah mengikuti urutan GPX. Angka menandai jarak dari awal sesuai zoom.", setGuides)
                 SwitchRow("Lingkar jarak", rings,
@@ -493,6 +509,7 @@ fun LayerDialog(guides: Boolean? = null, setGuides: (Boolean) -> Unit = {},
                 SwitchRow("Titik saya dan GPX", p.showPins) {
                     db.editProfile { old -> old.copy(showPins = it) }
                 }
+                if (!explorer && p.showPins) PinGroups()
                 if (!explorer) SwitchRow("GPX rencana", p.showReferences, "Garis oranye putus-putus") {
                     db.editProfile { old -> old.copy(showReferences = it) }
                 }
@@ -502,7 +519,7 @@ fun LayerDialog(guides: Boolean? = null, setGuides: (Boolean) -> Unit = {},
                 SwitchRow("Peta malam", p.nightMap, "Aktif juga saat tema gelap atau AMOLED.") { on ->
                     db.editProfile { it.copy(nightMap=on) }
                 }
-                SwitchRow("Kemiringan GPX",p.gradient,"Biru turun >5%, hijau landai, kuning naik 5–15%, merah ≥15%. Oranye bila elevasi tidak tersedia.") { on ->
+                SwitchRow("Kemiringan GPX",p.gradient,"Biru turun >5%, hijau landai, kuning tua naik 5–<15%, merah ≥15%. Oranye bila elevasi tidak tersedia.") { on ->
                     db.editProfile { it.copy(gradient=on) }
                 }
                 Sub(
@@ -511,6 +528,26 @@ fun LayerDialog(guides: Boolean? = null, setGuides: (Boolean) -> Unit = {},
                 }
             }
         }
+    }
+}
+
+/** Lower bound with the earlier reading winning a tie at a GPX break. */
+internal fun nearestReading(cumulative: DoubleArray, goal: Double): Int {
+    if (cumulative.isEmpty() || !goal.isFinite()) return -1
+    fun firstAtLeast(value: Double): Int {
+        var a=0
+        var b=cumulative.size
+        while (a < b) {
+            val mid=(a+b) ushr 1
+            if (cumulative[mid]<value) a=mid+1 else b=mid
+        }
+        return a
+    }
+    val i=firstAtLeast(goal)
+    return when {
+        i==0 -> 0
+        i==cumulative.size || goal-cumulative[i-1] <= cumulative[i]-goal -> firstAtLeast(cumulative[i-1])
+        else -> i
     }
 }
 
@@ -531,77 +568,89 @@ fun ElevationChart(
             }
         }
     val course = remember(pts) { Course(pts) }
-    val hi = values.filterNotNull().maxOrNull()
-    val lo = values.filterNotNull().minOrNull()
+    val hi = remember(values) { values.asSequence().filterNotNull().maxOrNull() }
+    val lo = remember(values) { values.asSequence().filterNotNull().minOrNull() }
+    val estimated = remember(pts) { pts.any { it.estimated } }
     if (hi == null || lo == null || pts.size < 2) {
         Sub(if (speed) "Data kecepatan belum tersedia" else "Data elevasi belum tersedia")
         return
     }
     var shown by remember(pts) { mutableIntStateOf(-1) }
-    val color = accent
+    val color = (if (speed) TrailTone.Water else TrailTone.Travel).text(card.luminance()<.4f)
     val grid = edge
     val length = course.cumulative.last().coerceAtLeast(1.0)
     val suffix = if (speed) " km/j" else " m"
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Sub(
             if (speed) "Kecepatan"
-            else "Elevasi" + if (pts.any { it.estimated }) " • termasuk estimasi" else ""
+            else "Elevasi" + if (estimated) " • termasuk estimasi" else ""
         )
         Sub(num(lo, 1) + " – " + num(hi, 1) + suffix)
     }
-    Canvas(
-        mod.pointerInput(pts) {
-            detectTapGestures { at ->
-                val goal = length * (at.x / size.width).coerceIn(0f, 1f)
-                shown =
-                    course.cumulative.indices.minByOrNull { abs(course.cumulative[it] - goal) }
-                        ?: -1
+    val position = rememberUpdatedState(covered)
+    val traces = remember(pts,values,course,color,grid) {
+        Modifier.drawWithCache {
+            val stroke=Path()
+            val fill=Path()
+            val fade=Brush.verticalGradient(listOf(color.copy(.25f),color.copy(.02f)))
+            val style=Stroke(2.dp.toPx())
+            val xScale = size.width/length
+            val yScale = .8*size.height/max(1.0,hi-lo)
+            fun x(i:Int)=(course.cumulative[i]*xScale).toFloat()
+            fun y(v:Double)=(size.height*.9-(v-lo)*yScale).toFloat()
+            var begin = -1
+            fun finish(end:Int) {
+                if (begin<0) return
+                fill.lineTo(x(end),size.height)
+                fill.lineTo(x(begin),size.height)
+                fill.close()
+                begin=-1
             }
-        }
-    ) {
-        for (i in 0..3) drawLine(
-            grid,
-            Offset(0f, size.height * i / 3f),
-            Offset(size.width, size.height * i / 3f),
-            1.dp.toPx(),
-        )
-        var seg = Path()
-        var begin = 0f
-        var prev = 0f
-        var has = false
-        fun finish() {
-            if (!has) return
-            drawPath(seg, color, style = Stroke(2.dp.toPx()))
-            seg.lineTo(prev, size.height)
-            seg.lineTo(begin, size.height)
-            seg.close()
-            drawPath(seg, Brush.verticalGradient(listOf(color.copy(.25f), color.copy(.02f))))
-            has = false
-            seg = Path()
-        }
-        pts.forEachIndexed { i, p ->
-            val v = values[i]
-            if (p.start || v == null) finish()
-            if (v != null) {
-                val x = (course.cumulative[i] / length * size.width).toFloat()
-                val y = (size.height * (.9 - .8 * (v - lo) / max(1.0, hi - lo))).toFloat()
-                if (!has) {
-                    seg.moveTo(x, y)
-                    begin = x
-                    has = true
-                } else seg.lineTo(x, y)
-                prev = x
-                if (shown == i) drawCircle(Clay, 5.dp.toPx(), Offset(x, y))
+            pts.forEachIndexed { i,p ->
+                val value=values[i]
+                if (p.start || value==null) finish(i-1)
+                if (value!=null) {
+                    val px=x(i)
+                    val py=y(value)
+                    if (begin<0) {
+                        stroke.moveTo(px,py)
+                        fill.moveTo(px,py)
+                        begin=i
+                    } else {
+                        stroke.lineTo(px,py)
+                        fill.lineTo(px,py)
+                    }
+                }
             }
-        }
-        finish()
-        if (covered != null) {
-            val x = (covered/length).coerceIn(0.0,1.0).toFloat()*size.width
-            drawLine(Clay,Offset(x,0f),Offset(x,size.height),3.dp.toPx())
-            drawCircle(Clay,5.dp.toPx(),Offset(x,5.dp.toPx()))
+            finish(pts.lastIndex)
+            onDrawBehind {
+                for (i in 0..3) {
+                    val at=size.height*i/3f
+                    drawLine(grid,Offset(0f,at),Offset(size.width,at),1.dp.toPx())
+                }
+                drawPath(fill,fade)
+                drawPath(stroke,color,style=style)
+                values.getOrNull(shown)?.let { value ->
+                    val at=Offset(x(shown),y(value))
+                    drawCircle(white,7.dp.toPx(),at)
+                    drawCircle(Clay,5.dp.toPx(),at)
+                }
+                position.value?.let {
+                    val px=(it/length).coerceIn(0.0,1.0).toFloat()*size.width
+                    drawLine(Clay,Offset(px,0f),Offset(px,size.height),3.dp.toPx())
+                    drawCircle(Clay,5.dp.toPx(),Offset(px,5.dp.toPx()))
+                }
+            }
         }
     }
-    if (covered != null) Sub("Posisi sepanjang jalur • " + km(covered))
+    Spacer(mod.pointerInput(pts) {
+        detectTapGestures { at ->
+            if (size.width>0) shown=nearestReading(course.cumulative,length*(at.x/size.width).coerceIn(0f,1f))
+        }
+    }.then(traces))
+    if (covered != null) {
+        Sub("Posisi sepanjang jalur • " + km(covered))
+    }
     if (shown in pts.indices) {
         val at = pts[shown]
         Sub(km(course.cumulative[shown]) + "  •  " +
@@ -609,4 +658,29 @@ fun ElevationChart(
             if (at.estimated && !speed) " • estimasi" else "")
         if (inspect != null) Item("Tampilkan titik di peta", coords(at), I.LocationOn) { inspect(at) }
     } else if (inspect != null) Sub("Ketuk grafik untuk melihat titik di peta.")
+}
+
+internal fun mapPins(pins: List<Pin>, route: List<Pin>, profile: Profile, target: String?): List<Pin> {
+    if (!profile.showPins) return emptyList()
+    val group=profile.mapGroup
+    val selected=if (group.isBlank() || pins.none { it.group==group }) pins
+        else pins.filter { it.group==group || it.id==target }
+    return selected+route
+}
+
+@Composable
+internal fun rememberedMapPins(pins: List<Pin>, route: List<Pin>, profile: Profile, target: String?) =
+    remember(pins,route,profile.showPins,profile.mapGroup,target) { mapPins(pins,route,profile,target) }
+
+@Composable
+private fun PinGroups() {
+    val data=lib
+    val db=repo
+    val groups=remember(data.pins) { listOf("")+data.pins.map { it.group }.filter { it.isNotBlank() }.distinct().sorted() }
+    if (groups.size<=1) return
+    val labels=groups.map { it.ifBlank { "Semua kelompok" } }
+    Pick("Kelompok titik pribadi",labels[groups.indexOf(data.profile.mapGroup).coerceAtLeast(0)],labels) { n ->
+        db.editProfile { it.copy(mapGroup=groups[n]) }
+    }
+    Sub("Tujuan aktif dan penanda GPX tetap terlihat.")
 }

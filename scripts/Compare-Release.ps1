@@ -1,6 +1,6 @@
 # Compare two local, signed installers read-only. PowerShell 7 and Android build tools 36.
 param(
-    [string]$Previous = '.local/previous/Haula-3.2.0-code9.apk',
+    [string]$Previous = '.local/previous/Haula-3.2.1-code10.apk',
     [string]$Current = 'out/Haula.apk',
     [switch]$MeasureMap
 )
@@ -13,8 +13,9 @@ $prev = (Resolve-Path -LiteralPath $Previous).Path
 $oldSize = (Get-Item -LiteralPath $prev).Length
 $size = (Get-Item -LiteralPath $apk).Length
 $historical = $oldSize -eq 97947166 -and (Get-FileHash -LiteralPath $prev).Hash -eq 'f4b43bcb0bb50fa8b99945ceb46b662e58baccbb402f8f0b2998341d0030fac0'
-if (!$historical -and ($oldSize -ne 97721886 -or (Get-FileHash -LiteralPath $prev).Hash -ne '8e6a6ad1c031b38657ae6b7f57140ffe32d3325d3fe3a7bbcfef43a2b92ac5b5')) {
-    throw 'Gunakan rilis acuan Haula 3.2.0 kode 9.'
+$v321 = $oldSize -eq 97625478 -and (Get-FileHash -LiteralPath $prev).Hash -eq '266abe45fcf9c847312cebeb5cc8e995f9d0d9f4a6bdebca945ea681e3483a56'
+if (!$historical -and !$v321 -and ($oldSize -ne 97721886 -or (Get-FileHash -LiteralPath $prev).Hash -ne '8e6a6ad1c031b38657ae6b7f57140ffe32d3325d3fe3a7bbcfef43a2b92ac5b5')) {
+    throw 'Gunakan rilis acuan Haula 3.2.1 kode 10.'
 }
 if ($size -ge $oldSize) { throw 'APK lebih besar atau sama dengan versi acuan.' }
 function Get-HaulaSignerDigest([string]$File) {
@@ -26,7 +27,7 @@ if ((Get-HaulaSignerDigest $apk) -ne (Get-HaulaSignerDigest $prev)) {throw 'Sert
 & "$tools/zipalign.exe" -c -P 16 4 $apk
 if ($LASTEXITCODE -ne 0) {throw 'Penyelarasan APK gagal.'}
 $pkg = (& "$tools/aapt.exe" dump badging $apk)[0]
-$expectedVersion = if ($historical) { "versionCode='9' versionName='3.2.0'" } else { "versionCode='10' versionName='3.2.1'" }
+$expectedVersion = if ($v321) { "versionCode='11' versionName='3.3.0'" } elseif ($historical) { "versionCode='9' versionName='3.2.0'" } else { "versionCode='10' versionName='3.2.1'" }
 if (!$pkg.Contains("name='id.haula.trail' $expectedVersion")) {throw $pkg}
 $pers = & "$tools/aapt.exe" dump permissions $apk
 $oldPerm = & "$tools/aapt.exe" dump permissions $prev
@@ -71,10 +72,14 @@ try {
  foreach ($wav in (Get-ChildItem app/src/main/res/raw/alert*.wav)) {
    $expected=(Get-FileHash -LiteralPath $wav.FullName).Hash
    if ($expected -notin $previousClips){throw 'Different alert audio'}
-   if (!($audioEntries | Where-Object {$_.Length -eq $wav.Length -and (Get-HaulaAssetDigest $_) -eq $expected})) {throw $wav.Name}
+   if (!$v321 -and !($audioEntries | Where-Object {$_.Length -eq $wav.Length -and (Get-HaulaAssetDigest $_) -eq $expected})) {throw $wav.Name}
    $audios++
  }
- if($audios -ne 9 -or @($audioEntries).Count -ne 9) {throw 'Missing voice'}
+ if ($v321) {
+   if (@($audioEntries).Count -ne 0 -or $audios -ne 9 -or @($previousClips).Count -ne 9) {throw 'Audio count'}
+   & "$env:JAVA_HOME/bin/java.exe" scripts/PackVoice.java app/src/main/res/raw app/build/generated/haulaVoice/res/raw $apk
+   if ($LASTEXITCODE -ne 0) {throw 'Audio samples changed'}
+ } elseif($audios -ne 9 -or @($audioEntries).Count -ne 9) {throw 'Missing voice'}
  if ($audioEntries | Where-Object { $_.Length -ne $_.CompressedLength }) {throw 'Audio must be seekable'}
  $oldFonts = $before.Entries | Where-Object { $_.FullName -like "res/*.ttf" }
  $fonts = $zip.Entries | Where-Object { $_.FullName -like "res/*.ttf" }

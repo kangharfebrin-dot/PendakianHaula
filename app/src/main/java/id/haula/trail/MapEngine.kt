@@ -43,6 +43,9 @@ data class Scene(
     val previewTools: Boolean = false,
     val guides: Boolean = false,
     val rings: Boolean = false,
+    val quality: QualityTrace? = null,
+    val paper: Boolean = false,
+    val frozen: Boolean = false,
 )
 
 // Mapsforge calls setWorkingSet before drawing each frame. If the set cannot fit,
@@ -84,6 +87,7 @@ class HaulaMap(ctx: Context) : MapView(ctx) {
     // AndroidView lives inside several scrolling Compose pages. Hand the complete
     // gesture to the map, including its first MOVE and second pinch pointer.
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (marks.scene.frozen) return true
         val action = event.actionMasked
         if (action == MotionEvent.ACTION_DOWN) {
             touched = true
@@ -150,10 +154,31 @@ class HaulaMap(ctx: Context) : MapView(ctx) {
     }
 
     private val settle = Runnable { if (!released) marks.requestRedraw() }
-    internal fun applyPlane(next: MapPlane) {
+    // Keep all touch samples for precise picking, but update the tile renderer
+    // just once per display frame, even on high-rate touch panels.
+    private var submitted = plane
+    private var queued = false
+    private val frame = Runnable { queued = false; submitPlane() }
+    internal fun applyPlane(next: MapPlane, touch: Boolean = false) {
         if (released || !next.center.valid() || !next.zoom.isFinite() || !next.angle.isFinite()) return
-        val previous = plane
         plane = next
+        if (touch && isAttachedToWindow) {
+            if (!queued) {
+                queued = true
+                postOnAnimation(frame)
+            }
+        } else submitPlane()
+    }
+
+    private fun submitPlane(drawing: Boolean = false) {
+        if (queued) {
+            removeCallbacks(frame)
+            queued = false
+        }
+        val next = plane
+        val previous = submitted
+        if (released || previous === next) return
+        submitted = next
         if (next.angle != 0.0 && !wide) allowRotation()
         if (next.angle != previous.angle) {
             angle.floatValue = next.angle.toFloat()
@@ -169,7 +194,7 @@ class HaulaMap(ctx: Context) : MapView(ctx) {
             pos.setMapPosition(MapPosition(next.center.ll(), next.level.toByte()), false)
         else if (previous.center.lat != next.center.lat || previous.center.lon != next.center.lon)
             pos.setCenter(next.center.ll())
-        invalidate()
+        if (!drawing) invalidate()
     }
 
     internal fun manualTurn() {
@@ -222,6 +247,7 @@ class HaulaMap(ctx: Context) : MapView(ctx) {
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (queued) submitPlane(drawing = true)
         canvas.withSave {
             val factor = (plane.scale / (plane.tile * (1 shl plane.level).toDouble())).toFloat()
             canvas.rotate(plane.angle.toFloat(), width * .5f, height * .5f)
@@ -240,6 +266,8 @@ class HaulaMap(ctx: Context) : MapView(ctx) {
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (released || !isClickable) return false
+        if (marks.scene.frozen) return true
+        if (queued && event.actionMasked != MotionEvent.ACTION_MOVE) submitPlane()
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             gestures.onConfirmed = { point ->
                 tap = point
@@ -264,6 +292,7 @@ class HaulaMap(ctx: Context) : MapView(ctx) {
     internal fun playhead(point: RouteSample?, trail: List<Geo>? = null, follow: Boolean = false) {
         if (released) return
         val previous = foreground.sample
+        if (!follow && previous == point && foreground.replay === trail) return
         foreground.sample = point
         foreground.replay = trail
         if (point != null && follow && viewportWidth > 0 && viewportHeight > 0 &&
@@ -341,6 +370,8 @@ class HaulaMap(ctx: Context) : MapView(ctx) {
     fun release() {
         if (!released) {
             released = true
+            removeCallbacks(frame)
+            queued = false
             stopCompass()
             removeCallbacks(settle)
             gestures.release()
@@ -351,6 +382,12 @@ class HaulaMap(ctx: Context) : MapView(ctx) {
     fun setScene(scene: Scene) {
         if (scene.profile.nightMap && !scene.dark) return setScene(scene.copy(dark=true))
         if (released || marks.scene == scene) return
+        if (scene.frozen && !marks.scene.frozen) {
+            gestures.release()
+            stopCompass()
+            applyPlane(plane.copy(angle = 0.0))
+            parent?.requestDisallowInterceptTouchEvent(false)
+        }
         marks.scene = scene
         marks.requestRedraw()
     }
@@ -512,14 +549,24 @@ private class MarkLayer(val view: HaulaMap, val dp: Float) : Layer() {
                 labels.avoid(left + view.viewportWidth - 65 * dp, out.height / 2f - 81*dp, 65*dp, 162*dp)
             }
         }
-        fun pin(p: Geo, symbol: MapSymbol, title: String?, factor: Float) {
+        val reduceCatalog = s.reference.size > 1 && z < 15 && (s.previewTools || view.clipped || s.paper)
+        fun pin(p: Geo, symbol: MapSymbol, title: String?, factor: Float, catalog: Boolean = false) {
             val px = ux(x(p),y(p))
             val py = uy(x(p),y(p))
-            labels.marker(px, py, 8f * dp * factor)
-            marks += VisibleMark(px, py, symbol, title, factor)
+            if (catalog && reduceCatalog) {
+                val half = dp * if (z < 14) 10f else 8f
+                if (!labels.contour(px-half,py-half,half*2,half*2)) return
+            } else labels.marker(px, py, 8f * dp * factor)
+            marks += VisibleMark(px, py, symbol, title, if (catalog && reduceCatalog) factor*.88f else factor)
         }
         for (p in s.pins) if (visible(p.at)) {
             pin(p.at, MapSymbol.from(p.type), if (z >= 11) p.name else null, 1.12f)
+        }
+        if (reduceCatalog) {
+            // Preserve the GPX and every personal pin. Space out only nearby
+            // catalog symbols until there is room for all of them at z15.
+            s.reference.firstOrNull()?.let { marker(it,dp*11) }
+            s.reference.lastOrNull()?.let { marker(it,dp*11) }
         }
         if (z >= 10) for (p in peaksFor(s)) if (visible(p.at)) {
             val altitude = p.at.ele
@@ -528,12 +575,12 @@ private class MarkLayer(val view: HaulaMap, val dp: Float) : Layer() {
                 altitude == null || altitude.roundToInt().toString() in p.name -> p.name
                 else -> p.name.take(24) + " · " + altitude.roundToInt() + " m"
             }
-            pin(p.at, MapSymbol.Peak, name, if (z >= 12) 1f else .76f)
+            pin(p.at, MapSymbol.Peak, name, if (z >= 12) 1f else .76f, catalog = true)
         }
         if (z >= 12 && s.profile.showPlaces) for (p in places) if (visible(p.at)) {
             val generic = p.name.equals(p.type, true) || p.name.equals("camp", true)
             val caption = p.name.takeIf { z >= 13 && (!generic || z >= 16) }
-            pin(p.at, MapSymbol.from(p.type), caption, if (z >= 14) 1f else .82f)
+            pin(p.at, MapSymbol.from(p.type), caption, if (z >= 14) 1f else .82f, catalog = true)
         }
         val journey = s.reference.ifEmpty { s.path }
         fun reserveDot(at: Geo) { marker(at, dp * 8) }
@@ -582,9 +629,9 @@ private class MarkLayer(val view: HaulaMap, val dp: Float) : Layer() {
             relief?.draw(out, z, tile, origin, s.profile.showRelief, s.profile.showContours, labels, s.dark)
         if (s.dark && z > 6) out.drawColor(0x30042523)
         if (s.profile.highlightPaths) lines.draw(out, z, tile, origin, s.dark)
-        fun stroke(line: Path, color: Int, thickness: Float, dash: Boolean) {
+        fun stroke(line: Path, color: Int, thickness: Float, dash: Boolean, darkOutline: Boolean = false) {
             brush.style = Paint.Style.STROKE
-            brush.color = 0xddffffff.toInt()
+            brush.color = if (darkOutline) 0xed102329.toInt() else 0xddffffff.toInt()
             brush.strokeWidth = dp * (thickness + 1.65f)
             out.drawPath(line, brush)
             brush.color = color
@@ -628,7 +675,9 @@ private class MarkLayer(val view: HaulaMap, val dp: Float) : Layer() {
             stroke(line,color,thickness,dash)
         }
         fun reference(track: ProjectedTrack) {
-            val paths = if (s.profile.gradient) Array(4) { Path() } else null
+            val quality = s.quality?.bands?.takeIf { it.size == pts.size }
+            val paths = if (s.profile.gradient || quality != null) Array(4) { Path() } else null
+            var previousBand = -1
             val line = Path()
             var connected = -1
             track.visible(scale, origin.x, origin.y, out.width, out.height) { first, last ->
@@ -642,25 +691,37 @@ private class MarkLayer(val view: HaulaMap, val dp: Float) : Layer() {
                             line.moveTo(x,y)
                             line.lineTo(x+.01f,y)
                         }
-                    } else if (max(px,x) >= 0 && max(py,y) >= 0 &&
+                    } else if ((quality == null || quality[i] >= 0) && max(px,x) >= 0 && max(py,y) >= 0 &&
                         min(px,x) <= out.width && min(py,y) <= out.height) {
-                        if (connected != i-1) line.moveTo(px,py)
+                        val joined = connected == i-1
+                        if (!joined) line.moveTo(px,py)
                         line.lineTo(x,y)
                         connected = i
-                        val band = track.grade[i].toInt()
+                        val band = (quality?.get(i) ?: track.grade[i]).toInt()
                         if (paths != null && band >= 0) {
-                            paths[band].moveTo(px,py)
+                            if (!joined || previousBand != band) paths[band].moveTo(px,py)
                             paths[band].lineTo(x,y)
                         }
+                        previousBand = band
                     }
                     px = x
                     py = y
                 }
             }
-            stroke(line,0xffed671c.toInt(),4.4f,true)
+            if (s.paper) stroke(line,0xff10191a.toInt(),3.6f,false)
+            else if (quality == null) stroke(line,if (s.dark) 0xffff9c63.toInt() else 0xffe25815.toInt(),4.4f,true,darkOutline=s.dark)
+            else stroke(line,0xffeff3ee.toInt(),4.4f,false)
             paths?.forEachIndexed { i, path ->
-                brush.color = gradeColors[i]
+                if (quality != null) {
+                    brush.color = qualityColors[i]
+                    if (i > 0) brush.pathEffect = DashPathEffect(floatArrayOf(dp * when(i) {
+                        1 -> 14f
+                        2 -> 5f
+                        else -> .35f
+                    }, dp*6f),0f)
+                } else brush.color = if (s.dark) gradeNight[i] else gradeColors[i]
                 out.drawPath(path,brush)
+                brush.pathEffect = null
             }
         }
         fun dot(p: Geo, color: Int, r: Float) {

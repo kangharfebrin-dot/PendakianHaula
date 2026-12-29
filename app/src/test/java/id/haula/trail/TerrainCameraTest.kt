@@ -18,6 +18,17 @@ class TerrainCameraTest {
         }
     }
 
+    @Test fun denseCloseUpUsesSparePixelsOnlyAfterMotionStops() {
+        val w = 1220; val h = 2712
+        assertEquals(TerrainRaster.fit(w,h,true,5f),TerrainRaster.fit(w,h,true,5f,true))
+        assertEquals(TerrainRaster.fit(w,h,false,1f),TerrainRaster.fit(w,h,false,1f,true))
+        val standard = TerrainRaster.fit(w,h,false,5f)
+        val detailed = TerrainRaster.fit(w,h,false,5f,true)
+        assertTrue(detailed.height > standard.height)
+        assertTrue(detailed.height <= 2560 && detailed.width * detailed.height <= 3300000)
+        assertEquals(w.toDouble()/h,detailed.width.toDouble()/detailed.height,.001)
+    }
+
     @Test fun twoFingerPanAndPinchRetainFocalPointThroughTurns() {
         val p = TerrainPose(tilt=49f)
         val q = p.move(.14f,-.1f,.08f,.03f,2f,0f)

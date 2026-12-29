@@ -28,6 +28,7 @@ fun km(v: Double) = num(v / 1000) + " km"
 fun coords(at: Geo) = String.format(Locale.US, "%.5f, %.5f", at.lat, at.lon)
 
 fun parseCoordinates(text: String): Geo? {
+    if (text.trim().getOrNull(8) == '+') return parsePlusCode(text)
     val pair = text.trim().removeSurrounding("(", ")")
         .split(Regex("""\s*[,;]\s*|\s+"""))
     if (pair.size != 2) return null
@@ -139,6 +140,7 @@ data class Match(
     val next: Geo,
     val index: Int,
     val closestPoint: Geo,
+    val alternative: Double? = null,
 ) {
     val percent
         get() = if (total > 0) covered / total * 100 else 0.0
@@ -153,10 +155,15 @@ class Course(val points: List<Geo>) {
     }
 
     // Project on each recorded segment, never on a straight line joining two GPX segments.
-    fun locate(at: Geo, previous: Double? = null): Match? {
+    fun locate(at: Geo, previous: Double? = null, from: Geo? = null): Match? {
         if (points.isEmpty()) return null
         val mx = cos(at.lat * RAD) * EARTH * RAD
         val my = EARTH * RAD
+        val dx = if (from != null) (at.lon-from.lon)*mx else 0.0
+        val dy = if (from != null) (at.lat-from.lat)*my else 0.0
+        val travel = hypot(dx,dy)
+        var early = Double.NaN
+        var late = Double.NaN
         var best = Double.MAX_VALUE
         var closest = 0.0
         var progress = 0.0
@@ -173,7 +180,17 @@ class Course(val points: List<Geo>) {
             val t = if (len > 0) (-(x * u + y * v) / len).coerceIn(0.0, 1.0) else 1.0
             val d = hypot(x + t * u, y + t * v)
             val m = cumulative[i] - (1 - t) * (cumulative[i] - cumulative[max(0, i - 1)])
-            val penalty = previous?.let { min(16.0, abs(m - it) * 0.06) } ?: 0.0
+            if (d <= 12.0) {
+                if (!early.isFinite()) early = m
+                late = m
+            }
+            // Heading only breaks a local tie at a switchback. Never jump to a distant
+            // leg merely because the user stopped, turned around or walked off course.
+            val continuity = previous?.let { min(16.0, abs(m - it) * .06) } ?: 0.0
+            val direction = if (travel in 12.0..120.0 && len>1 && previous!=null &&
+                d<15.0 && abs(m-previous)<130)
+                (-(dx*u+dy*v)/(travel*sqrt(len))).coerceIn(0.0,1.0)*8.0 else 0.0
+            val penalty = continuity + direction
             if (d + penalty < best) {
                 best = d + penalty
                 closest = d
@@ -190,7 +207,9 @@ class Course(val points: List<Geo>) {
         val begin = if (index == 0 || end.start) end else points[index - 1]
         val projected = Geo(begin.lat + fraction * (end.lat - begin.lat),
             begin.lon + fraction * (end.lon - begin.lon))
-        return Match(closest, progress, cumulative.last(), points[next], index, projected)
+        val alt = if (early.isFinite() && late-early >= 100 && closest <= 12.0)
+            (if (progress < (early+late)*.5) late else early) else null
+        return Match(closest, progress, cumulative.last(), points[next], index, projected, alt)
     }
 }
 

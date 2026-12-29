@@ -2,8 +2,8 @@ package id.haula.trail
 
 import kotlin.math.*
 
-internal val playRates = doubleArrayOf(.5, 1.0, 2.0, 4.0, 12.0)
-internal val playLabels = listOf("0,5×", "1×", "2×", "4×", "12×")
+internal val playRates = doubleArrayOf(.5, 1.0, 2.0, 4.0, 12.0, .25)
+internal val playLabels = listOf("0,5×", "1×", "2×", "4×", "12×", "0,25×")
 
 /** Simulation metres per second. The time labels of a recording remain untouched.
  * A 5 km trail takes about 124 s at 1×, independent of GPX sampling density. */

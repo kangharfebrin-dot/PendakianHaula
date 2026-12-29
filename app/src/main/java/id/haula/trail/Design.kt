@@ -78,7 +78,18 @@ fun HaulaTheme(dark: Boolean, amoled: Boolean = false, content: @Composable () -
             lightColorScheme(
                 primary = Pine,
                 onPrimary = white,
-                primaryContainer = Color(0xffd9ecdf),
+                primaryContainer = Color(0xffd7f1e3),
+                secondaryContainer = Color(0xffdcece4),
+                onSecondaryContainer = Deep,
+                tertiaryContainer = Color(0xffffe1ce),
+                onTertiaryContainer = Color(0xff63270d),
+                onTertiary = white,
+                errorContainer = Color(0xffffe0da),
+                onErrorContainer = Color(0xff721c16),
+                surfaceContainerHighest = Color(0xffdbe9df),
+                surfaceContainer = Color(0xffedf4ee),
+                surfaceContainerHigh = Color(0xffe5f0e6),
+                surfaceTint = Pine,
                 onPrimaryContainer = Deep,
                 secondary = Deep,
                 onSecondary = white,
@@ -87,9 +98,9 @@ fun HaulaTheme(dark: Boolean, amoled: Boolean = false, content: @Composable () -
                 surface = white,
                 onSurface = Color(0xff152F2A),
                 surfaceVariant = Color(0xffeaf0e8),
-                onSurfaceVariant = Color(0xff596D65),
-                outlineVariant = Color(0xffdce4dc),
-                outline = Color(0xff809089),
+                onSurfaceVariant = Color(0xff425E55),
+                outlineVariant = Color(0xffcbdad2),
+                outline = Color(0xff637970),
                 tertiary = Color(0xffa34317),
                 error = Color(0xffB5352D),
             )
@@ -98,6 +109,18 @@ fun HaulaTheme(dark: Boolean, amoled: Boolean = false, content: @Composable () -
                 primary = Color(0xffa8dfc6),
                 onPrimary = Deep,
                 primaryContainer = Color(0xff224738),
+                secondaryContainer = Color(0xff305345),
+                onSecondaryContainer = Color(0xffe1f4ea),
+                tertiaryContainer = Color(0xff65320f),
+                onTertiaryContainer = Color(0xffffdeca),
+                onTertiary = Color(0xff422005),
+                onError = Color(0xff5e110e),
+                errorContainer = Color(0xff792621),
+                onErrorContainer = Color(0xffffdad4),
+                surfaceContainerHighest = Color(0xff354f45),
+                surfaceContainer = Color(0xff172d25),
+                surfaceContainerHigh = Color(0xff213a31),
+                surfaceTint = Color(0xffa8dfc6),
                 onPrimaryContainer = white,
                 secondary = Lime,
                 onSecondary = Deep,
@@ -106,8 +129,8 @@ fun HaulaTheme(dark: Boolean, amoled: Boolean = false, content: @Composable () -
                 surface = Color(0xff14231f),
                 onSurface = Color(0xfff4f6f0),
                 surfaceVariant = Color(0xff233730),
-                onSurfaceVariant = Color(0xffafc0b6),
-                outlineVariant = Color(0xff2d4139),
+                onSurfaceVariant = Color(0xffc0d5cc),
+                outlineVariant = Color(0xff39564c),
                 outline = Color(0xff718e81),
                 tertiary = Color(0xffffb18a),
                 error = Color(0xffffb4ab),
@@ -168,6 +191,36 @@ fun Title(text: String, mod: Modifier = Modifier) =
 fun Ic(v: ImageVector, tint: Color = ink, sz: Int = 22, label: String? = null) =
     Icon(v, label, Modifier.size(sz.dp), tint = tint)
 
+// In daylight a saturated number sits on a pale background. At night the
+// value becomes lighter. The label and the symbol still convey its meaning.
+internal enum class TrailTone(val day: Color, val pale: Color, val night: Color, val shade: Color) {
+    Water(Color(0xff14578b),Color(0xffe1efff),Color(0xff95d5ff),Color(0xff173d55)),
+    Climb(Color(0xff994011),Color(0xffffe9db),Color(0xffffbe8b),Color(0xff51311f)),
+    Time(Color(0xff584292),Color(0xffefe9fc),Color(0xffd2beff),Color(0xff39294d)),
+    Safety(Color(0xffa12739),Color(0xffffe4e5),Color(0xffffaab6),Color(0xff52232d)),
+    Travel(Color(0xff01654d),Color(0xffdcf4e9),Color(0xff93e3bf),Color(0xff123e35));
+
+    fun text(dark: Boolean) = if (dark) night else day
+    fun base(dark: Boolean) = if (dark) shade else pale
+}
+
+internal fun iconTone(v: ImageVector): TrailTone? = when (v.name.substringAfterLast('.')) {
+    "WaterDrop","WbCloudy","Umbrella","Sensors","TrendingDown","GpsFixed","MyLocation" -> TrailTone.Water
+    "Terrain","WbSunny","TrendingUp","Backpack","Inventory2","Restaurant","LocalFireDepartment" -> TrailTone.Climb
+    "CalendarMonth","CalendarToday","EventNote","Schedule","Alarm","Bed","Cabin" -> TrailTone.Time
+    "HealthAndSafety","Warning","MedicalServices","BatteryAlert","ContactPhone" -> TrailTone.Safety
+    "Route","Navigation","Hiking","Map","Explore","DirectionsWalk","Landscape" -> TrailTone.Travel
+    else -> null
+}
+
+private fun metricTone(key: String): TrailTone? = when (key) {
+    "Naik","Tertinggi","Tanjakan","Menanjak","Naik tersisa","Sudah naik","Lereng lokal","Lereng" -> TrailTone.Climb
+    "Turun","Terendah","Turunan","Air","Menurun","Turun tersisa","Akurasi","Kecepatan","Disaring" -> TrailTone.Water
+    "Waktu","Durasi","Bergerak","Jeda","Waktu aktif","ETA","Tiba","Kembali","Mulai balik","Terbenam","Terbit" -> TrailTone.Time
+    "Jarak","Dari awal","Tersisa","Jarak total","Sisa jalur","Sisa ruas","Disimpan" -> TrailTone.Travel
+    else -> null
+}
+
 @Composable
 fun Glyph(
     v: ImageVector,
@@ -184,8 +237,10 @@ fun Glyph(
 
 @Composable
 fun Mark(v: ImageVector, bg: Color = soft, fg: Color = accent, sz: Int = 44) {
-    Box(Modifier.size(sz.dp).background(bg, small), contentAlignment = Alignment.Center) {
-        Ic(v, fg, 21)
+    val tone = if (bg == soft && fg == accent) iconTone(v) else null
+    val dark = card.luminance() < .4f
+    Box(Modifier.size(sz.dp).background(tone?.base(dark) ?: bg, small), contentAlignment = Alignment.Center) {
+        Ic(v, tone?.text(dark) ?: fg, 21)
     }
 }
 
@@ -341,7 +396,7 @@ fun Metrics(vararg data: Pair<String, String>, fg: Color = ink, dim: Color = mut
                 Txt(
                     value,
                     if (value.length > 10) 14 else 17,
-                    fg,
+                    if (fg == ink && value != "—") metricTone(key)?.text(card.luminance() < .4f) ?: fg else fg,
                     FontWeight.ExtraBold,
                     spacing = -.3f,
                 )
@@ -566,16 +621,22 @@ fun Confirm(
 }
 
 @Composable
-fun AskText(label: String, start: String = "", close: () -> Unit, ok: (String) -> Unit) {
+fun AskText(label: String, start: String = "", close: () -> Unit,
+            validate: (String) -> String? = { null }, ok: (String) -> Unit) {
     var text by remember { mutableStateOf(start) }
     AlertDialog(
         onDismissRequest = close,
         containerColor = card,
         title = { Title(label) },
-        text = { Field(label, text) { text = it } },
+        text = {
+            Column(verticalArrangement = tight) {
+                Field(label, text) { text = it }
+                validate(text.trim())?.let { Sub(it,color = bad) }
+            }
+        },
         confirmButton = {
             Link("Simpan") {
-                if (text.isNotBlank()) {
+                if (text.isNotBlank() && validate(text.trim()) == null) {
                     ok(text.trim())
                     close()
                 }

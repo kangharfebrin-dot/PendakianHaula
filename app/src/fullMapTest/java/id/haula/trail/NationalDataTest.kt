@@ -258,6 +258,19 @@ class NationalDataTest {
     private fun trail(w: Way) = w.tags.any { it.key == "highway" && it.value in foot }
     private fun national() = NationalMap(AssetSlice(FileInputStream(map).channel))
 
+    @Test fun surveyUsesActualNationalTilesAndNeverConnectsSeparateLegs() {
+        val route=listOf(Geo(-7.465,110.435),Geo(-7.454,110.44),Geo(-7.449,110.441),
+            Geo(-7.433,110.45,start=true),Geo(-7.431,110.452))
+        val reader=national()
+        try {
+            val result=survey(route,{ reader.readMapData(it) })
+            assertTrue(result.tiles>0)
+            assertFalse(result.partial)
+            assertEquals(route.stats().distance,result.lengths.sum(),.5)
+            assertTrue(result.flags.all { it.segment in 1..2 })
+        } finally { reader.close() }
+    }
+
     @Test fun rendererSkipsOnlyDuplicateCatalogSymbolsAtHighZoom() {
         val files = File("src/main/assets")
         val peaks = files.resolve("peaks.tsv").readLines().map {

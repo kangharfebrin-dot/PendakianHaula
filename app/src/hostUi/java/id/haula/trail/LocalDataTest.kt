@@ -49,7 +49,11 @@ class LocalDataTest {
             withTimeout(20000) { db.ready.first { it } }
             File(db.folder,image).writeBytes(fixture)
             db.replace(restored,samples)
-            db.editProfile { it.copy(highlightPaths = false) }
+            db.editProfile { it.copy(highlightPaths = false, dashboard=listOf(3,4,7),
+            reportMeters=500,reportVibration=true,mapGroup="Lawu",shoeChecks=mapOf(gear.id to 300)) }
+            db.updateHike(hike.id) { it.copy(shoeId=gear.id,shoeName=gear.name,progressHint=180.0,pinRadius=100,
+                report=ProgressReport(4000L,500.0,2000L,1500L,20.0,70),visitTimes=mapOf("v" to listOf(1200L,3400L))) }
+            db.save(pin.copy(group="Lawu"))
             db.flush()
             val before = db.data
             val bytes = ByteArrayOutputStream()
@@ -66,7 +70,7 @@ class LocalDataTest {
             assertEquals(before.trails,after.trails)
             assertEquals(before.hikes,after.hikes)
             assertEquals(before.gear,after.gear)
-            assertEquals(pin,after.pins.single().copy(photo = image))
+            assertEquals(pin.copy(group="Lawu"),after.pins.single().copy(photo = image))
             assertArrayEquals(fixture,File(db.folder,after.pins.single().photo).readBytes())
             assertEquals(samples,db.points(hike.id, true).map { it.copy(seq = 0) })
             assertEquals(2,db.path(hike.id).stats().segments)

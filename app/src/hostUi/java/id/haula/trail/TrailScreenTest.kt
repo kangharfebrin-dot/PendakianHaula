@@ -240,6 +240,76 @@ class TrailScreenTest {
         ui.waitForIdle()
     }
 
+    @Test fun compareThreeRoutesByProgressAndZoomTheSameWindow() {
+        val vm=start()
+        val t=hillTrail()
+        val b=t.copy(id="g2",name="Rute selatan",points=t.points.take(100))
+        val c=t.copy(id="g3",name="Rute barat",points=t.points.takeLast(110))
+        ui.runOnIdle { vm.db.save(t);vm.db.save(b);vm.db.save(c);vm.push(Screen.ROUTE,t.id) }
+        awaitLabel("Jelajahi jalur")
+        press(text("Pilih pembanding").performScrollTo())
+        press(text("Rute selatan"))
+        press(text("Tanpa jalur ketiga").performScrollTo())
+        press(text("Rute barat"))
+        awaitLabel("Bandingkan ruas")
+        // Bring the vertical page to the chart before targeting its horizontal tabs.
+        text("Bandingkan ruas").performScrollTo()
+        ui.waitForIdle()
+        press(text("Progres"))
+        press(text("Bandingkan ruas").performScrollTo())
+        ui.onNodeWithText("Persentase sama",substring=true).assertExists()
+        icon("Sembunyikan Rute barat").performScrollTo()
+        ui.waitForIdle()
+        screen("banding-ruas")
+        press(icon("Sembunyikan Rute barat"))
+        icon("Tampilkan Rute barat").assertExists()
+        assertEquals(t,vm.db.data.trail(t.id))
+        assertEquals(c,vm.db.data.trail(c.id))
+    }
+
+    @Test fun summaryIntervalIsExplicitAndCanBeDisabled() {
+        val vm=start()
+        ui.runOnIdle { vm.push(Screen.ALERTS) }
+        awaitLabel("Ringkasan otomatis")
+        text("Ringkasan otomatis").performScrollTo()
+        press(text("Waktu aktif"))
+        ui.waitUntil(5000) { vm.db.data.profile.reportMinutes==15 }
+        text("Getar singkat").performScrollTo()
+        press(text("30 mnt"))
+        ui.waitUntil(5000) { vm.db.data.profile.reportMinutes==30 }
+        screen("ringkasan-otomatis")
+        text("Ringkasan otomatis").performScrollTo()
+        press(text("Mati"))
+        ui.waitUntil(5000) { vm.db.data.profile.reportMinutes==0 }
+        assertEquals(0,vm.db.data.profile.reportMeters)
+    }
+
+    @Test fun nightOverviewCoalescesTouchesWithoutLosingTheCamera() {
+        val vm = start()
+        val trail = hillTrail()
+        ui.runOnIdle {
+            vm.db.editProfile { it.copy(theme=3, gradient=true) }
+            vm.db.save(trail)
+            vm.push(Screen.ROUTE,trail.id)
+        }
+        awaitLabel("Jelajahi jalur")
+        waitForMap(night=true)
+        screen("overview-malam")
+        val map = ui.runOnIdle { requireNotNull(findMap(ui.activity.window.decorView)) }
+        ui.runOnIdle {
+            val start = map.plane
+            val before = map.model.mapViewPosition.center
+            repeat(80) { map.applyPlane(map.plane.pan(1.0,-.5),touch=true) }
+            assertEquals(before,map.model.mapViewPosition.center)
+            assertTrue(distance(start.pan(80.0,-40.0).center,map.centerPoint) < .02)
+        }
+        advanceAndroid(200)
+        ui.runOnIdle {
+            assertTrue(distance(map.model.mapViewPosition.center.geo(),map.centerPoint) < .02)
+        }
+        assertEquals(trail,vm.db.data.trail(trail.id))
+    }
+
     @Test fun overviewAndExplorerAreLinkedAndKeepTheFreeCamera() {
         val vm = start()
         val trail = hillTrail()
@@ -975,6 +1045,12 @@ class TrailScreenTest {
         ui.runOnIdle { vm.db.save(trail); vm.push(Screen.TERRAIN,trail.id,trail.name) }
         waitForTerrain()
         screen("medan-3d")
+        press(text("Kemiringan"))
+        waitForTerrain()
+        text("Lereng • derajat").assertIsDisplayed()
+        screen("medan-lereng")
+        press(text("Ketinggian"))
+        waitForTerrain()
         press(icon("Perbesar medan"))
         press(icon("Perbesar medan"))
         waitForTerrain()
@@ -1011,5 +1087,79 @@ class TrailScreenTest {
         waitForTerrain()
         ui.onNodeWithText("2×",substring=true).assertIsDisplayed()
         screen("medan-land")
+    }
+
+    @Test fun auditPaperAndDuplicateChoiceRespectTheSource() {
+        val vm=start()
+        val t=hillTrail()
+        ui.runOnIdle { vm.db.save(t);vm.push(Screen.ROUTE,t.id) }
+        awaitLabel("Periksa jalur offline")
+        press(text("Periksa jalur offline").performScrollTo())
+        ui.waitUntil(25000) {
+            ui.onAllNodesWithText("Tanda di sekitar jalur",substring=true,ignoreCase=true).fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNodeWithText("Tanda di sekitar jalur",substring=true,ignoreCase=true).performScrollTo()
+        screen("pemeriksaan-jalur")
+        press(text("Salin peta ke kertas").performScrollTo())
+        press(icon("Kunci dan hadapkan utara"))
+        text("Utara di atas").assertIsDisplayed()
+        press(icon("Buka kunci peta"))
+        press(icon("Tutup peta kertas"))
+        ui.runOnIdle { vm.duplicate=DuplicateRoute(t.copy(id="different"),t,"") }
+        awaitLabel("Jalur sudah ada")
+        press(text("Gunakan jalur lama"))
+        assertEquals(listOf(t),vm.db.data.trails)
+        assertEquals(t.id,vm.dest.id)
+    }
+
+    @Test fun newReportPanelsAndPrivateExportAreReadOnly() {
+        val vm=start()
+        val t=hillTrail()
+        val stamp=1700000000000L
+        val hike=Hike("Trek simulasi",trail=t.id,started=stamp,end=stamp+300000L,length=3000.0)
+        val other=hike.copy(id="second",name="Kedua",length=2000.0)
+        val pins=listOf(Pin("Tempat rehat",t.points.first(),hike=hike.id))
+        val data=Library(hikes=listOf(hike,other),trails=listOf(t),pins=pins)
+        val rows=data.hikes.flatMap { h -> t.points.take(24).mapIndexed { i,p ->
+            Sample(hike=h.id,lat=p.lat,lon=p.lon,altitude=p.ele,time=stamp+i*8000,accuracy=6.0,
+                reason=if (i==7) "Diam" else "",start=i==0)
+        }}
+        runBlocking { vm.db.replace(data,rows) }
+        ui.runOnIdle { vm.push(Screen.REPORT,hike.id) }
+        awaitLabel("Analisis rekaman")
+        press(text("Analisis rekaman").performScrollTo())
+        ui.onNodeWithText("tanpa filter gerak",substring=true).performScrollTo()
+        ui.waitForIdle()
+        press(text("25 m"))
+        screen("laporan-gps")
+        text("Analisis rekaman").performScrollTo()
+        ui.waitForIdle()
+        press(text("Per hari"))
+        ui.waitUntil(12000) { ui.onAllNodesWithText("Zona jam HP",substring=true).fetchSemanticsNodes().isNotEmpty() }
+        press(text("Dua jejak"))
+        text("Pilih rekaman").performScrollTo().assertIsDisplayed()
+        press(text("Ekspor GPX tersamar").performScrollTo())
+        text("Sembunyikan ujung jalur").assertIsDisplayed()
+        press(text("Batal"))
+        assertEquals(hike,vm.db.data.hikes.first { it.id==hike.id })
+        assertEquals(t,vm.db.data.trail(t.id))
+    }
+
+    @Test fun automaticRowsAndQuarterSpeedRemainReachable() {
+        val vm=start()
+        val t=hillTrail()
+        ui.runOnIdle { vm.db.save(t);vm.push(Screen.EXPLORE,t.id) }
+        awaitLabel("Profil")
+        waitForMap()
+        press(text("Ruas"))
+        press(text("Antarpos").performScrollTo())
+        ui.waitUntil(10000) { ui.onAllNodesWithText("Batas di pos",substring=true).fetchSemanticsNodes().isNotEmpty() }
+        press(text("Lereng").performScrollTo())
+        ui.waitUntil(10000) { ui.onAllNodesWithText("Perubahan lereng",substring=true).fetchSemanticsNodes().isNotEmpty() }
+        press(text("Profil"))
+        press(icon("Kecepatan putar"))
+        press(text("0,25×"))
+        text("0,25×").assertIsDisplayed()
+        screen("profil-warna")
     }
 }

@@ -26,10 +26,8 @@ class TerrainScene(
     private val route: List<FloatArray>
     val low: Float
     val high: Float
-    private val tones = intArrayOf(
-        0xff2e7461.toInt(), 0xff529566.toInt(), 0xff8db56c.toInt(), 0xffc1ca81.toInt(),
-        0xffe7ce8e.toInt(), 0xffc1956d.toInt(), 0xffa47862.toInt(), 0xffe0d6be.toInt(),
-    )
+    private val incline = IntArray(count)
+    val colorCeiling get() = max(1600f,high)
 
     init {
         var lo = Float.POSITIVE_INFINITY
@@ -66,15 +64,21 @@ class TerrainScene(
             }
             val east = slope(1,x)
             val south = slope(row,y)
-            val sun = (.64f + east*.72f + south*.58f) / sqrt(1+east*east+south*south)
-            light[i] = color(z, (.46f + sun*.84f).coerceIn(.36f,1.24f))
+            val length = sqrt(1+east*east+south*south)
+            val sun = (.64f + east*.72f + south*.58f) / length
+            // A weaker secondary source retains detail on the shaded side of a ridge.
+            val sky = (.52f - east*.42f + south*.16f) / length
+            val shade = (.42f + .72f*sun + .22f*sky).coerceIn(.53f,1.17f)
+            light[i] = if (z <= 0) 0xff368699.toInt()
+                else color(heightTones, z / colorCeiling * heightTones.lastIndex, shade)
+            val degrees = atan(sqrt(east*east+south*south)) / RAD.toFloat()
+            incline[i] = color(slopeTones,degrees/10f,.54f + .46f*shade)
         }
         route = surface(points)
     }
 
-    private fun color(level: Float, shade: Float): Int {
-        if (level <= 0) return 0xff50989b.toInt()
-        val h = (level / max(1600f, high) * tones.lastIndex).coerceIn(0f,tones.lastIndex-.001f)
+    private fun color(tones: IntArray, level: Float, shade: Float): Int {
+        val h = level.coerceIn(0f,tones.lastIndex-.001f)
         val a = tones[h.toInt()]
         val b = tones[h.toInt()+1]
         val r = h - h.toInt()
@@ -134,6 +138,7 @@ class TerrainScene(
     private val px = FloatArray(count+2)
     private val py = FloatArray(count+2)
     private val pz = FloatArray(count+2)
+    private val clip = IntArray(count)
     private var previous: List<Geo>? = null
     private var recordedPath: List<FloatArray> = emptyList()
 
@@ -145,9 +150,10 @@ class TerrainScene(
     internal fun render(
         pose: TerrainPose, stretch: Float, raster: TerrainRaster,
         recorded: List<Geo> = emptyList(), fix: Geo? = null, contours: Boolean = true,
-        check: () -> Unit = {},
+        slopeMap: Boolean = false, check: () -> Unit = {},
     ): Bitmap {
         check()
+        val colors = if (slopeMap) incline else light
         val w = raster.width
         val h = raster.height
         val size = w*h
@@ -181,7 +187,7 @@ class TerrainScene(
             val y0 = min(py[a],min(py[b],py[c])).toInt().coerceAtLeast(0)
             val y1 = max(py[a],max(py[b],py[c])).toInt().coerceAtMost(h-1)
             if (x0 > x1 || y0 > y1) return
-            val dx1 = px[b]-px[a]
+            val dx1 = px[b] - px[a]
             val dx2 = px[c]-px[a]
             val dy1 = py[b]-py[a]
             val dy2 = py[c]-py[a]
@@ -193,9 +199,9 @@ class TerrainScene(
             val vy = dx1/det
             val dz1 = pz[b]-pz[a]
             val dz2 = pz[c]-pz[a]
-            val ca = if (wall != 0) wall else light[a]
-            val cb = if (wall != 0) wall else light[b]
-            val cc = if (wall != 0) wall else light[c]
+            val ca = if (wall != 0) wall else colors[a]
+            val cb = if (wall != 0) wall else colors[b]
+            val cc = if (wall != 0) wall else colors[c]
             val ra = ca shr 16 and 255
             val ga = ca shr 8 and 255
             val ba = ca and 255
@@ -212,7 +218,11 @@ class TerrainScene(
             // antialiased width, even when the slope faces away from us.
             val slope = if (interval == 0 || wall != 0) 0f
                 else hypot(h1*ux+h2*vx,h1*uy+h2*vy)
-            val lines = slope > .00001f && slope*width < interval*1.25f
+            // Fade crowded bands instead of abruptly cutting a contour at a triangle edge.
+            val lines = slope > .00001f && slope*width < interval*1.5f
+            val spacing = if (lines) interval/(slope*width) else 0f
+            val secondary = ((spacing-2f)*.42f).coerceIn(0f,1f)
+            val primary = (spacing*2f-1.32f).coerceIn(0f,1f)
             for (y in y0..y1) {
                 val yy = y-py[a]
                 val u0 = yy*uy
@@ -233,11 +243,11 @@ class TerrainScene(
                         val elevation = ha + h1*u + h2*v
                         val band = (elevation/interval).roundToInt()
                         val major = band%5 == 0
-                        if (elevation > 0 && (major || slope*width*4 < interval)) {
+                        if (elevation > 0 && (major || secondary > 0f)) {
                             val distance = abs(elevation - band*interval)/slope
                             val sizePx = if (major) .94f else .48f
                             val alpha = (.5f + sizePx*width - distance).coerceIn(0f,1f)
-                            dim -= alpha * if (major) .47f else .29f
+                            dim -= alpha * if (major) .49f*primary else .31f*secondary
                         }
                     }
                     val r = ((ra + r1*u + r2*v)*dim).toInt()
@@ -257,6 +267,12 @@ class TerrainScene(
             for (x in 0..n step stride) {
                 val index = y*row+x
                 project(index,offset[x],offset[y],samples[index])
+                // Reject whole cells only when all four corners lie outside
+                // the same edge. A crossing cell can have no visible corner.
+                val sx = px[index]
+                val sy = py[index]
+                clip[index] = (if (sx < 0f) 1 else if (sx >= w) 2 else 0) or
+                    (if (sy < 0f) 4 else if (sy >= h) 8 else 0)
             }
         }
         fun wall(i: Int, j: Int, color: Int) {
@@ -272,8 +288,11 @@ class TerrainScene(
                 val i = y*row+x
                 val j = i+row*stride
                 if (light[i] == 0 || light[i+stride] == 0 || light[j] == 0 || light[j+stride] == 0) continue
-                tri(i,i+stride,j+stride)
-                tri(i,j+stride,j)
+                if ((clip[i] and clip[i+stride] and clip[j] and clip[j+stride]) == 0) {
+                    tri(i,i+stride,j+stride)
+                    tri(i,j+stride,j)
+                }
+                // A side can still extend into the viewport below an invisible summit.
                 if (x == 0) wall(i,j,0xff446554.toInt())
                 if (x+stride == n) wall(i+stride,j+stride,0xff2f5348.toInt())
                 if (y == 0) wall(i,i+stride,0xff274a3f.toInt())
@@ -309,21 +328,36 @@ class TerrainScene(
                     val dx = x-lastX
                     val dy = y-lastY
                     val steps = ceil(max(abs(dx),abs(dy))).toInt().coerceIn(1,max(w,h)*2)
+                    // Retain the depth test at pixel spacing but emit only visibility transitions.
+                    var lastVisible = false
+                    var lastU = 0f
+                    var lastV = 0f
                     for (k in 0..steps) {
                         val t = k.toFloat()/steps
                         val u = lastX+t*dx
                         val v = lastY+t*dy
                         if (visible(u,v,lastZ+t*(z-lastZ))) {
-                            if (pen) path.lineTo(u,v) else path.moveTo(u,v)
+                            if (!pen) path.moveTo(u,v)
+                            lastU = u
+                            lastV = v
+                            lastVisible = true
                             pen = true
-                        } else pen = false
+                        } else {
+                            if (lastVisible) path.lineTo(lastU,lastV)
+                            lastVisible = false
+                            pen = false
+                        }
                     }
+                    if (lastVisible) path.lineTo(lastU,lastV)
                 }
                 lastX=x
                 lastY=y
                 lastZ=z
             }
             brush.style = android.graphics.Paint.Style.STROKE
+            brush.strokeWidth = 11f*width
+            brush.color = 0xb5233939.toInt()
+            out.drawPath(path,brush)
             brush.strokeWidth = 9f*width
             brush.color = Color.WHITE
             out.drawPath(path,brush)
@@ -331,7 +365,7 @@ class TerrainScene(
             brush.color = color
             out.drawPath(path,brush)
         }
-        drawLine(route,0xffed5118.toInt())
+        drawLine(route,if (slopeMap) 0xff332e91.toInt() else 0xffed5118.toInt())
         if (recorded.isNotEmpty()) {
             if (recorded !== previous) {
                 recordedPath = surface(recorded)

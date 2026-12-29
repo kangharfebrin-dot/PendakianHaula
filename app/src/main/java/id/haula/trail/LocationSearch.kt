@@ -40,7 +40,7 @@ private fun Location.usable(clock: Long) = elapsedRealtimeNanos > 0 && hasAccura
 /** Never send a last-known fix to the recorder, route guidance or emergency screen. */
 @SuppressLint("MissingPermission")
 @Composable
-internal fun watchPosition(active: Boolean): PositionSearch {
+internal fun watchPosition(active: Boolean, test: ReceiverCheck? = null): PositionSearch {
     val ctx = LocalContext.current
     val owner = LocalLifecycleOwner.current
     var reading by remember(active) { mutableStateOf<Location?>(null) }
@@ -56,7 +56,7 @@ internal fun watchPosition(active: Boolean): PositionSearch {
             delay(1000)
         }
     }
-    DisposableEffect(active, owner) {
+    DisposableEffect(active, owner, test) {
         val manager = ctx.getSystemService(LocationManager::class.java)
         var listening = false
         fun clearSky() {
@@ -82,6 +82,9 @@ internal fun watchPosition(active: Boolean): PositionSearch {
             override fun onLocationChanged(location: Location) {
                 if (!listening || !enabled) return
                 clock = SystemClock.elapsedRealtime()
+                if (test!=null && location.provider == LocationManager.GPS_PROVIDER) test.receive(
+                    Geo(location.latitude,location.longitude),location.accuracy.toDouble(),
+                    location.elapsedRealtimeNanos/1_000_000L,clock)
                 if (!location.usable(clock)) return
                 if (location.elapsedRealtimeNanos <= (reading?.elapsedRealtimeNanos ?: 0L)) return
                 previous = location
@@ -94,7 +97,12 @@ internal fun watchPosition(active: Boolean): PositionSearch {
                 reading = null
                 previous = null
             }
-            override fun onProviderEnabled(provider: String) { if (listening) enabled = true }
+            override fun onProviderEnabled(provider: String) {
+                if (listening) {
+                    test?.begin(SystemClock.elapsedRealtime())
+                    enabled = true
+                }
+            }
             @Deprecated("Legacy Android")
             override fun onStatusChanged(provider: String?, code: Int, extras: Bundle?) {}
         }
@@ -118,6 +126,7 @@ internal fun watchPosition(active: Boolean): PositionSearch {
             listening = true
             enabled = ctx.gpsOn()
             clock = SystemClock.elapsedRealtime()
+            test?.begin(clock)
             // Only consult Android's existing cache. No network location request.
             if (enabled) previous = listOf(LocationManager.GPS_PROVIDER, LocationManager.PASSIVE_PROVIDER)
                 .mapNotNull { runCatching { manager.getLastKnownLocation(it) }.getOrNull() }

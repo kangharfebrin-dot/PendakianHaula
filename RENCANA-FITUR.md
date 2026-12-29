@@ -1,8 +1,8 @@
-# Rencana fitur tracking Haula
+# Pelacakan pendakian di Haula 3.3.0
 
 [**Buka katalog interaktif**](docs/tracking/katalog.html) · [Riset dan lisensi](docs/tracking/RISET.md) · [Fitur yang sudah tersedia](FITUR.md) · [Uji Motorola](UJI-MOTOROLA-3.2.0.md)
 
-29 Desember 2026 WIB · Acuan Haula 3.2.0, kode 9 · **10 prioritas dan 25 usulan tambahan**. Status di bawah diperbarui untuk **3.2.1**. Tiga usulan tersedia dan dua lainnya baru terpenuhi sebagian. Nomor P01–P10 mengikuti urutan sepuluh fitur yang diminta untuk disimpan. Nomor B01–B25 memudahkan pencarian dan tidak mengubah urutan itu.
+**10 prioritas dan 25 tambahan** ditinjau ulang untuk kode 11. Baca catatan setiap nomor untuk mengetahui alur yang tersedia, pengujian di komputer dan bagian yang masih memerlukan uji lapangan. Rancangan dan kriteria penerimaan di bawah catatan merupakan acuan pengujian. [Hasil aktual tersedia di sini](VERIFIKASI.md).
 
 <a id="kelancaran"></a>
 ## Kelancaran dan presisi untuk seluruh fitur
@@ -18,11 +18,9 @@ Kriteria ini berlaku juga untuk fitur berikutnya. Periksa perubahan menggunakan 
 
 ## Mulai dari mana
 
-1. **Selidiki GPS terlebih dahulu.** Pada dua uji Motorola, tidak ada titik mentah yang diterima. [P01](#p01) memisahkan pencarian satelit dari penerimaan posisi dan proses penyaringan. [P02](#p02) dan [B01](#b01) bisa memanfaatkan hasilnya setelah ada sampel.
-2. **Perbaiki pratinjau jalur secara terpisah.** [B06](#b06) menempatkan pos di profil, [B09](#b09) memudahkan koreksi sketsa, dan [B11](#b11) membedakan tangga serta jembatan. B06 dan B11 telah masuk ke 3.2.1. B09 masih direncanakan.
-3. **Cegah berkas ganda.** [B16](#b16) cocok untuk alur impor GPX pribadi. Lanjutkan ke [B10](#b10) dan [B17](#b17) setelah pengujian ekspor dan impor ulang memastikan data sumber tetap utuh.
-
-Tetap gunakan satu APK offline dengan cakupan peta Indonesia. Pertahankan data lama dan seluruh titik GPX. Ukur APK bertanda tangan dan lakukan pengecilan ukuran pada tahap akhir. Riset ini tidak menetapkan versi atau tanggal rilis.
+1. Buka Diagnostik untuk memeriksa penerimaan GPS [P01](#p01) dan rata-rata bacaan [B01](#b01).
+2. Impor GPX, periksa duplikat [B16](#b16), telaah batas akses [B12](#b12) dan lihat perpotongan air [B13](#b13). Gunakan Medan 3D [P06](#p06) untuk melihat sudut lereng.
+3. Saat merekam, susun angka utama [P10](#p10) dan pilih interval laporan [B23](#b23). Sesudahnya periksa jeda dan kualitas rekaman [P02](#p02), lalu buat salinan GPX tersamar jika perlu [B17](#b17).
 
 **Perkiraan pekerjaan** — *Ringan* berfokus pada satu alur dengan data yang sudah ada. *Sedang* memerlukan koordinasi beberapa bagian atau pengujian perangkat. *Besar* melibatkan pencocokan spasial, analisis lintas sesi, atau pengujian pemulihan. Ini perkiraan awal, bukan ukuran byte atau jadwal.
 
@@ -32,6 +30,12 @@ Tetap gunakan satu APK offline dengan cakupan peta Indonesia. Pertahankan data l
 
 <a id="p01"></a>
 ### P01 · Perbaikan dan diagnosis GPS Motorola
+
+**Sebagian di 3.3.0** — Diagnostik → Baca posisi sekarang memisahkan status satelit, respons Android, akurasi, keterlambatan dan selisih titik acuan. Ekspor Uji-GPS.txt tanpa koordinat. Belum divalidasi pada Motorola di lapangan.
+
+[ReceiverPanel.kt](app/src/main/java/id/haula/trail/ReceiverPanel.kt) · [ReceiverCheck.kt](app/src/main/java/id/haula/trail/ReceiverCheck.kt)
+
+**Tujuan**
 
 Temukan pada tahap mana posisi berhenti tersedia. Simpan ringkasan uji tanpa koordinat.
 
@@ -46,6 +50,12 @@ Rujukan [G01](docs/tracking/RISET.md#g01) · [G02](docs/tracking/RISET.md#g02) �
 <a id="p02"></a>
 ### P02 · Peta kualitas sinyal GPS sepanjang perjalanan
 
+**Tersedia di 3.3.0** — Jelajahi rekaman → Lapisan menandai empat tingkat akurasi dengan warna dan pola. Garis berhenti pada segmen baru atau celah waktu. Laporan juga menampilkan hasil simulasi ambang.
+
+[RouteDetail.kt](app/src/main/java/id/haula/trail/RouteDetail.kt) · [LogPanels.kt](app/src/main/java/id/haula/trail/LogPanels.kt)
+
+**Tujuan**
+
 Tandai mutu posisi per ruas memakai akurasi yang dilaporkan dan umur sampel. Tampilkan kualitas sinyal satelit sebagai data terpisah bila tersedia.
 
 Rekaman lama punya akurasi dan waktu. Data satelit historis tidak tersedia. Mulai dari akurasi posisi dan celah rekaman.
@@ -58,6 +68,12 @@ Rujukan [G01](docs/tracking/RISET.md#g01) · [D11](docs/tracking/RISET.md#d11) �
 
 <a id="p03"></a>
 ### P03 · Navigasi jalur naik dan turun yang bertumpuk
+
+**Tersedia di 3.3.0** — Kemajuan sebelumnya dan arah gerak membantu memilih lintasan pergi atau pulang. Pilih kilometer alternatif pada kartu Jalur bertumpuk ketika ada dua kandidat.
+
+[GeoTools.kt](app/src/main/java/id/haula/trail/GeoTools.kt) · [TrackService.kt](app/src/main/java/id/haula/trail/TrackService.kt)
+
+**Tujuan**
 
 Gunakan urutan titik, arah dan riwayat gerak untuk membedakan perjalanan pergi dan pulang pada lintasan yang sama.
 
@@ -72,6 +88,12 @@ Usulan berdasarkan kebutuhan pribadi dan perilaku Haula. Rujukan [D18](docs/trac
 <a id="p04"></a>
 ### P04 · Pencatatan waktu tiba dan berangkat dari setiap pos secara otomatis
 
+**Tersedia di 3.3.0** — Laporan → Analisis rekaman → Pos memperkirakan masuk hingga 30 m dan keluar setelah 55 m. Koreksi waktu kunjungan dapat dibatalkan tanpa menyunting titik GPS.
+
+[LogStudy.kt](app/src/main/java/id/haula/trail/LogStudy.kt) · [LogPanels.kt](app/src/main/java/id/haula/trail/LogPanels.kt)
+
+**Tujuan**
+
 Kembangkan pengingat mendekati pos menjadi catatan kunjungan yang dapat disunting.
 
 Beri jarak masuk dan keluar yang berbeda, waktu tunggu, serta status ragu untuk data GPS yang jarang. Simpan catatan kunjungan terpisah dari waypoint.
@@ -84,6 +106,12 @@ Rujukan [D04](docs/tracking/RISET.md#d04)
 
 <a id="p05"></a>
 ### P05 · Estimasi waktu berdasarkan kemampuan mendakimu sendiri
+
+**Tersedia di 3.3.0** — Tab Waktu membaca hingga 12 rekaman lokal. Jumlah contoh ditampilkan dan penerapan laju tetap manual. Jika ada data yang cukup, satu perjalanan diuji dengan data yang selesai lebih awal. Laju turun ditampilkan sebagai informasi.
+
+[LogStudy.kt](app/src/main/java/id/haula/trail/LogStudy.kt) · [LogPanels.kt](app/src/main/java/id/haula/trail/LogPanels.kt)
+
+**Tujuan**
 
 Pelajari laju jalan dari rekaman pribadi menurut kemiringan, arah dan waktu istirahat. Tampilkan banyaknya contoh pendukung.
 
@@ -98,7 +126,11 @@ Rujukan [G15](docs/tracking/RISET.md#g15) · [D08](docs/tracking/RISET.md#d08)
 <a id="p06"></a>
 ### P06 · Peta kemiringan medan dan peningkatan tampilan 3D
 
-**Sebagian di 3.2.1** — Medan 3D HD, garis kontur, profil dan gestur sudah ditambahkan. Lapisan kemiringan medan 2D serta verifikasi perangkat masih terbuka.
+**Tersedia di 3.3.0** — Medan 3D menyediakan warna elevasi atau sudut medan, garis kontur, dan penajaman otomatis sesudah bergerak. Di layar padat dengan memori memadai, sisi panjang gambar bisa mencapai 2.560 piksel. Jarak sampel elevasi tetap.
+
+[TerrainScene.kt](app/src/main/java/id/haula/trail/TerrainScene.kt) · [TerrainCamera.kt](app/src/main/java/id/haula/trail/TerrainCamera.kt) · [TerrainView.kt](app/src/main/java/id/haula/trail/TerrainView.kt)
+
+**Tujuan**
 
 Hitung kemiringan permukaan dari data medan bawaan dan sinkronkan sorotan dengan profil serta peta 3D.
 
@@ -113,6 +145,12 @@ Rujukan [D07](docs/tracking/RISET.md#d07) · [D08](docs/tracking/RISET.md#d08)
 <a id="p07"></a>
 ### P07 · Tracking pendakian beberapa hari
 
+**Tersedia di 3.3.0** — Analisis rekaman → Per hari mengelompokkan sesi dengan ID rencana yang sama dan membagi waktu pada tengah malam di zona HP. Jeda dan sesi berbeda tidak dijadikan garis perjalanan.
+
+[LogStudy.kt](app/src/main/java/id/haula/trail/LogStudy.kt) · [LogPanels.kt](app/src/main/java/id/haula/trail/LogPanels.kt)
+
+**Tujuan**
+
 Satukan sesi jalan, istirahat dan bermalam dalam satu perjalanan dengan laporan per hari.
 
 Kelompokkan beberapa sesi dengan identitas perjalanan yang sama. Pisahkan rekap harian dari data titik asli.
@@ -125,6 +163,12 @@ Rujukan [D06](docs/tracking/RISET.md#d06)
 
 <a id="p08"></a>
 ### P08 · Perhitungan waktu putar balik dinamis
+
+**Tersedia di 3.3.0** — Statistik → Simulasi waktu kembali memakai jejak keluar utuh, batas tiba pilihan atau terbenam yang lebih awal, waktu istirahat dan cadangan. Alarm hanya diganti setelah konfirmasi.
+
+[DashboardTools.kt](app/src/main/java/id/haula/trail/DashboardTools.kt)
+
+**Tujuan**
 
 Bandingkan waktu pulang dari posisi terkini dengan target tiba, sisa cahaya dan cadangan pilihan pengguna.
 
@@ -139,6 +183,12 @@ Usulan berdasarkan kebutuhan pribadi dan perilaku Haula. Rujukan [D19](docs/trac
 <a id="p09"></a>
 ### P09 · Pemulihan rekaman ketika aplikasi berhenti mendadak
 
+**Sebagian di 3.3.0** — Saat layanan berhenti, tinjau titik tersimpan, jeda dan waktu GPS terakhir. Salin GPX sebelum melanjutkan. Pemulihan otomatis memakai batas waktu untuk menghindari garis melintasi celah. Belum diuji dengan mematikan HP.
+
+[DashboardTools.kt](app/src/main/java/id/haula/trail/DashboardTools.kt) · [TrackService.kt](app/src/main/java/id/haula/trail/TrackService.kt)
+
+**Tujuan**
+
 Perluas pemulihan yang ada dengan pratinjau titik terakhir yang tersimpan, status jeda, durasi hilang dan pilihan lanjut atau akhiri.
 
 Gunakan titik terakhir yang sudah masuk penyimpanan dan status sesi yang tercatat. Uji proses mati dan pemulihan cadangan pada data sintetis.
@@ -151,6 +201,12 @@ Usulan berdasarkan kebutuhan pribadi dan perilaku Haula. Rujukan [D20](docs/trac
 
 <a id="p10"></a>
 ### P10 · Dashboard tracking yang bisa kamu susun sendiri
+
+**Tersedia di 3.3.0** — Statistik → Atur tiga angka utama menyediakan pilihan isi, urutan dan pengembalian bawaan. Kendali jeda dan berhenti tetap terpisah.
+
+[DashboardTools.kt](app/src/main/java/id/haula/trail/DashboardTools.kt) · [Tracking.kt](app/src/main/java/id/haula/trail/Tracking.kt)
+
+**Tujuan**
 
 Pilih angka yang ditampilkan, urutan, ukuran dan tata letak untuk tiap mode jalan.
 
@@ -169,6 +225,12 @@ Beberapa tambahan memperinci ide sebelumnya, misalnya jarak pemakaian sepatu dan
 <a id="b01"></a>
 ### B01 · Tandai pos dari beberapa bacaan GPS
 
+**Tersedia di 3.3.0** — Diagnostik memerlukan setidaknya lima bacaan berbeda dan stabil selama minimal empat detik dalam satu menit terakhir. Sebaran dan selisih acuan tetap terlihat.
+
+[ReceiverCheck.kt](app/src/main/java/id/haula/trail/ReceiverCheck.kt) · [ReceiverPanel.kt](app/src/main/java/id/haula/trail/ReceiverPanel.kt)
+
+**Tujuan**
+
 Saat berhenti di pos atau lokasi kemah, ambil beberapa sampel sebelum menyimpan satu penanda. Tampilkan jumlah, sebaran dan umur sampel.
 
 Ambil posisi segar selama pengguna diam. Tampilkan perkiraan pusat dan sebaran. Simpan setelah konfirmasi, tanpa menambah jarak atau mengubah jejak.
@@ -181,6 +243,12 @@ Rujukan [D01](docs/tracking/RISET.md#d01) · [G02](docs/tracking/RISET.md#g02) �
 
 <a id="b02"></a>
 ### B02 · Tinjau titik GPS yang tersaring
+
+**Tersedia di 3.3.0** — Analisis rekaman → GPS memperlihatkan alasan titik tersaring dan simulasi akurasi 10, 25 atau 48 m. Simulasi tidak mengganti filter rekaman atau ekspor asli.
+
+[LogPanels.kt](app/src/main/java/id/haula/trail/LogPanels.kt)
+
+**Tujuan**
 
 Ketuk lonjakan pada riwayat untuk melihat waktu, perkiraan akurasi, kecepatan dan alasan penyaringan.
 
@@ -195,6 +263,12 @@ Rujukan [D02](docs/tracking/RISET.md#d02) · [G01](docs/tracking/RISET.md#g01)
 <a id="b03"></a>
 ### B03 · Catat lokasi terakhir ada sinyal seluler
 
+**Tersedia di 3.3.0** — Gunakan Tandai sinyal seluler di sini saat ada posisi terkini. Simpan hasil pengamatan sendiri sebagai penanda lokal. Aplikasi tidak mengukur sinyal seluler atau menjanjikan cakupan.
+
+[Tracking.kt](app/src/main/java/id/haula/trail/Tracking.kt) · [Routes.kt](app/src/main/java/id/haula/trail/Routes.kt)
+
+**Tujuan**
+
 Saat masih mendapat sinyal telepon, tekan satu tombol untuk menandai tempat dan jamnya. Ini berguna saat kembali menyusuri jalur yang sama.
 
 Gunakan penanda pribadi bertanggal dan konfirmasi manual. Jika GPS usang, minta lokasi dari peta. Tidak perlu membaca status kartu SIM.
@@ -207,6 +281,12 @@ Rujukan [G03](docs/tracking/RISET.md#g03)
 
 <a id="b04"></a>
 ### B04 · Peringatan saat dekat titik pribadi
+
+**Tersedia di 3.3.0** — Pada tujuan pribadi, pilih radius 50, 100, 200 atau 500 m. Dua posisi yang cukup akurat diperlukan. Satu peringatan per tujuan hingga pengguna mengaktifkannya kembali.
+
+[DashboardTools.kt](app/src/main/java/id/haula/trail/DashboardTools.kt) · [TrackService.kt](app/src/main/java/id/haula/trail/TrackService.kt)
+
+**Tujuan**
 
 Pilih penanda pribadi yang ingin diingatkan, misalnya simpang atau lokasi air, meski sedang merekam tanpa GPX.
 
@@ -221,6 +301,12 @@ Rujukan [D04](docs/tracking/RISET.md#d04)
 <a id="b05"></a>
 ### B05 · Plus Code lengkap untuk lokasi
 
+**Tersedia di 3.3.0** — Buka penanda untuk melihat Plus Code. Pencarian membaca kode global lengkap dan mengembalikan pusat sel. Kode singkat relatif terhadap kota tidak diterima.
+
+[PlusCode.kt](app/src/main/java/id/haula/trail/PlusCode.kt) · [MapSearch.kt](app/src/main/java/id/haula/trail/MapSearch.kt)
+
+**Tujuan**
+
 Ketik kode lokasi lengkap untuk melihat kotak area di peta atau salin kode lokasi pos tanpa layanan pencarian alamat.
 
 Konversi lokal dua arah berdasarkan spesifikasi. Tampilkan batas area dan pusatnya. Versi awal menolak kode pendek yang tidak punya acuan.
@@ -234,7 +320,11 @@ Rujukan [G08](docs/tracking/RISET.md#g08)
 <a id="b06"></a>
 ### B06 · Pos langsung di grafik elevasi
 
-**Tersedia di 3.2.1** — Profil Jelajahi Jalur menampilkan penanda pos dan tombol nama pos. Ketukan memindahkan pilihan di peta. Ruas menyaring pos menurut segmen dan jarak.
+**Tersedia di 3.3.0** — Pos di grafik elevasi dapat dipilih. Saat menelusuri satu ruas, penanda ikut disaring berdasarkan jarak dan segmen GPX.
+
+[RouteChart.kt](app/src/main/java/id/haula/trail/RouteChart.kt) · [RoutePanels.kt](app/src/main/java/id/haula/trail/RoutePanels.kt)
+
+**Tujuan**
 
 Lihat posisi tiap pos pada profil. Ketuk tanda pos untuk memeriksa jarak, elevasi, dan letaknya di peta.
 
@@ -249,6 +339,12 @@ Rujukan [G13](docs/tracking/RISET.md#g13) · [G15](docs/tracking/RISET.md#g15)
 <a id="b07"></a>
 ### B07 · Ruas otomatis antarpos dan perubahan lereng
 
+**Tersedia di 3.3.0** — Tab Ruas membagi lintasan menurut pos atau perubahan lereng. Batas segmen GPX tetap dipisahkan.
+
+[RouteDetail.kt](app/src/main/java/id/haula/trail/RouteDetail.kt) · [RoutePanels.kt](app/src/main/java/id/haula/trail/RoutePanels.kt)
+
+**Tujuan**
+
 Pilih pembagian dari pos ke pos atau dari satu perubahan lereng ke perubahan berikutnya, selain jarak tetap yang sudah ada.
 
 Tambahkan pilihan ke tab Ruas. Gunakan batas segmen GPX sebagai pemisah wajib. Abaikan lonjakan kecil saat membentuk ruas dari perubahan lereng.
@@ -261,6 +357,12 @@ Rujukan [G15](docs/tracking/RISET.md#g15) · [D08](docs/tracking/RISET.md#d08)
 
 <a id="b08"></a>
 ### B08 · Bandingkan profil beberapa alternatif
+
+**Tersedia di 3.3.0** — Bandingkan dua atau tiga profil berdasarkan jarak atau progres relatif. Sembunyikan garis dengan tombol per jalur dan sorot bagian yang sama pada sumbu pilihan untuk melihat jarak serta kenaikannya.
+
+[RouteCopiesUI.kt](app/src/main/java/id/haula/trail/RouteCopiesUI.kt)
+
+**Tujuan**
 
 Bandingkan dua atau tiga rute menuju puncak pada satu grafik. Pilih sumbu kilometer atau persentase progres.
 
@@ -275,6 +377,12 @@ Rujukan [G12](docs/tracking/RISET.md#g12)
 <a id="b09"></a>
 ### B09 · Sunting titik di tengah sketsa
 
+**Tersedia di 3.3.0** — Alat Ukur dapat mengubah titik tengah sketsa, menyisipkan atau menghapus titik, membatalkan dan mengulang suntingan.
+
+[Measure.kt](app/src/main/java/id/haula/trail/Measure.kt) · [MeasureScreen.kt](app/src/main/java/id/haula/trail/MeasureScreen.kt)
+
+**Tujuan**
+
 Geser, sisipkan, atau hapus satu titik yang salah tanpa membatalkan seluruh sketsa. Pembesar membantu saat jari menutupi peta.
 
 Masuk ke mode sunting melalui tekan lama. Selama titik dipilih, tunjukkan pembesar dan tombol selesai. Di luar mode ini, geser harus tetap menggerakkan peta.
@@ -287,6 +395,12 @@ Rujukan [G05](docs/tracking/RISET.md#g05)
 
 <a id="b10"></a>
 ### B10 · Gabung GPX tanpa menyambung celah
+
+**Tersedia di 3.3.0** — Gabungkan dua atau tiga jalur sebagai salinan baru. Urutan, penanda dan batas segmen dipertahankan. Jarak antarsumber tidak ditambahkan.
+
+[TrailCopies.kt](app/src/main/java/id/haula/trail/TrailCopies.kt) · [RouteCopiesUI.kt](app/src/main/java/id/haula/trail/RouteCopiesUI.kt)
+
+**Tujuan**
 
 Satukan file jalur naik, menuju kemah, dan pulang sebagai satu salinan multi-segmen. Atur urutannya sebelum menyimpan.
 
@@ -301,7 +415,11 @@ Rujukan [D06](docs/tracking/RISET.md#d06) · [G12](docs/tracking/RISET.md#g12)
 <a id="b11"></a>
 ### B11 · Bedakan tangga dan jembatan di peta
 
-**Tersedia di 3.2.1** — Pada z16–19 dan pembesaran akhir z20, tangga memakai palang dan jembatan memakai garis ganda. Ketukan dekat atribut menampilkan keterangannya jika garis tidak didahului pilihan GPX atau penanda.
+**Tersedia di 3.3.0** — Lihat simbol tangga dan jembatan jika atribut tersedia. Perbesar untuk memeriksa penanda ruas dengan lebih jelas.
+
+[MapEngine.kt](app/src/main/java/id/haula/trail/MapEngine.kt)
+
+**Tujuan**
 
 Pada zoom dekat, kenali tangga melalui garis berpalang dan jembatan melalui garis ganda. Ketuk untuk melihat atribut peta.
 
@@ -316,7 +434,11 @@ Rujukan [G10](docs/tracking/RISET.md#g10) · [G11](docs/tracking/RISET.md#g11) �
 <a id="b12"></a>
 ### B12 · Periksa batas akses di dekat GPX
 
-**Sebagian di 3.2.1** — Ketuk dekat ruas untuk melihat tanda privat, larangan atau akses khusus tujuan jika tersedia. Pemeriksaan otomatis sepanjang GPX masih direncanakan.
+**Tersedia di 3.3.0** — Periksa jalur offline menandai batas akses di sekitar GPX. Jarak antarjalan yang dekat dapat menghasilkan kandidat keliru. Selalu cek ketentuan pengelola.
+
+[TrailSurvey.kt](app/src/main/java/id/haula/trail/TrailSurvey.kt) · [SurveyPanel.kt](app/src/main/java/id/haula/trail/SurveyPanel.kt)
+
+**Tujuan**
 
 Tampilkan ruas sekitar GPX yang ditandai privat atau akses khusus tujuan. Bedakan atribut yang terpetakan dari izin pendakian aktual.
 
@@ -331,6 +453,12 @@ Rujukan [G11](docs/tracking/RISET.md#g11) · [D14](docs/tracking/RISET.md#d14)
 <a id="b13"></a>
 ### B13 · Tinjau perpotongan jalur dan anak sungai
 
+**Tersedia di 3.3.0** — Deteksi perpotongan dengan aliran air hanya pada garis GPX yang tersambung. Kandidat jembatan di sekitarnya belum membuktikan adanya penyeberangan yang dapat dipakai.
+
+[TrailSurvey.kt](app/src/main/java/id/haula/trail/TrailSurvey.kt) · [SurveyPanel.kt](app/src/main/java/id/haula/trail/SurveyPanel.kt)
+
+**Tujuan**
+
 Sebelum berangkat, lihat calon perpotongan GPX dengan garis anak sungai. Ketuk satu lokasi untuk melihat peta di sekitarnya.
 
 Periksa hanya ubin di sekitar jalur. Gabungkan hasil di tepi ubin dan tampilkan informasi jembatan jika atributnya berkaitan. Cakupan aliran air tidak merata.
@@ -344,7 +472,11 @@ Rujukan [G11](docs/tracking/RISET.md#g11) · [D17](docs/tracking/RISET.md#d17)
 <a id="b14"></a>
 ### B14 · Lingkar jarak dari pusat peta
 
-**Tersedia di 3.2.1** — Aktifkan Lingkar jarak di Lapisan peta. Dua lingkaran muncul dari z11 dan mengikuti skala di pusat peta.
+**Tersedia di 3.3.0** — Aktifkan lingkar jarak di Lapisan peta untuk membaca jarak garis lurus dari pusat peta.
+
+[MapEngine.kt](app/src/main/java/id/haula/trail/MapEngine.kt)
+
+**Tujuan**
 
 Tampilkan cincin jarak dari posisi pilihan, misalnya 100, 250 dan 500 meter, ketika mencari lokasi sekitar pos atau kemah.
 
@@ -359,6 +491,12 @@ Rujukan [D03](docs/tracking/RISET.md#d03)
 <a id="b15"></a>
 ### B15 · Arah hadap lereng di titik bidik
 
+**Tersedia di 3.3.0** — Bidik lokasi untuk melihat kemiringan, arah turun dan jarak sampel. Pada bidang hampir datar atau tanpa data, arah tidak dipaksakan.
+
+[FieldSlope.kt](app/src/main/java/id/haula/trail/FieldSlope.kt) · [MapProbe.kt](app/src/main/java/id/haula/trail/MapProbe.kt)
+
+**Tujuan**
+
 Lihat arah perkiraan turunnya permukaan tanah di satu titik, beserta jarak antarsampel medan.
 
 Hitung arah penurunan dari elevasi titik sekitar pusat. Bedakan arah lereng dari arah kompas HP dan arah jalan. Tidak perlu menambah ubin nasional.
@@ -371,6 +509,12 @@ Rujukan [D07](docs/tracking/RISET.md#d07) · [D08](docs/tracking/RISET.md#d08)
 
 <a id="b16"></a>
 ### B16 · Peringatan GPX ganda saat impor
+
+**Tersedia di 3.3.0** — Impor membandingkan geometri dan batas segmen. Jika sama, pilih memakai yang lama atau menyimpan salinan. Tidak ada penimpaan otomatis.
+
+[TrailCopies.kt](app/src/main/java/id/haula/trail/TrailCopies.kt) · [RouteCopiesUI.kt](app/src/main/java/id/haula/trail/RouteCopiesUI.kt)
+
+**Tujuan**
 
 Kenali berkas yang sudah pernah disimpan meski nama filenya berubah. Tawarkan buka jalur yang ada atau simpan salinan.
 
@@ -385,6 +529,12 @@ Rujukan [G09](docs/tracking/RISET.md#g09)
 <a id="b17"></a>
 ### B17 · Zona privasi sebelum ekspor GPX
 
+**Tersedia di 3.3.0** — Ekspor GPX tersamar membuang waktu, penanda dan ruas di sekitar awal serta akhir. Pilih radius 100 m hingga 2 km. Sisa jalur masih bisa dikenali.
+
+[TrailCopies.kt](app/src/main/java/id/haula/trail/TrailCopies.kt) · [RouteCopiesUI.kt](app/src/main/java/id/haula/trail/RouteCopiesUI.kt)
+
+**Tujuan**
+
 Tentukan area pribadi berbentuk lingkaran. Lihat bagian yang akan dihapus dari salinan GPX. Pengguna juga bisa memilih menyembunyikan waktu dan catatan.
 
 Periksa juga garis yang melintasi area walau kedua ujungnya di luar. Pisahkan segmen dan hapus waypoint sensitif dari salinan. Jangan sertakan pusat zona atau nama sensitif dalam metadata.
@@ -397,6 +547,12 @@ Rujukan [G14](docs/tracking/RISET.md#g14)
 
 <a id="b18"></a>
 ### B18 · Kelompok penanda per gunung
+
+**Tersedia di 3.3.0** — Beri nama kelompok ketika menyimpan titik. Saring di daftar dan lapisan peta. Tujuan aktif dan penanda GPX tidak hilang karena filter kelompok.
+
+[Routes.kt](app/src/main/java/id/haula/trail/Routes.kt) · [MapUI.kt](app/src/main/java/id/haula/trail/MapUI.kt)
+
+**Tujuan**
 
 Kelompokkan pos, tempat parkir dan titik lain per gunung atau perjalanan. Tampilkan satu kelompok tanpa menghapus sisanya.
 
@@ -411,6 +567,12 @@ Rujukan [G04](docs/tracking/RISET.md#g04)
 <a id="b19"></a>
 ### B19 · Putar ulang dua pendakian bersamaan
 
+**Tersedia di 3.3.0** — Analisis rekaman → Dua jejak menampilkan jarak kedua perjalanan pada waktu relatif yang sama, selisih, jeda opsional dan penggeser. Perbandingan memakai dua indikator jarak, tanpa dua ikon bergerak di peta.
+
+[LogStudy.kt](app/src/main/java/id/haula/trail/LogStudy.kt) · [LogPanels.kt](app/src/main/java/id/haula/trail/LogPanels.kt)
+
+**Tujuan**
+
 Bandingkan dua rekaman di jalur yang sama, dimulai dari menit nol. Lihat bagian ketika waktu perjalanan mulai berbeda.
 
 Gunakan waktu relatif pada setiap rekaman. Sediakan pilihan untuk menyertakan jeda. Informasi yang hilang tidak diisi dengan posisi rekaan.
@@ -423,6 +585,12 @@ Rujukan [G16](docs/tracking/RISET.md#g16)
 
 <a id="b20"></a>
 ### B20 · Perkirakan tinggi objek dengan klinometer
+
+**Tersedia di 3.3.0** — Alat lapangan → Sensor menghitung estimasi dari jarak datar serta sudut atas dan bawah. Sudut mendekati tegak ditolak.
+
+[FieldSensors.kt](app/src/main/java/id/haula/trail/FieldSensors.kt) · [FieldSlope.kt](app/src/main/java/id/haula/trail/FieldSlope.kt)
+
+**Tujuan**
 
 Masukkan jarak mendatar dan ukur sudut ke dasar serta puncak objek. Lihat sketsa sederhana dan perkiraan tinggi.
 
@@ -437,6 +605,12 @@ Rujukan [G07](docs/tracking/RISET.md#g07)
 <a id="b21"></a>
 ### B21 · Mode salin jalur ke kertas
 
+**Tersedia di 3.3.0** — Salin peta ke kertas menyediakan lapisan yang disederhanakan, skala, utara di atas dan kunci sentuh. Kembali untuk menutup tampilan.
+
+[SurveyPanel.kt](app/src/main/java/id/haula/trail/SurveyPanel.kt) · [MapGestures.kt](app/src/main/java/id/haula/trail/MapGestures.kt)
+
+**Tujuan**
+
 Bekukan tampilan peta dengan lintasan, utara, skala dan pos pilihan untuk memudahkan pembuatan sketsa cadangan di kertas.
 
 Sediakan gaya garis kontras dan kunci gerakan peta sementara. Tetap tampilkan atribusi sumber serta cara keluar. Tidak perlu mengubah kecerahan sistem.
@@ -449,6 +623,12 @@ Rujukan [G06](docs/tracking/RISET.md#g06)
 
 <a id="b22"></a>
 ### B22 · Kilometer per pasang sepatu
+
+**Tersedia di 3.3.0** — Pilih sepatu yang benar-benar digunakan pada laporan. Jarak setiap pasang dihitung ulang dari rekaman yang selesai. Target pemeriksaan dapat diubah atau dimatikan.
+
+[SeasonLog.kt](app/src/main/java/id/haula/trail/SeasonLog.kt)
+
+**Tujuan**
 
 Setelah perjalanan, pilih sepatu yang benar-benar dipakai. Lihat total kilometer dan atur jarak pengingat pemeriksaan tiap pasang.
 
@@ -463,6 +643,12 @@ Rujukan [D09](docs/tracking/RISET.md#d09) · [D10](docs/tracking/RISET.md#d10)
 <a id="b23"></a>
 ### B23 · Ringkasan perjalanan berkala
 
+**Tersedia di 3.3.0** — Pengingat perjalanan → Ringkasan otomatis memicu laporan lokal per jarak atau waktu aktif. Waktu bergerak, jarak, pendakian dan baterai terlihat di Statistik. Getaran opsional. Tanpa pembacaan angka lewat suara.
+
+[ProgressReport.kt](app/src/main/java/id/haula/trail/ProgressReport.kt) · [Safety.kt](app/src/main/java/id/haula/trail/Safety.kt) · [TrackService.kt](app/src/main/java/id/haula/trail/TrackService.kt)
+
+**Tujuan**
+
 Setiap jarak atau durasi yang dipilih, dapatkan ringkasan jarak, waktu bergerak, total naik dan baterai tanpa membuka menu statistik.
 
 Awali dengan notifikasi lokal dan getaran pilihan pengguna. Pembacaan angka dengan suara hanya jika suara bahasa Indonesia tersedia sepenuhnya offline. Gunakan layanan rekam yang ada.
@@ -476,6 +662,12 @@ Rujukan [D05](docs/tracking/RISET.md#d05)
 <a id="b24"></a>
 ### B24 · Tindak lanjuti rencana yang sudah lewat
 
+**Tersedia di 3.3.0** — Beranda menampilkan rencana lewat tanggal. Lihat laporan terkait, tautkan rekaman bebas dengan konfirmasi, jadwalkan ulang atau arsipkan. Checklist dan stok tetap.
+
+[SeasonLog.kt](app/src/main/java/id/haula/trail/SeasonLog.kt)
+
+**Tujuan**
+
 Saat membuka beranda, tautkan rencana lewat tanggal ke rekaman terkait, jadwal ulang, atau tandai batal.
 
 Tawarkan pasangan berdasarkan identitas rencana yang tercatat. Untuk rekaman bebas, tampilkan pilihan manual. Jaga riwayat dan isi checklist asli.
@@ -488,6 +680,12 @@ Rujukan [G17](docs/tracking/RISET.md#g17)
 
 <a id="b25"></a>
 ### B25 · Ringkasan jenis jalur dan data yang belum diketahui
+
+**Tersedia di 3.3.0** — Rincian jarak menurut tipe jalan memperhitungkan arah, kedekatan dan panjang tiap bagian. Ruas tidak cocok tetap masuk kategori belum diketahui. Batas pemeriksaan ditandai.
+
+[TrailSurvey.kt](app/src/main/java/id/haula/trail/TrailSurvey.kt) · [SurveyPanel.kt](app/src/main/java/id/haula/trail/SurveyPanel.kt)
+
+**Tujuan**
 
 Tinjau bagian GPX yang cocok dengan jalan setapak, tangga, atau jalur kendaraan. Sertakan panjang yang belum dapat dikenali.
 

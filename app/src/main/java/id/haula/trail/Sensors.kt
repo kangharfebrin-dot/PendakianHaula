@@ -187,7 +187,8 @@ fun Diagnostics() {
     }
     val bgPermission = rememberLauncherForActivityResult(RequestPermission()) { refresh++ }
     val stepPermission = rememberLauncherForActivityResult(RequestPermission()) { refresh++ }
-    val signal = watchPosition(live)
+    val test = remember(live) { ReceiverCheck() }
+    val signal = watchPosition(live,test)
     val gps = signal.current
     val size = remember {
         runCatching { ctx.assets.openFd("indonesia.map").use { it.length } }.getOrDefault(0L)
@@ -229,7 +230,7 @@ fun Diagnostics() {
                 val unrestricted = ctx.batteryUnrestricted()
                 Item(
                     "Baterai latar belakang",
-                    if (unrestricted) "Tanpa batas • aman saat layar mati"
+                    if (unrestricted) "Tanpa batas • tetap uji saat layar mati"
                     else "Dibatasi sistem • ketuk untuk izinkan",
                     I.BatterySaver,
                 ) {
@@ -299,6 +300,7 @@ fun Diagnostics() {
                         }
                         Sub("Dipakai untuk posisi terakhir menurut Android. Waktu posisi awal muncul jika penerima melaporkannya.")
                     }
+                    ReceiverPanel(test,signal)
                     if (gps == null) {
                         if (!signal.enabled || signal.preview != null || signal.satellites.isBlank()) Sub(signal.message)
                         Sub("Posisi baru belum tersedia. Cari tempat dengan pandangan langit lebih luas jika memungkinkan.")

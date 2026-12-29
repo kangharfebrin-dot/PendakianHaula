@@ -180,6 +180,8 @@ fun Report(id: String) {
                     raw = it
                 }
             }
+        samples?.let { ReportInsights(h,it,pts,track,pins) }
+        ShoePicker(h)
         Section("Jurnal & evaluasi", if (h.journal.isNotBlank()) "Edit" else "Tulis") {
             v.push(Screen.JOURNAL, id)
         }
@@ -213,6 +215,7 @@ fun Report(id: String) {
             Action("Simpan GPX", I.FileDownload) {
                 v.export(h.name + ".gpx") { Gpx.write(Trail(h.name, pts, pins), it) }
             }
+            if (pts.size >= 2) PrivateExport(pts)
             Action("Simpan kartu perjalanan PNG", I.Image, alt = true) {
                 v.export(h.name + ".png") { drawSummary(h, pts, it) }
             }

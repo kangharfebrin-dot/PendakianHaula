@@ -71,6 +71,7 @@ internal fun FieldKit(d: Destination) {
                     }
                     Txt(coords(selected), 14, ink, bold)
                     Sub(dms(selected))
+                    Sub("Plus Code • " + plusCode(selected))
                     if (search) Sub(gps.message + " • menunggu posisi baru")
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Link("Koordinat") { manual = true }
@@ -90,7 +91,7 @@ internal fun FieldKit(d: Destination) {
     }
     if (manual) AskText("Koordinat lintang, bujur",coords(selected),{manual = false}) { raw ->
         val p = parseCoordinates(raw)
-        if (p == null) v.message = "Gunakan derajat desimal, misalnya -7.45, 110.44."
+        if (p == null) v.message = "Gunakan derajat desimal atau Plus Code lengkap."
         else locate(p, "Koordinat manual")
     }
     if (choosePin) {

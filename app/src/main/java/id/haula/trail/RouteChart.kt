@@ -40,9 +40,14 @@ private fun ProfileTrace(route: RouteIndex, mini: Boolean) {
     val line = accent
     val grid = edge
     val separator = warn
-    val cached = remember(route, mini, line, grid, separator) {
+    val dark = card.luminance() < .4f
+    val cached = remember(route, mini, line, grid, separator, dark) {
         Modifier.drawWithCache {
             val shape = Path()
+            val bands = Array(4) { Path() }
+            val colors = if (dark) gradeNight else gradeColors
+            var lastBand = -1
+            var lastY = 0f
             val fill = Path()
             val breaks = mutableListOf<Float>()
             val ys = mutableListOf<Offset>()
@@ -71,13 +76,23 @@ private fun ProfileTrace(route: RouteIndex, mini: Boolean) {
                         shape.moveTo(x,y)
                         fill.moveTo(x,y)
                         firstX = x
+                        lastBand = -1
                         single = Offset(x,y)
                     } else {
+                        val previous = route.points[i-1].ele
+                        val length = route.course.cumulative[i]-route.course.cumulative[i-1]
+                        val band = if (previous != null && length >= 1.0) gradeBand((p.ele-previous)/length) else -1
+                        if (band >= 0) {
+                            if (lastBand != band) bands[band].moveTo(lastX,lastY)
+                            bands[band].lineTo(x,y)
+                        }
+                        lastBand = band
                         shape.lineTo(x,y)
                         fill.lineTo(x,y)
                         single = null
                     }
                     lastX = x
+                    lastY = y
                 }
             }
             end()
@@ -91,6 +106,7 @@ private fun ProfileTrace(route: RouteIndex, mini: Boolean) {
                 }
                 drawPath(fill, wash)
                 drawPath(shape, line, style = stroke)
+                bands.forEachIndexed { i, path -> drawPath(path, Color(colors[i]), style = stroke) }
                 for (at in ys) drawCircle(line, 1.8.dp.toPx(), at)
                 for (x in breaks) drawLine(separator, Offset(x,0f),Offset(x,h),1.5.dp.toPx(),pathEffect = dash)
             }
