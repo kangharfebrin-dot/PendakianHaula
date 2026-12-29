@@ -49,6 +49,29 @@ class MapPlaneTest {
         }
     }
 
+    @Test fun followStartsSoftlyAndLocksToTheExactPositionWithoutTurningOrZooming() {
+        val p = MapPlane(Geo(-7.45,110.45), 15.7, -113.0, 512)
+        val target = p.at(-97.0, 230.0)
+        assertSame(p, p.towards(target, 0.0))
+        val mid = p.towards(target,.5)
+        assertEquals(-48.5, p.px(mid.center), 1e-5)
+        assertEquals(115.0, p.py(mid.center), 1e-5)
+        assertTrue(p.py(p.towards(target, .1).center) in .1..10.0)
+        val end = p.towards(target, 1.1)
+        assertEquals(target,end.center)
+        assertEquals(p.angle,end.angle,0.0)
+        assertEquals(p.zoom,end.zoom,0.0)
+    }
+
+    @Test fun cameraRejectsNoiseButFollowsMotionAtAllZoomLevels() {
+        val p = MapPlane(Geo(-7.45,110.45), 17.0, 110.0, 512)
+        val fiveMeters = p.at(5 / p.metersPerPixel(p.center), 0.0)
+        assertTrue(p.needsGpsPan(fiveMeters,4.0,2f))
+        assertFalse(p.needsGpsPan(fiveMeters,25.0,2f))
+        assertFalse(p.needsGpsPan(p.center,Double.NaN,2f))
+        assertTrue(p.copy(zoom = 10.0).needsGpsPan(p.at(80.0,0.0),48.0,3f))
+    }
+
     @Test fun invalidSamplesDoNotPoisonTheCamera() {
         val plane = MapPlane(start, 17.4, 0.0, 512)
         assertSame(plane, plane.transform(Double.NaN, 0.0, 1.0, 2.0))

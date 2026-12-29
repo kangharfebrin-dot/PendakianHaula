@@ -54,6 +54,23 @@ internal data class MapPlane(val center: Geo, val zoom: Double, val angle: Doubl
 
     fun pan(dx: Double, dy: Double) = transform(0.0, 0.0, dx, dy)
 
+    /** Ease in projected space, keeping the user's zoom and bearing intact. */
+    fun towards(target: Geo, fraction: Double): MapPlane {
+        if (fraction <= 0.0) return this
+        if (fraction >= 1.0) return copy(center = Geo(target.lat, target.lon))
+        val t = fraction * fraction * (3 - 2 * fraction)
+        return copy(center = geo(x + (tileX(target.lon, 0) - x) * t, y + (tileY(target.lat, 0) - y) * t))
+    }
+
+    /** Suppress camera jitter within a fraction of the reported uncertainty.
+     * The live marker, distance calculations and recorder still use the fix. */
+    fun needsGpsPan(p: Geo, accuracy: Double?, density: Float): Boolean {
+        val noise = accuracy?.takeIf { it.isFinite() && it > 0 }?.times(.32) ?: 3.0
+        val visual = metersPerPixel(p) * density * 1.5
+        val threshold = max(visual, noise).coerceIn(2.0, 12.0)
+        return distance(center,p) > threshold
+    }
+
     fun fits(p: Geo, w: Int, h: Int) =
         abs(px(p)) <= w * .34 && abs(py(p)) <= h * .27
 

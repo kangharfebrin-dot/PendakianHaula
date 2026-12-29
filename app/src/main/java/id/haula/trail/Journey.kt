@@ -44,8 +44,13 @@ fun Replay(id: String) {
                 Scene(lib.profile, other = paths, dark = card.luminance() < .4f),
                 Modifier.fillMaxSize().padding(end = panel, bottom = footer),
                 pts.first(), 14, pts, ready = { map = it },
-                onPan = player::stop, onContact = player::stop,
+                frame = MapFrame(DpSize(maxWidth,maxHeight),DpSize(maxWidth-panel,maxHeight-footer)),
+                onPan = player::freeCamera,
             )
+            if (player.playing && !player.following) {
+                Box(Modifier.fillMaxSize().padding(end = panel, bottom = footer).padding(start = 10.dp),
+                    contentAlignment = Alignment.CenterStart) { FollowPlayer(player) }
+            }
             val area = if (side) Modifier.align(Alignment.CenterEnd).width(panel).fillMaxHeight()
                 else Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(footer)
             Surface(area, color = card, shadowElevation = 6.dp) {

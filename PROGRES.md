@@ -1,6 +1,21 @@
-# Haula 3.3.0 • kode 11
+# Haula 3.4.0 • kode 12
 
-[APK bertanda tangan](out/Haula.apk) · [SHA-256](out/Haula.apk.sha256) · [48 gambar uji](out/pratinjau-3.3.0/index.html) · [35 fitur](docs/tracking/katalog.html)
+[Perubahan per fitur](docs/tracking/peta-gps-3.4.0.md)
+
+**97,191 MB** (97.191.311 byte). Turun 98.304 byte (0,101%) dari 3.3.0 kode 11.
+
+**163 dari 163 uji komputer lulus**, tanpa uji yang dilewati. Android Lint mencatat 0 kesalahan dan 31 peringatan. Pengujian antarmuka memakai data simulasi dan peta Indonesia di komputer.
+
+- **Pemutaran dan riwayat** mengikuti indikator sejak awal. Panah menunjukkan arah di dalam segmen yang sama. Geser atau putar peta untuk melihat sekitar selama simulasi. Tekan **Ikuti** untuk kembali.
+- **Peta** menggunakan ulang gambar dasar yang sudah tersedia ketika berganti skala atau halaman. Pembaruan titik GPS, lingkaran akurasi dan indikator putar dipisahkan dari gambar dasar. Tekan tombol informasi untuk melihat sumber.
+- **Bentang 3D** menampilkan perspektif berdasarkan elevasi wilayah. Lihat setapak, aliran air, puncak dan penanda yang tersedia. Skala tinggi awal 1×. **Ikhtisar** mempertahankan tampilan potongan medan.
+- **GPS** membedakan posisi terakhir dari posisi baru. Kamera mengabaikan gerakan kecil sesuai ketidakpastian posisi dan skala peta. Perekam mempertahankan data dan penyaringan yang ada.
+
+Pembaruan dari 3.3.0 ke 3.4.0 berhasil dipasang di Motorola Edge 60 Fusion. Pengujian fitur di HP belum dilakukan. Kelancaran peta, ketepatan GPS di bawah vegetasi, perekaman saat layar terkunci dan konsumsi baterai masih perlu diukur. [Hasil verifikasi](VERIFIKASI.md).
+
+# Arsip Haula 3.3.0 • kode 11
+
+Galeri lokal 3.3.0 di `out/pratinjau-3.3.0/index.html` · [35 fitur](docs/tracking/katalog.html)
 
 **97,290 MB** (97.289.615 byte). Turun 335.863 byte (0,344%) dari 3.2.1 kode 10.
 

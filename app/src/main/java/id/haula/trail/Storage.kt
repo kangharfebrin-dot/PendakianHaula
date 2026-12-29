@@ -259,6 +259,13 @@ class Store(val ctx: Context) {
 }
 
 class HaulaApp : Application() {
+    internal val baseTiles = TileBackdrop()
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        baseTiles.clear()
+    }
+
     val store by lazy { Store(this) }
 
     override fun onCreate() {

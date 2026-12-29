@@ -74,7 +74,7 @@ article section{margin:0 16px 17px}output{width:100%}.meta{justify-content:flex-
 <path d="M355 322Q453 251 360 217T430 139T385 56" stroke="#f8daab" stroke-width="3" stroke-dasharray="8 6"/><circle cx="385" cy="56" r="7" fill="#ffe896"/></svg>
 <div class="wrap"><nav><span class="brand">HAULA</span><a href="../../RENCANA-FITUR.md">Rencana lengkap ↗</a></nav>
 <h1>Fitur untuk pendakian</h1>
-<p>Haula 3.3.0 · Telusuri 10 prioritas dan 25 tambahan. Buka tiap fitur untuk melihat cara memakai, batas data dan rujukannya.</p>
+<p>Haula 3.4.0 · Telusuri 10 prioritas dan 25 tambahan. Buka tiap fitur untuk melihat cara memakai, batas data dan rujukannya.</p>
 </div></header>
 <main class="wrap">
 <div class="controls">
@@ -83,7 +83,7 @@ article section{margin:0 16px 17px}output{width:100%}.meta{justify-content:flex-
 <div class="filters">
 <label>Bidang<select id="group"><option value="">Semua bidang</option><option>GPS dan rekaman</option><option>Perjalanan</option><option>Peta dan medan</option><option>Jalur dan GPX</option><option>Peralatan dan riwayat</option></select></label>
 <label>Upaya<select id="level"><option value="">Semua tingkat</option><option>Ringan</option><option>Sedang</option><option>Besar</option></select></label>
-<label>Status 3.3.0<select id="status"><option value="">Semua status</option><option>Tersedia</option><option>Sebagian</option></select></label>
+<label>Status 3.4.0<select id="status"><option value="">Semua status</option><option>Tersedia</option><option>Sebagian</option></select></label>
 <label>Repositori atau dokumen<select id="source"><option value="">Semua sumber</option><option>GSUI5051/TrailScope</option><option>JulianFreu/footprints</option><option>OSMAndApp/OsmAnd</option><option>OpenTracksApp/OpenTracks</option><option>andreynovikov/trekarta</option><option>barbeau/gpstest</option><option>google/open-location-code</option><option>gpxstudio/gpx.studio</option><option>kylecorry31/Trail-Sense</option><option>rotadsr/web-gpx-library</option><option>Dokumentasi</option></select></label>
 </div></div>
 <div class="meta"><output id="count" aria-live="polite">35 dari 35 fitur</output><button id="toggle">Buka atau tutup rincian</button><button id="clear">Atur ulang</button></div>
@@ -130,7 +130,7 @@ article section{margin:0 16px 17px}output{width:100%}.meta{justify-content:flex-
 </section></details></article>
 <article id="P06" data-kind="P" data-level="Besar" data-group="Peta dan medan" data-source="Dokumentasi" data-status="Tersedia">
 <details><summary><span class="code">P06</span><span class="summary"><small>Peta dan medan <b> / </b> Besar</small><strong>Peta kemiringan medan dan peningkatan tampilan 3D</strong><span class="intro">Hitung kemiringan permukaan dari data medan bawaan dan sinkronkan sorotan dengan profil serta peta 3D.</span></span><span class="state">Tersedia</span></summary>
-<section><p class="note">Medan 3D menyediakan warna elevasi atau sudut medan, garis kontur, dan penajaman otomatis sesudah bergerak. Di layar padat dengan memori memadai, sisi panjang gambar bisa mencapai 2.560 piksel. Jarak sampel elevasi tetap.</p>
+<section><p class="note">Bentang menampilkan elevasi wilayah, sungai, setapak dan penanda dalam perspektif. Ikhtisar mempertahankan tampilan potongan medan. Medan 3D menyediakan warna elevasi atau sudut medan, garis kontur, dan penajaman otomatis sesudah bergerak. Di layar padat dengan memori memadai, sisi panjang gambar bisa mencapai 2.560 piksel. Jarak sampel elevasi tetap.</p>
 <h3>Rancangan</h3><p>Hitung per ubin sesuai resolusi sumber dan batasi ukuran cache. Gunakan indeks jalur yang sama untuk memilih titik di peta 3D dan grafik.</p>
 <h3>Cara menguji</h3><p>Bedakan kemiringan lereng dari kemiringan sepanjang GPX. Tandai area tanpa data dan hindari ketelitian semu saat diperbesar.</p>
 <h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/TerrainCamera.kt">TerrainCamera.kt</a> <a href="../../app/src/main/java/id/haula/trail/TerrainGrid.kt">TerrainGrid.kt</a> <a href="../../app/src/main/java/id/haula/trail/TerrainScene.kt">TerrainScene.kt</a> <a href="../../app/src/main/java/id/haula/trail/TerrainView.kt">TerrainView.kt</a> <a href="../../app/src/main/java/id/haula/trail/Relief.kt">Relief.kt</a> <a href="../../app/src/main/java/id/haula/trail/RouteIndex.kt">RouteIndex.kt</a></p>
@@ -258,7 +258,7 @@ article section{margin:0 16px 17px}output{width:100%}.meta{justify-content:flex-
 </section></details></article>
 <article id="B12" data-kind="B" data-level="Sedang" data-group="Peta dan medan" data-source="rotadsr/web-gpx-library|Dokumentasi" data-status="Tersedia">
 <details><summary><span class="code">B12</span><span class="summary"><small>Peta dan medan <b> / </b> Sedang</small><strong>Periksa batas akses di dekat GPX</strong><span class="intro">Tampilkan ruas sekitar GPX yang ditandai privat atau akses khusus tujuan. Bedakan atribut yang terpetakan dari izin pendakian aktual.</span></span><span class="state">Tersedia</span></summary>
-<section><p class="note">Periksa jalur offline menandai batas akses di sekitar GPX. Jarak antarjalan yang dekat dapat menghasilkan kandidat keliru. Selalu cek ketentuan pengelola.</p>
+<section><p class="note">Periksa jalur menandai batas akses di sekitar GPX. Jarak antarjalan yang dekat dapat menghasilkan kandidat keliru. Selalu cek ketentuan pengelola.</p>
 <h3>Rancangan</h3><p>Penyorotan Haula sudah melewati garis privat. Tambahkan panel inspeksi dan tanda khusus tanpa membuat ruas itu tampak sebagai jalur yang disarankan.</p>
 <h3>Cara menguji</h3><p>Jika jalan privat sejajar dengan GPX, jangan menyatakan pengguna melewatinya tanpa kecocokan yang jelas. Sediakan status “akses tidak diketahui” saat data kosong.</p>
 <h3>Bagian kode terkait</h3><p class="files"><a href="../../app/src/main/java/id/haula/trail/TrailSurvey.kt">TrailSurvey.kt</a> <a href="../../app/src/main/java/id/haula/trail/SurveyPanel.kt">SurveyPanel.kt</a> <a href="../../app/src/main/java/id/haula/trail/TrailLines.kt">TrailLines.kt</a> <a href="../../app/src/main/java/id/haula/trail/NationalMap.kt">NationalMap.kt</a> <a href="../../app/src/main/java/id/haula/trail/RouteExplorer.kt">RouteExplorer.kt</a> <a href="../../app/src/main/java/id/haula/trail/AlongRoute.kt">AlongRoute.kt</a></p>

@@ -68,13 +68,16 @@ internal fun ProfilePanel(
                         Glyph(I.TrendingUp, "Titik tertinggi") { select(chart.point(chart.highest.toDouble())) }
                     }
                     Glyph(I.SkipNext, "Akhir jalur") { select(chart.point(chart.last)) }
-                    Glyph(I.MyLocation, "Pusatkan titik terpilih") { pick(player.head.value) }
+                    Glyph(I.MyLocation, "Pusatkan titik terpilih") {
+                        if (playing) player.follow() else pick(player.head.value)
+                    }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (separate && chart.distance > 0) SpeedButton(player)
                     Sub(when {
                         chart.distance <= 0 -> "Tidak ada jarak untuk disimulasikan."
-                        playing -> "Simulasi jarak • ketuk peta untuk menjeda"
+                        playing && !player.following -> "Kamera bebas • ketuk Ikuti untuk kembali."
+                        playing -> "Kamera mengikuti jalur • geser untuk melihat sekitar."
                         else -> "Geser peta, cubit untuk zoom, putar dengan dua jari."
                     })
                 }
@@ -261,23 +264,22 @@ internal fun StopsPanel(route: RouteIndex, stops: List<Milestone>, sample: Route
         }
         if (source == 3) {
             val bends by rememberBends(route)
-            val data = bends
-            if (data == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-            else {
-                val list = if (ahead) data.filter { it.point.segment == sample.segment && it.point.along >= sample.along-.01 } else data
-                LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
-                    item {
-                        SwitchRow("Di depan dalam segmen ini",ahead) { ahead = it }
-                        Sub("Perubahan arah ≥55° pada garis GPX dalam ±20 m. Periksa persimpangan dan petunjuk setempat.",color = warn)
-                    }
-                    if (list.isEmpty()) item { Sub("Tidak ada belokan yang memenuhi kriteria.") }
-                    items(list) { corner ->
-                        val p = corner.point
-                        val info = "Segmen ${p.segment+1}  •  " + meters(p.at.ele)
-                        Item(corner.label + " " + num(abs(corner.angle),0) + "°",info,
-                            I.Route, trailDistance(p.along),Modifier.background(if (p.index == sample.index) soft else card,small)) {
-                            bend(p)
-                        }
+            val list = bends?.let { data ->
+                if (ahead) data.filter { it.point.segment == sample.segment && it.point.along >= sample.along-.01 } else data
+            }
+            LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
+                item {
+                    SwitchRow("Di depan dalam segmen ini",ahead) { ahead = it }
+                    Sub("Perubahan arah ≥55° pada garis GPX dalam ±20 m. Periksa persimpangan dan petunjuk setempat.",color = warn)
+                }
+                if (list == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                else if (list.isEmpty()) item { Sub("Tidak ada belokan yang memenuhi kriteria.") }
+                else items(list) { corner ->
+                    val p = corner.point
+                    val info = "Segmen ${p.segment+1}  •  " + meters(p.at.ele)
+                    Item(corner.label + " " + num(abs(corner.angle),0) + "°",info,
+                        I.Route, trailDistance(p.along),Modifier.background(if (p.index == sample.index) soft else card,small)) {
+                        bend(p)
                     }
                 }
             }
@@ -289,7 +291,7 @@ internal fun StopsPanel(route: RouteIndex, stops: List<Milestone>, sample: Route
                 item {
                     SwitchRow("Di depan dalam segmen ini",ahead) { ahead = it }
                     Sub("${visible.size} titik dalam ${if (source == 0) 100 else 500} m dari jalur. Jarak dihitung dari awal.")
-                    if (source == 1) Sub("Data OSM. Akses dan ketersediaan air belum dikonfirmasi.",color = warn)
+                    if (source == 1) Sub("Akses dan ketersediaan air belum dikonfirmasi.",color = warn)
                 }
                 if (all == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
                 else if (visible.isEmpty()) item {

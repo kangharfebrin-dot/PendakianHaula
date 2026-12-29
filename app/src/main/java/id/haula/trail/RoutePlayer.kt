@@ -21,6 +21,8 @@ internal class RoutePlayer(initial: RouteSample, speed: Int = 1) {
         private set
     var playing by mutableStateOf(false)
         private set
+    var following by mutableStateOf(true)
+        private set
     var rate by mutableIntStateOf(speed)
     private var map: HaulaMap? = null
     private var trace: List<Geo>? = null
@@ -33,12 +35,26 @@ internal class RoutePlayer(initial: RouteSample, speed: Int = 1) {
     }
 
     fun stop() {
+        map?.finishFollow()
         playing = false
         readout = head.value
     }
 
     fun toggle() {
-        if (playing) stop() else playing = true
+        if (playing) stop() else {
+            playing = true
+            follow()
+        }
+    }
+
+    fun freeCamera() {
+        following = false
+        map?.finishFollow()
+    }
+
+    fun follow() {
+        map?.startFollow()
+        following = true
     }
 
     fun seek(sample: RouteSample) {
@@ -58,7 +74,7 @@ internal class RoutePlayer(initial: RouteSample, speed: Int = 1) {
                     else 64 * view.resources.displayMetrics.density * view.plane.metersPerPixel(clock.point.at) / maxOf(1.0,playRates[rate])
                 val next = clock.frame(frame, playRates[rate], limit)
                 head.value = next
-                view?.playhead(next, trace, follow = true)
+                view?.playhead(next, trace, follow = following, frame = frame, heading = clock.heading())
                 if (lastText == 0L || frame - lastText >= 120_000_000L ||
                     next.segment != readout.segment || clock.done) {
                     lastText = frame
@@ -99,6 +115,18 @@ internal fun rememberPlayer(route: RouteIndex, initial: Double, map: HaulaMap?,
         if (player.playing) player.run(PlaybackClock(route, part, player.head.value))
     }
     return player
+}
+
+@Composable
+internal fun FollowPlayer(player: RoutePlayer) {
+    FilledTonalButton(onClick = player::follow,
+        modifier = Modifier.heightIn(min = 48.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp),
+        colors = ButtonDefaults.filledTonalButtonColors(containerColor = card, contentColor = accent)) {
+        Ic(I.MyLocation, accent, 19, "Ikuti indikator")
+        Spacer(Modifier.width(6.dp))
+        Txt("Ikuti", 13, accent, bold)
+    }
 }
 
 @Composable

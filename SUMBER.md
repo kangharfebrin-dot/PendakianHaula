@@ -1,5 +1,18 @@
 # Sumber dan batas penggunaan Haula
 
+## Peta, kamera, GPS dan medan 3.4.0
+
+Tinjauan baca-saja. Perilaku baru dikembangkan dalam Kotlin Haula. Tidak ada paket baru, layanan daring, kode eksternal yang disalin ke aplikasi, citra satelit atau data elevasi tambahan. [Rincian menurut fitur](docs/tracking/peta-gps-3.4.0.md).
+
+| Rujukan | Penerapan dan batas |
+| --- | --- |
+| [Mapbox Navigation Camera](https://docs.mapbox.com/android/navigation/guides/ui-components/camera/) | Acuan perilaku kamera mengikuti objek dan kendali bebas. Pemutar Haula memakai jam tampilan dan proyeksi peta lokal. SDK Mapbox tidak disertakan. |
+| [Mapsforge 0.25.0, TileLayer](https://github.com/mapsforge/mapsforge/blob/0.25.0/mapsforge-map/src/main/java/org/mapsforge/map/layer/TileLayer.java) dan [MapWorkerPool](https://github.com/mapsforge/mapsforge/blob/0.25.0/mapsforge-map/src/main/java/org/mapsforge/map/layer/renderer/MapWorkerPool.java) | Pustaka yang sudah ada, LGPL dengan pengecualian Mapsforge. Pemeriksaan alur gambar ulang, referensi bitmap dan penggunaan ubin tingkat lain. Gambar sementara tidak menandai permintaan detail asli sebagai selesai. |
+| [MapLibre GL JS, Terrain](https://github.com/maplibre/maplibre-gl-js/blob/main/src/render/terrain.ts), [DEMData](https://github.com/maplibre/maplibre-gl-js/blob/main/src/data/dem_data.ts) dan [contoh 3D](https://maplibre.org/maplibre-gl-js/docs/examples/3d-terrain/) | Referensi konsep model elevasi digital, perspektif dan kesinambungan antarubin. Proyek berlisensi BSD-3-Clause. Haula mempertahankan pembaca DEM dan perender lokal sendiri. |
+| [Android Location](https://developer.android.com/reference/android/location/Location), [GnssStatus](https://developer.android.com/reference/android/location/GnssStatus) dan [GPSTest](https://github.com/barbeau/gpstest/blob/master/ACCURACY.md) | Waktu monotonik untuk umur sampel, estimasi akurasi horizontal, satelit terlihat dan terpakai. Pengukuran galat sebenarnya memerlukan titik acuan. GPSTest berlisensi Apache-2.0. |
+| [Trail Sense, Paths](https://github.com/kylecorry31/Trail-Sense/blob/main/site/src/user-guide/guide_tool_paths.md) dan [OpenTracks](https://github.com/OpenTracksApp/OpenTracks) | Pembanding interaksi jejak pribadi dan peninjauan aktivitas. Referensi MIT dan Apache-2.0. Fitur rekaman dan GPX Haula berjalan terpisah dari kamera. |
+| [Ketentuan atribusi peta interaktif](https://osmfoundation.org/wiki/Licence/Attribution_Guidelines#Interactive_maps) dan [asal data elevasi](https://github.com/tilezen/joerd/blob/master/docs/attribution.md) | Kredit awal OpenStreetMap tetap tampil lebih dari lima detik. Tombol informasi membuka Tentang Haula dengan kredit sumber, ODbL dan lisensi yang disertakan. |
+
 ## Riset fitur 3.3.0
 
 Riset ini meninjau perilaku aplikasi dan dokumentasi publik secara baca-saja. Implementasi 3.3.0 ditulis dalam proyek ini. Tidak ada paket baru, aplikasi pembanding yang dijalankan, kode vendor yang disalin atau pengiriman data pribadi. Rincian per fitur tercantum pada [katalog](docs/tracking/katalog.html) dan [catatan rujukan serta lisensi](docs/tracking/RISET.md).

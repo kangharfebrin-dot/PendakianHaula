@@ -29,7 +29,7 @@ fun NearbyList(p: Peak) {
     Section("Sekitar puncak")
     Panel {
         Sub(
-            "Radius 10 km • Perkiraan dari nama dan kategori OSM. Bisa berada di jalur lain. Nama basecamp belum tentu pos resmi."
+            "Radius 10 km • Perkiraan dari nama dan kategori. Bisa berada di jalur lain. Nama basecamp belum tentu pos resmi."
         )
         Choices(types, filter) { filter = it }
         if (shown.isEmpty()) Sub("Tidak ada penanda yang tercatat untuk kategori ini.")

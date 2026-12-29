@@ -6,6 +6,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mapsforge.map.android.graphics.AndroidGraphicFactory
+import org.mapsforge.map.layer.queue.Job
 import org.mapsforge.core.model.Point
 import org.mapsforge.core.model.Tag
 import org.mapsforge.core.model.Tile
@@ -19,6 +21,65 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [34], qualifiers = "w390dp-h820dp-port-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MapDetailsTest {
+    @Test fun movingGpsDoesNotInvalidateTilesButRoutesAndStylesDo() {
+        val scene = Scene(position = Geo(-7.46,110.44),accuracy = 4.0)
+        val live = scene.copy(position = Geo(-7.451,110.43),accuracy = 28.0,
+            off = true,lastKnown = true,rings = true)
+        assertTrue(scene.sameLayers(live))
+        assertTrue(live.sameLayers(scene.copy(position = null)))
+        assertFalse(scene.sameLayers(live.copy(path = listOf(live.position!!))))
+        assertFalse(scene.sameLayers(live.copy(dark = true)))
+        assertFalse(scene.sameLayers(live.copy(profile = scene.profile.copy(showContours = !scene.profile.showContours))))
+    }
+
+    @Test fun zoomOutReusesAllQuadrantsWithoutMaskingNativeJobsOrRetainingOverlays() {
+        RuntimeEnvironment.getApplication()
+        val graphics = AndroidGraphicFactory.INSTANCE
+        val size = 257
+        val cover = TileBackdrop(size*size*4L*4)
+        val cache = ViewportTileCache(cover)
+        val root = Tile(3,4,8,size)
+        val job = Job(root,false)
+        val origin = Point(3.0*size,4.0*size)
+        val output = graphics.createBitmap(size,size,true)
+        val bitmap = AndroidGraphicFactory.getBitmap(output)
+        val canvas = graphics.createCanvas()
+        canvas.setBitmap(output)
+        try {
+            val colors = intArrayOf(0xffff0000.toInt(),0xff00ff00.toInt(),0xff0000ff.toInt(),-1)
+            cache.beginFrame(9)
+            for (i in 0..3) {
+                val tile = Tile(6+i%2,8+i/2,9,size)
+                val child = Job(tile,false)
+                val image = graphics.createTileBitmap(size,false)
+                AndroidGraphicFactory.getBitmap(image).eraseColor(colors[i])
+                cache.put(child,image)
+                image.decrementRefCount()
+                checkNotNull(cache.getImmediately(child)).decrementRefCount()
+            }
+            cache.purge()
+            cache.beginFrame(8)
+            assertNull(cache.getImmediately(job))
+            cache.fillGaps(canvas,origin)
+            assertFalse(cache.containsKey(job))
+            for (i in 0..3) assertEquals(colors[i],bitmap.getPixel(40+150*(i%2),40+150*(i/2)))
+            for (i in 0 until size) assertNotEquals(0,bitmap.getPixel(i,128))
+            val fill = graphics.createTileBitmap(size,false)
+            AndroidGraphicFactory.getBitmap(fill).eraseColor(-1)
+            cover.retain(root,fill)
+            fill.decrementRefCount()
+            assertTrue(cover.draw(canvas,root,origin))
+            assertEquals(-1,bitmap.getPixel(13,13))
+            cover.clear()
+            assertFalse(cover.draw(canvas,root,origin))
+        } finally {
+            cache.destroy()
+            cover.clear()
+            canvas.destroy()
+            output.decrementRefCount()
+        }
+    }
+
     @Test fun inspectStepsBridgeAndAccessAcrossTileSeamsInBothPalettes() {
         for (z in listOf(16,19)) {
             val plane = MapPlane(Geo(0.0,0.0),z.toDouble(),0.0,256)
@@ -67,6 +128,84 @@ class MapDetailsTest {
                 bitmap.recycle()
             }
         }
+    }
+
+    @Test fun landscapeUsesLocalHeightsAndClipsPathsAndWaterAtRealCoordinates() {
+        val app = RuntimeEnvironment.getApplication()
+        val terrain = requireNotNull(app.store.terrain)
+        val p = Geo(-7.454,110.44)
+        val a = p.copy(lon=110.38)
+        val b = p.copy(lon=110.50)
+        val grid = TerrainScene(terrain,p,2400.0,listOf(a,b),surroundings=true)
+        val centre = grid.surface(listOf(p.copy(ele=9999.0))).single()
+        assertEquals(terrain.surfaceHeight(p)!!,centre[2].toDouble(),.01)
+        assertTrue(grid.surface(listOf(a,b)).size>50)
+        assertTrue(grid.surface(listOf(a,b.copy(start=true))).isEmpty())
+        val data = MapReadResult()
+        fun way(vararg tags: Tag) = Way(0,tags.toList(),arrayOf(arrayOf(a.ll(),b.ll())),null)
+        data.ways.add(way(Tag("highway","path"),Tag("access","private")))
+        data.ways.add(way(Tag("waterway","stream")))
+        val layers = grid.details(emptyList(), listOf(Pin("Pusat",p)),{ data })
+        assertTrue(layers.paths.isEmpty())
+        assertTrue(layers.streams.size>50)
+        assertEquals(1,layers.streams.count { it[3] == 1f })
+        assertEquals("Pusat",layers.names.single().first)
+        val actual = grid.readDetails(app.assets,emptyList(),emptyList())
+        println("3D real map, water points ${actual.streams.size}, path points ${actual.paths.size}")
+        assertTrue(actual.paths.isNotEmpty())
+        assertTrue(actual.streams.isNotEmpty())
+        val size = TerrainRaster(512,560)
+        val ortho = grid.render(TerrainPose(),1f,size)
+        val perspective = grid.render(TerrainPose(),1f,size,landscape=true)
+        val mapped = grid.render(TerrainPose(),1f,size,landscape=true,details=actual)
+        assertFalse(perspective.sameAs(ortho))
+        assertFalse(perspective.sameAs(mapped))
+        val pixels = IntArray(size.width*size.height)
+        mapped.getPixels(pixels,0,size.width,0,0,size.width,size.height)
+        assertTrue(pixels.count { it != 0 } > pixels.size*.78)
+        assertTrue(pixels.count { it == 0xffed5118.toInt() } > 30)
+        for (image in listOf(ortho,perspective,mapped)) image.recycle()
+    }
+
+    @Test fun realLandscapesRemainDistinctAndReachHighResolutionInFiveRegions() {
+        val app = RuntimeEnvironment.getApplication()
+        val terrain = requireNotNull(app.store.terrain)
+        val places = listOf(Geo(-7.62738,111.1943),Geo(-8.42,116.46),Geo(-.9,100.4),
+            Geo(-4.08,137.18),Geo(1.5,124.8))
+        val hashes = mutableSetOf<Int>()
+        for (place in places) {
+            val scene = TerrainScene(terrain,place,3500.0,emptyList(),surroundings=true)
+            val point = scene.surface(listOf(place)).single()
+            assertEquals(terrain.surfaceHeight(place)!!,point[2].toDouble(),.01)
+            val frame = scene.render(TerrainPose(),1f,TerrainRaster(300,340),landscape=true)
+            val pixels = IntArray(300*340)
+            frame.getPixels(pixels,0,300,0,0,300,340)
+            hashes.add(pixels.contentHashCode())
+            frame.recycle()
+        }
+        assertEquals(places.size,hashes.size)
+        val scene = TerrainScene(terrain,places.first(),3500.0,emptyList(),surroundings=true)
+        val labels = scene.readDetails(app.assets,emptyList(),emptyList())
+        val times = mutableListOf<Long>()
+        val fast = TerrainRaster.fit(1220,1590,true,1.25f,true)
+        for (i in 0..10) {
+            val before = System.nanoTime()
+            val view = scene.render(TerrainPose(i*4f-50f,38f,1.25f),1f,fast,landscape=true,details=labels)
+            if (i >= 2) times.add(System.nanoTime()-before)
+            view.recycle()
+        }
+        val full = TerrainRaster.fit(1220,1590,false,1.25f,true)
+        val before = System.nanoTime()
+        val hd = scene.render(TerrainPose(-10f,38f,1.25f),1f,full,landscape=true,details=labels)
+        val elapsed = System.nanoTime()-before
+        println("3D landscape ${hd.width} x ${hd.height}, preview median ${times.sorted()[4]/1e6} ms, settled ${elapsed/1e6} ms")
+        assertTrue(hd.width >= 1220 && hd.height >= 1590)
+        System.getProperty("haula.screens")?.let { folder ->
+            val dir = java.io.File(folder)
+            dir.mkdirs()
+            java.io.File(dir,"bentang-hd.png").outputStream().use { hd.compress(Bitmap.CompressFormat.PNG,100,it) }
+        }
+        hd.recycle()
     }
 
     @Test fun ringsMatchLocalDistanceAndTiltedTerrainCanReturnToTheSameFrame() {

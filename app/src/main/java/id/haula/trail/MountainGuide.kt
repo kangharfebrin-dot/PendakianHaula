@@ -55,6 +55,6 @@ fun MountainGuide(p: Peak) {
         Cap("Registrasi & kontak")
         Txt(guide.contact,14)
         Sub(guide.source + " • sumber ditinjau 23 Des 2026")
-        Sub("Ringkasan offline. Konfirmasi pembukaan dan aturan langsung ke pengelola. Jarak antarpos dari GPX tersedia jika ada waypoint.",color=warn)
+        Sub("Konfirmasi pembukaan dan aturan langsung ke pengelola. Jarak antarpos dari GPX tersedia jika ada waypoint.",color=warn)
     }
 }

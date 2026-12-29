@@ -38,13 +38,7 @@ fun Home() {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Brand()
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(9.dp),
-            ) {
-                Tag("Offline", accent, soft)
-                Glyph(I.Settings, "Pengaturan", card) { v.push(Screen.SETTINGS) }
-            }
+            Glyph(I.Settings, "Pengaturan", card) { v.push(Screen.SETTINGS) }
         }
         Box(Modifier.fillMaxWidth().heightIn(min = 247.dp).clip(jumbo).background(Deep)) {
             Landscape(Modifier.matchParentSize())
@@ -216,7 +210,7 @@ fun PeaksPage() {
             Choices(listOf("Semua (${all.size})", "Ingin didaki", "Pernah dicapai"), filter) {
                 filter = it
             }
-            Sub("Titik peta OSM • Cek izin dan kondisi terkini sebelum berangkat.")
+            Sub("Cek izin dan kondisi terkini sebelum berangkat.")
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(bottom = 24.dp),
@@ -270,7 +264,7 @@ fun PeakPage(key: String) {
             }
         }
         Panel {
-            Metrics((if (p.at.ele == null) "Est. medan" else "Elevasi OSM") to meters(height), "Koordinat" to coords(p.at))
+            Metrics((if (p.at.ele == null) "Est. medan" else "Elevasi peta") to meters(height), "Koordinat" to coords(p.at))
             if (p.access != "") Item("Referensi jalur", p.access, I.Route)
             if (p.notes != "") Sub(p.notes)
         }
@@ -298,7 +292,7 @@ fun SourcePanel(plan: Plan) {
         Cap("Rujukan checklist")
         Txt(ref.label, 15, ink, bold)
         Sub(ref.notice)
-        Sub("Diakses 23 Des 2026 • Ringkasan offline, dapat berubah.")
+        Sub("Diperiksa 23 Des 2026 • Ketentuan dapat berubah.")
         androidx.compose.foundation.text.selection.SelectionContainer { Sub(ref.url) }
     }
 }

@@ -25,6 +25,14 @@ internal class PlaybackClock(
     val done get() = point.index >= finish.index
     private var end = boundary()
 
+    /** Use a short, symmetric window measured along this leg. Coincident
+     * points and breaks must never imply a made-up direction of travel. */
+    fun heading(): Double? {
+        val before = route.at(max(first.along,point.along-8.0),point.segment).at
+        val after = route.at(min(finish.along,point.along+8.0),point.segment).at
+        return if (distance(before,after) < .5) null else bearing(before,after)
+    }
+
     private fun boundary() = if (point.segment == finish.segment) finish
         else route.point(route.end(point.segment).toDouble())
 

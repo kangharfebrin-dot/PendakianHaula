@@ -70,7 +70,7 @@ internal fun AlongRoutePanel(trail: Trail) {
             Sub("Tidak ada lokasi tercatat dalam pilihan ini. Coba jarak atau kategori lain.")
             return@Panel
         }
-        Sub("Data OpenStreetMap. Titik bisa berada di jalur lain. Akses dan kondisi air perlu diperiksa.", color = warn)
+        Sub("Titik bisa berada di jalur lain. Akses dan kondisi air perlu diperiksa.", color = warn)
         Sub("Urutan mengikuti arah rute. Jarak dari awal mengabaikan celah antarsegmen. Ketuk lokasi untuk melihatnya di peta.")
         val split = remember(trail.points) { (1 until trail.points.size).any { trail.points[it].start } }
         results.take(limit).forEach { stop ->

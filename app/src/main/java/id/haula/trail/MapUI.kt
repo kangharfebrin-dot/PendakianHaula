@@ -63,7 +63,6 @@ fun MapSurface(
     inspect: ((Geo) -> Boolean)? = null,
     heading: Boolean = false,
     onTurn: () -> Unit = {},
-    onContact: () -> Unit = {},
     ready: (HaulaMap) -> Unit = {},
 ) {
     val v = hub
@@ -82,7 +81,7 @@ fun MapSurface(
                     problem = failure
                     if (!camera.attach(this)) {
                         move(initial, zoom)
-                        if (fitInitially && fit.isNotEmpty() && !(follow && scene.position != null)) fitOnLoad(fit)
+                        if (fitInitially && fit.isNotEmpty() && !(follow && scene.position != null && !scene.lastKnown)) fitOnLoad(fit)
                     }
                     ready(this)
                 }
@@ -101,7 +100,6 @@ fun MapSurface(
                 map.setScene(scene)
                 map.onMove = onPan
                 map.onTurn = onTurn
-                map.onContact = onContact
                 map.onHold = { at -> if (hold != null) hold(at) else v.push(Screen.PIN, at = at) }
                 map.onSelect = { p, pin, peak ->
                     when {
@@ -124,15 +122,12 @@ fun MapSurface(
             val dx = frame?.let { (it.canvas.width - it.visible.width).value * .5f } ?: 0f
             view.scaleMargins((scaleLeft + dx) * density, (bottomSpace + 24 + dy) * density)
         }
-        HeadingEffect(handle, heading, scene.position)
+        HeadingEffect(handle, heading, scene.position.takeUnless { scene.lastKnown })
         if (!heading) handle?.let { NorthButton(it, scene.previewTools, topSpace) }
-        LaunchedEffect(handle, scene.position?.lat, scene.position?.lon, follow) {
+        LaunchedEffect(handle, scene.position?.lat, scene.position?.lon, follow, scene.lastKnown) {
             val map = handle ?: return@LaunchedEffect
             val p = scene.position ?: return@LaunchedEffect
-            if (follow && (!followed || distance(map.centerPoint, p) > 3.0)) {
-                map.move(p, if (!followed && map.level < 14) 14 else null)
-                followed = true
-            }
+            if (follow && !scene.lastKnown && map.centerGps(p,!followed,scene.accuracy)) followed = true
         }
         if (!simple && zoomButtons) {
             Column(
@@ -149,16 +144,31 @@ fun MapSurface(
                     }
             }
         }
-        Box(
-            Modifier.align(Alignment.BottomStart)
-                .padding(bottom = bottomSpace.dp, start = 8.dp)
-                .background(white.copy(.87f), pill)
-                .padding(horizontal = 6.dp, vertical = 3.dp)
-        ) {
-            Txt("© OpenStreetMap contributors · Mapzen", 9, Deep)
-        }
+        MapCredit(bottomSpace)
         if (problem != null)
             Box(Modifier.align(Alignment.Center).background(card)) { Note(problem!!, true) }
+    }
+}
+
+/** Keep the source legible initially and permanently accessible from the map. */
+@Composable
+internal fun BoxScope.MapCredit(bottomSpace: Int) {
+    val v = hub
+    var expanded by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        delay(5_500)
+        expanded = false
+    }
+    Box(Modifier.align(Alignment.BottomStart)
+        .padding(bottom = (bottomSpace - 10).coerceAtLeast(0).dp)
+        .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
+        .clickable(onClickLabel = "Sumber dan lisensi peta") { v.push(Screen.ABOUT) },
+        contentAlignment = Alignment.CenterStart) {
+        Row(Modifier.padding(start = 8.dp).background(white.copy(.94f), pill)
+            .padding(horizontal = 5.dp, vertical = 3.dp),verticalAlignment = Alignment.CenterVertically) {
+            Ic(I.Info,Deep,17,"Sumber dan lisensi peta")
+            if (expanded) Txt(" © OpenStreetMap",11,Deep,bold)
+        }
     }
 }
 
@@ -338,7 +348,7 @@ fun MapPage(d: Destination) {
             }
         }
         fun terrain() {
-            v.push(Screen.TERRAIN, id = t?.id.orEmpty(), extra = t?.name.orEmpty(), at = map?.centerPoint)
+            v.push(Screen.TERRAIN, id = t?.id ?: h?.id.orEmpty(), extra = "Pusat peta", at = map?.centerPoint)
         }
         fun mark() { map?.centerPoint?.let { v.push(Screen.PIN, at = it) } }
         if (compact) {
@@ -380,11 +390,22 @@ fun MapPage(d: Destination) {
                 locate()
             }
         }
-        if ((follow && scene.position == null) || scene.lastKnown)
-            Box(Modifier.align(Alignment.TopCenter).padding(top = 78.dp)) {
-                Tag(if (active && scene.position != null) "Posisi terakhir • " + dateText(scene.position.time,"HH:mm:ss")
-                    else if (active) live.status else search.message, Deep, Lime)
+        if (follow || scene.lastKnown) {
+            val status = when {
+                scene.lastKnown && scene.position != null -> if (active)
+                    "Posisi terakhir • " + dateText(scene.position.time, "HH:mm:ss")
+                    else "Posisi terakhir • ${search.ageSeconds} dtk lalu"
+                scene.position == null && active -> live.status
+                scene.position == null -> search.message
+                else -> "GPS ±" + meters(scene.accuracy)
             }
+            Box(Modifier.align(Alignment.TopCenter).padding(top = if (expanded) 8.dp else 70.dp)
+                .clip(pill).clickable(onClickLabel = "Diagnostik GPS") { v.push(Screen.DEVICE) }
+                .heightIn(min = 44.dp),contentAlignment = Alignment.Center) {
+                if (scene.lastKnown || scene.position == null) Tag(status,Deep,Lime)
+                else Tag(status,white,Pine)
+            }
+        }
         if (!expanded) Row(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -470,7 +491,7 @@ fun LayerDialog(guides: Boolean? = null, setGuides: (Boolean) -> Unit = {},
                     MapLegend(p.nightMap || card.luminance() < .45f)
                     Sub("Geser dengan satu jari. Cubit dan putar dengan dua jari. Ketuk panah merah untuk kembali ke utara. Ketuk dua kali lalu geser untuk zoom satu jari.")
                     Sub("Palang cokelat menandai tangga. Garis ganda biru menandai jembatan. Periksa akses secara langsung, termasuk saat tidak ada keterangan peta.")
-                    Sub("Peta Indonesia offline. Perbesar untuk melihat jalur, anak sungai dan jalan kecil di area pendakian terpilih. Cakupan bangunan dan jalan lain terbatas.")
+                    Sub("Perbesar untuk melihat setapak, anak sungai dan jalan kecil. Detail tiap wilayah berbeda.")
                 }
                 if (quality != null) {
                     SwitchRow("Akurasi rekaman",showQuality,"Ganti warna jalur dengan estimasi akurasi posisi dari HP.",setQuality)
@@ -503,7 +524,7 @@ fun LayerDialog(guides: Boolean? = null, setGuides: (Boolean) -> Unit = {},
                 SwitchRow("Puncak", p.showPeaks, "Nama dan elevasi jika tercatat di katalog.") {
                     db.editProfile { old -> old.copy(showPeaks = it) }
                 }
-                SwitchRow("Lokasi pendakian", p.showPlaces, "Pos, kemah dan air dari OSM saat diperbesar. Periksa di lapangan.") {
+                SwitchRow("Lokasi pendakian", p.showPlaces, "Pos, tempat kemah dan sumber air saat diperbesar. Cek kondisi di lapangan.") {
                     db.editProfile { old -> old.copy(showPlaces = it) }
                 }
                 SwitchRow("Titik saya dan GPX", p.showPins) {

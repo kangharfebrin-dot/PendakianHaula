@@ -1,6 +1,41 @@
-# Haula 3.3.0 • kode 11
+# Haula 3.4.0 • kode 12
 
-[APK bertanda tangan](out/Haula.apk) · [SHA-256](out/Haula.apk.sha256) · [48 gambar uji](out/pratinjau-3.3.0/index.html) · [35 fitur](docs/tracking/katalog.html)
+[Perubahan per fitur](docs/tracking/peta-gps-3.4.0.md)
+
+**97,191 MB** (97.191.311 byte). Turun 98.304 byte (0,101%) dari 3.3.0 kode 11.
+
+**163 dari 163 uji komputer lulus**, tanpa uji yang dilewati. Android Lint mencatat 0 kesalahan dan 31 peringatan. Pengujian antarmuka memakai data simulasi dan peta Indonesia di komputer.
+
+## Pemeriksaan rilis
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| Identitas | id.haula.trail · versi 3.4.0 · kode 12 |
+| SHA-256 APK | **95ae0faf41d6546b788ed4d1675715930259ec31bc2ca7894ab0e49c7eacf144** |
+| APK 3.3.0 → 3.4.0 | 97.289.615 → 97.191.311 byte |
+| Peta nasional | 61.610.476 byte, identik, tetap dapat dibaca langsung |
+| Medan | 32.037.796 byte, identik, tetap dapat dibaca langsung |
+| Integritas | 166 aset diperiksa, 9 klip FLAC dan font sama |
+| Pembaruan | Sertifikat sama, izin sama, tanpa izin INTERNET. Skema Room tidak berubah |
+| Paket uji | Berhasil dibuat tanpa instalasi |
+
+Kompresi tambahan hanya berlaku pada entri ZIP yang sudah dikompresi. Pemeriksaan membandingkan isi tiap entri, tanda tangan kedua APK, izin dan penyelarasan. Peta dan elevasi tetap disimpan tanpa kompresi ZIP. Pembaca Kotlin memverifikasi kecocokan 93.786.558 byte peta setelah dekompresi. Detail geografis tidak dikurangi untuk mencapai ukuran ini.
+
+## Bukti di komputer
+
+- Pemeriksaan **data nasional** pada 548.249 bagian jalur membandingkan 7.577.795 titik serta titik tengah antarsampel. Seluruh 14.606.914 hasil elevasi cocok dengan data acuan tanpa sampel kosong. Ini mengukur konsistensi arsip, sedangkan ketepatan terhadap kondisi lapangan perlu diuji tersendiri.
+- Selama **pemutaran**, kamera mengikuti posisi yang diinterpolasi untuk simulasi maupun putar ulang. Saat digeser, kamera tetap di tempat pilihan dan jarak pemutaran terus bertambah. Pemeriksaan meliputi kembali ke indikator, jeda eksplisit, kecepatan, layar penuh dan pergantian segmen. Riwayat dan GPX sumber diperiksa sesudahnya.
+- Uji **peta** mencakup penggunaan ulang bagian gambar saat memperkecil peta, pengisian area kosong, penggunaan tombol informasi, peta malam, rotasi dan pemisahan pembaruan GPS dari lapisan dasar. Setelah kamera kembali mengikuti indikator pada layar penuh, pemeriksaan kolom tepi kiri dan kanan menemukan 47 dan 22 dari 650 piksel mendekati warna latar. Saat putar ulang, nilainya 1 dan 5 dari 298 piksel. Warna medan yang mirip latar juga dapat terhitung. Tidak terlihat pita kosong pada kedua contoh akhir.
+- Pada halaman Peta, simulasi **GPS Android** memakai posisi simpanan lalu pembacaan baru, menampilkan akurasi dan membuka Diagnostik tanpa membuat rekaman. Pada dashboard, skenario sintetis mencakup goyangan, posisi kedaluwarsa, pemulihan, geser manual dan kembali mengikuti saat merekam. Warna titik diperiksa di piksel posisi hasil pembacaan. Tidak ada koordinat pribadi dalam bahan uji.
+- Uji **Bentang 3D** membandingkan tinggi di pusat dengan pembaca elevasi dan hasil render di lima wilayah. Uji lain memeriksa jalur yang melintasi batas area, celah antarsegmen, akses privat, aliran air dan setapak nyata, pergantian Ikhtisar, zoom, kontur dan lereng. Sampel pengukuran terpisah di komputer menghasilkan median 25,6 ms untuk sembilan pratinjau sesudah dua pemanasan. Satu gambar 1.401 × 1.826 piksel selesai dalam 197,4 ms. Pada pengujian bersamaan dengan build, median pratinjau 35,4 ms dan satu gambar akhir 254,6 ms. Perbedaan beban komputer memengaruhi waktu. Angka ini mengukur pemrosesan gambar di komputer. FPS di HP masih perlu diukur.
+
+## Batas
+
+Pembaruan dari 3.3.0 ke 3.4.0 berhasil dipasang di Motorola Edge 60 Fusion. SHA-256 APK terpasang cocok dengan berkas rilis. Waktu pemasangan pertama dan direktori data aplikasi tetap sama. Isi data pengguna tidak diperiksa. Pengujian fitur di HP belum dilakukan. Kelancaran peta, ketepatan GPS di bawah vegetasi, perekaman saat layar terkunci dan konsumsi baterai masih perlu diukur. Medan menggunakan sampel elevasi wilayah dan pewarnaan menurut tinggi atau lereng. Tidak ada citra satelit baru. Area yang belum pernah dibuka masih dapat membutuhkan waktu baca. Uji tidak menjamin seluruh gerakan di setiap perangkat bebas jeda.
+
+# Arsip Haula 3.3.0 • kode 11
+
+Galeri lokal 3.3.0 di `out/pratinjau-3.3.0/index.html` · [35 fitur](docs/tracking/katalog.html)
 
 **97,290 MB** (97.289.615 byte). Turun 335.863 byte (0,344%) dari 3.2.1 kode 10.
 

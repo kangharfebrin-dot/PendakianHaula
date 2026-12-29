@@ -61,8 +61,8 @@ fun FindPlaces() {
     }
     Field("Cari nama atau jenis lokasi", query) { query = it }
     Choices(types, kind) { kind = it }
-    Sub("Urut dari pusat peta terakhir. Lokasi OSM dapat berubah. Cek akses dan keamanan air di lapangan.")
-    if (all == null) Sub("Membaca lokasi offline…")
+    Sub("Urut dari pusat peta terakhir. Cek akses dan keamanan air di lapangan.")
+    if (all == null) Sub("Mencari lokasi…")
     else Sub("${found.size} lokasi")
     LazyColumn(verticalArrangement = gap, contentPadding = PaddingValues(bottom = 20.dp)) {
         items(found, key = { it.first.id }) { (p, dist) ->

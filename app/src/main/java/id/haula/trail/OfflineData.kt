@@ -224,13 +224,15 @@ class Terrain internal constructor(private val src: AssetSlice) : Closeable {
 
     /** The 3D renderer keeps sub-metre interpolation until rasterisation.
      * Leave legacy numerical outputs and recorded elevations unchanged. */
-    internal fun surfaceHeight(p: Geo, seamless: Boolean = true): Double? {
-        for (z in intArrayOf(12, 10)) {
+    internal fun surfaceHeight(p: Geo, seamless: Boolean = true, distant: Boolean = false): Double? {
+        var z = if (distant) 10 else 12
+        while (z >= 10) {
             val xx = tileX(p.lon, z)
             val yy = tileY(p.lat, z)
             val x = floor(xx).toInt()
             val y = floor(yy).toInt()
-            val h = tile(z, x, y) ?: continue
+            val h = tile(z, x, y)
+            if (h == null) { z -= 2; continue }
             val u = (xx - x) * 256 - .5
             val v = (yy - y) * 256 - .5
             if (seamless && (u < 0 || v < 0 || u >= 255 || v >= 255)) {

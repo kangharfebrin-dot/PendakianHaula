@@ -1,4 +1,6 @@
-# Pelacakan pendakian di Haula 3.3.0
+# Pelacakan pendakian di Haula 3.4.0
+
+[Perubahan peta, pemutaran, GPS dan medan di kode 12](docs/tracking/peta-gps-3.4.0.md) melengkapi katalog kode 11. Verifikasi GPS di bawah vegetasi dan kelancaran layar Motorola tetap memerlukan pengukuran di perangkat.
 
 [**Buka katalog interaktif**](docs/tracking/katalog.html) · [Riset dan lisensi](docs/tracking/RISET.md) · [Fitur yang sudah tersedia](FITUR.md) · [Uji Motorola](UJI-MOTOROLA-3.2.0.md)
 
@@ -126,7 +128,7 @@ Rujukan [G15](docs/tracking/RISET.md#g15) · [D08](docs/tracking/RISET.md#d08)
 <a id="p06"></a>
 ### P06 · Peta kemiringan medan dan peningkatan tampilan 3D
 
-**Tersedia di 3.3.0** — Medan 3D menyediakan warna elevasi atau sudut medan, garis kontur, dan penajaman otomatis sesudah bergerak. Di layar padat dengan memori memadai, sisi panjang gambar bisa mencapai 2.560 piksel. Jarak sampel elevasi tetap.
+**Tersedia di 3.4.0** — Bentang memperluas medan berdasarkan elevasi sekitar, menampilkan aliran air, setapak dan label setempat. Ikhtisar mempertahankan sudut pandang lama. Medan 3D menyediakan warna elevasi atau sudut medan, garis kontur, dan penajaman otomatis sesudah bergerak. Di layar padat dengan memori memadai, sisi panjang gambar bisa mencapai 2.560 piksel. Jarak sampel elevasi tetap.
 
 [TerrainScene.kt](app/src/main/java/id/haula/trail/TerrainScene.kt) · [TerrainCamera.kt](app/src/main/java/id/haula/trail/TerrainCamera.kt) · [TerrainView.kt](app/src/main/java/id/haula/trail/TerrainView.kt)
 
@@ -434,7 +436,7 @@ Rujukan [G10](docs/tracking/RISET.md#g10) · [G11](docs/tracking/RISET.md#g11) �
 <a id="b12"></a>
 ### B12 · Periksa batas akses di dekat GPX
 
-**Tersedia di 3.3.0** — Periksa jalur offline menandai batas akses di sekitar GPX. Jarak antarjalan yang dekat dapat menghasilkan kandidat keliru. Selalu cek ketentuan pengelola.
+**Tersedia di 3.3.0** — Periksa jalur menandai batas akses di sekitar GPX. Jarak antarjalan yang dekat dapat menghasilkan kandidat keliru. Selalu cek ketentuan pengelola.
 
 [TrailSurvey.kt](app/src/main/java/id/haula/trail/TrailSurvey.kt) · [SurveyPanel.kt](app/src/main/java/id/haula/trail/SurveyPanel.kt)
 

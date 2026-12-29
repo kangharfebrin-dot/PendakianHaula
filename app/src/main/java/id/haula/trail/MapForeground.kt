@@ -5,6 +5,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Typeface
 import androidx.core.graphics.withTranslation
+import androidx.core.graphics.withSave
 import kotlin.math.*
 
 /** Display-rate drawing only. Never rebuild the tile layer for a moving playback dot. */
@@ -12,6 +13,13 @@ internal class MapForeground(private val dp: Float) {
     var left = 12 * dp
     var bottom = 32 * dp
     var sample: RouteSample? = null
+    var heading: Double? = null
+    private val pointer = Path().apply {
+        moveTo(-6.5f*dp,-5f*dp)
+        lineTo(0f,-17f*dp)
+        lineTo(6.5f*dp,-5f*dp)
+        close()
+    }
     private val ringDash = android.graphics.DashPathEffect(floatArrayOf(5*dp,4*dp),0f)
     private var lastRing = 0
     private val ringText = arrayOf("", "")
@@ -51,9 +59,42 @@ internal class MapForeground(private val dp: Float) {
     private var label = ""
     private var lastMeters = 0
 
-    fun draw(canvas: Canvas, plane: MapPlane, w: Int, h: Int) {
+    // Project the actual fix, never a value smoothed for the camera. Both the
+    // halo and the centre use the current rotation and fractional zoom.
+    private fun position(canvas: Canvas, plane: MapPlane, cx: Float, cy: Float, s: Scene) {
+        val p = s.position?.takeIf { it.valid() } ?: return
+        val x = cx + plane.px(p).toFloat()
+        val y = cy + plane.py(p).toFloat()
+        val color = when {
+            s.lastKnown -> 0xffb76606.toInt()
+            s.off -> 0xffcf292c.toInt()
+            else -> 0xff166be2.toInt()
+        }
+        pen.style = Paint.Style.FILL
+        s.accuracy?.takeIf { it.isFinite() && it > 0 }?.let { acc ->
+            val radius = (acc / plane.metersPerPixel(p)).toFloat().coerceIn(0f, 6000f)
+            pen.color = (color and 0xffffff) or 0x26000000
+            canvas.drawCircle(x, y, radius, pen)
+            pen.color = (color and 0xffffff) or 0x66000000
+            pen.strokeWidth = dp
+            pen.style = Paint.Style.STROKE
+            canvas.drawCircle(x, y, radius, pen)
+            pen.style = Paint.Style.FILL
+        }
+        pen.color = -1
+        canvas.drawCircle(x, y, 10*dp, pen)
+        pen.color = color
+        canvas.drawCircle(x, y, 8*dp, pen)
+        if (s.lastKnown) {
+            pen.color = -1
+            canvas.drawCircle(x, y, 4*dp, pen)
+        }
+    }
+
+    fun draw(canvas: Canvas, plane: MapPlane, w: Int, h: Int, scene: Scene) {
         val cx = w * .5f
         val cy = h * .5f
+        position(canvas,plane,cx,cy,scene)
         sample?.let { point ->
             val x = cx + plane.px(point.at).toFloat()
             val y = cy + plane.py(point.at).toFloat()
@@ -64,6 +105,19 @@ internal class MapForeground(private val dp: Float) {
             pen.style = Paint.Style.FILL
             pen.color = color and 0x00ffffff or 0x32000000
             canvas.drawCircle(x, y, dp * 14, pen)
+            heading?.let { direction ->
+                canvas.withSave {
+                    canvas.translate(x,y)
+                    canvas.rotate((direction + plane.angle).toFloat())
+                    pen.style = Paint.Style.STROKE
+                    pen.strokeWidth = 3.6f*dp
+                    pen.color = -1
+                    canvas.drawPath(pointer,pen)
+                    pen.style = Paint.Style.FILL
+                    pen.color = color
+                    canvas.drawPath(pointer,pen)
+                }
+            }
             pen.color = -1
             canvas.drawCircle(x, y, dp * 9, pen)
             pen.color = color

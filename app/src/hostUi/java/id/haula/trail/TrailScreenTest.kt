@@ -66,6 +66,25 @@ class TrailScreenTest {
                 println("Basemap $name blank centre pixels $blank of 13200")
                 assertTrue("Empty basemap shown on $name", blank < 9000)
             }
+            if (name == "play-penuh" || name == "replay") {
+                val map = requireNotNull(findMap(view))
+                val at = IntArray(2)
+                map.getLocationInWindow(at)
+                val x = at[0]+(map.width-map.viewportWidth)/2
+                val y = at[1]+(map.height-map.viewportHeight)/2
+                val w = map.viewportWidth
+                val h = map.viewportHeight
+                // A complete centre alone misses a placeholder band after a pan.
+                val rows = (y+90 until y+h-80)
+                val cols = (x+95 until x+w-95)
+                for (i in listOf(x+6,x+w-7)) {
+                    val blank = rows.count { placeholder(bitmap.getPixel(i,it)) }
+                    println("Edge $name x=$i blank $blank of ${rows.count()}")
+                    assertTrue("Blank vertical strip in $name",blank < rows.count()*.80)
+                }
+                val blank = cols.count { placeholder(bitmap.getPixel(it,y+h-7)) }
+                assertTrue("Blank lower edge in $name",blank < cols.count()*.80)
+            }
             dir.mkdirs()
             File(dir, "$name.png").outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }
             bitmap.recycle()
@@ -549,7 +568,7 @@ class TrailScreenTest {
         val map = ui.runOnIdle { findMap(ui.activity.window.decorView)!! }
         assertTrue(distance(map.centerPoint,privatePin.at) < .5)
         press(text("Peta"))
-        ui.waitUntil(20000) { ui.onAllNodesWithText("Data OSM.",substring = true).fetchSemanticsNodes().isNotEmpty() }
+        ui.waitUntil(20000) { ui.onAllNodesWithText("Akses dan ketersediaan air",substring = true).fetchSemanticsNodes().isNotEmpty() }
         ui.waitUntil(20000) { ui.onAllNodesWithText("0 titik dalam",substring = true).fetchSemanticsNodes().isEmpty() }
         press(text("Belokan"))
         ui.onNodeWithText("Perubahan arah",substring = true).assertIsDisplayed()
@@ -921,7 +940,128 @@ class TrailScreenTest {
         ui.waitForIdle()
     }
 
-    @Test fun playbackIsContinuousPausesOnTouchAndResumesInFullscreen() {
+    @Test fun mapCreditCollapsesToInformationAndOpensExistingOfflineLicences() {
+        val vm = start()
+        ui.runOnIdle { vm.push(Screen.ROUTE,hillTrail().also { vm.db.save(it) }.id) }
+        awaitLabel("Jelajahi jalur")
+        ui.mainClock.advanceTimeBy(6100)
+        ui.waitForIdle()
+        ui.onAllNodesWithText("© OpenStreetMap",substring=true).assertCountEquals(0)
+        press(icon("Sumber dan lisensi peta"))
+        awaitLabel("Tentang Haula")
+        ui.onNodeWithText("OpenStreetMap contributors",substring=true).assertExists()
+        ui.onNodeWithText("Terrain Tiles",substring=true).assertExists()
+    }
+
+    @Test fun gpsOnMainMapIgnoresAndroidPreviewThenShowsFreshAccuracyAndDiagnostics() {
+        val vm = start()
+        // Only the in-process Robolectric providers receive these synthetic samples.
+        val app = ui.activity.application
+        val manager = ui.activity.getSystemService(android.location.LocationManager::class.java)
+        val provider = android.location.LocationManager.GPS_PROVIDER
+        val simulated = org.robolectric.Shadows.shadowOf(manager)
+        val here = Geo(-7.452,110.441)
+        fun sample(at: Geo) = android.location.Location(provider).apply {
+            latitude = at.lat
+            longitude = at.lon
+            accuracy = 6f
+            time = now()
+            elapsedRealtimeNanos = android.os.SystemClock.elapsedRealtimeNanos()
+        }
+        ui.runOnIdle {
+            org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.ACCESS_COARSE_LOCATION,
+                android.Manifest.permission.ACCESS_FINE_LOCATION)
+            simulated.setProviderEnabled(provider,true)
+            vm.root(Screen.MAP)
+        }
+        ui.waitForIdle()
+        val map = ui.runOnIdle { requireNotNull(findMap(ui.activity.window.decorView)) }
+        ui.runOnIdle {
+            map.move(here,16)
+            simulated.setLastKnownLocation(provider,sample(here.copy(lat=here.lat+.012)))
+        }
+        waitForMap()
+        press(icon("Lokasi saya"))
+        ui.waitUntil(6000) { ui.onAllNodesWithText("Posisi terakhir",substring=true).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(distance(map.centerPoint,here) < .02)
+        val new = here.copy(lat=here.lat+.001)
+        ui.runOnIdle { simulated.simulateLocation(sample(new)) }
+        ui.waitUntil(6000) { ui.onAllNodesWithText("GPS ±6",substring=true).fetchSemanticsNodes().isNotEmpty() }
+        ui.mainClock.advanceTimeBy(550)
+        ui.waitForIdle()
+        assertTrue(distance(map.centerPoint,new) < .02)
+        assertTrue(vm.db.data.hikes.isEmpty())
+        waitForMap()
+        screen("gps-peta")
+        press(ui.onNodeWithText("GPS ±6",substring=true))
+        awaitLabel("Diagnostik")
+    }
+
+    @Test fun gpsStaleFixNeverMovesCameraAndPanKeepsRecordingIndependent() {
+        val vm = start()
+        val db = vm.db
+        val a = Geo(-7.454,110.44,time=now())
+        val b = a.copy(lat = a.lat+.001)
+        fun sample(at: Geo, metres: Double = 4.0) =
+            Live(fix=at,accuracy=metres,status="Merekam",acceptedAt=android.os.SystemClock.elapsedRealtime())
+        val hike = Hike("SIMULASI • Uji peta GPS")
+        ui.runOnIdle {
+            db.save(hike)
+            db.recording.value = true
+            db.live.value = sample(a)
+            vm.root(Screen.TRACK)
+        }
+        try {
+            ui.waitForIdle()
+            waitForMap()
+            val map = ui.runOnIdle { requireNotNull(findMap(ui.activity.window.decorView)) }
+            assertTrue(distance(map.centerPoint,a) < .02)
+            ui.runOnIdle { map.move(a,17) }
+            waitForMap()
+            val shaky = a.copy(lat=a.lat+.000035)
+            ui.runOnIdle { db.live.value = sample(shaky,26.0) }
+            ui.waitForIdle()
+            assertTrue(distance(map.centerPoint,a) < .02)
+            assertEquals(shaky,db.live.value.fix)
+            val image = Bitmap.createBitmap(map.width,map.height,Bitmap.Config.ARGB_8888)
+            ui.runOnIdle { map.draw(Canvas(image)) }
+            val px = (map.width*.5+map.plane.px(shaky)).toInt()
+            val py = (map.height*.5+map.plane.py(shaky)).toInt()
+            assertEquals(0xff166be2.toInt(),image.getPixel(px,py))
+            image.recycle()
+            screen("gps-akurasi")
+            ui.runOnIdle { db.live.value = sample(b).copy(acceptedAt=null) }
+            ui.waitForIdle()
+            ui.onNodeWithText("Posisi terakhir",substring = true).assertIsDisplayed()
+            assertTrue(distance(map.centerPoint,a) < .02)
+            screen("gps-lama")
+            ui.runOnIdle { db.live.value = sample(b) }
+            ui.mainClock.advanceTimeBy(550)
+            ui.waitForIdle()
+            assertTrue(distance(map.centerPoint,b) < .02)
+            dragMap(85f,55f)
+            val manual = map.centerPoint
+            ui.runOnIdle { db.live.value = sample(a) }
+            ui.mainClock.advanceTimeBy(550)
+            ui.waitForIdle()
+            assertEquals(manual,map.centerPoint)
+            assertTrue(db.recording.value)
+            press(icon("Ikuti posisi"))
+            ui.mainClock.advanceTimeBy(550)
+            ui.waitForIdle()
+            assertTrue(distance(map.centerPoint,a) < .02)
+            assertTrue(db.recording.value)
+        } finally {
+            ui.runOnUiThread {
+                db.recording.value = false
+                db.updateHike(hike.id) { it.copy(end = now()) }
+                db.live.value = Live()
+                vm.root(Screen.HOME)
+            }
+        }
+    }
+
+    @Test fun playbackFollowsUntilPanAndRejoinsWithoutPausingInFullscreen() {
         val vm = start()
         val trail = hillTrail()
         ui.runOnIdle { vm.db.save(trail); vm.push(Screen.EXPLORE, trail.id) }
@@ -953,7 +1093,8 @@ class TrailScreenTest {
             assertEquals(pace*.224,values.last()-values.first(),.25)
             advance(800)
             assertTrue(current().along < 55)
-            assertTrue(distance(camera,map.centerPoint) < .01)
+            assertTrue(distance(camera,map.centerPoint) > 10.0)
+            assertTrue(distance(current().at, map.centerPoint) < .01)
             screen("play-profil")
             clickIcon("Kecepatan putar")
             text("0,5×").performSemanticsAction(SemanticsActions.OnClick)
@@ -967,13 +1108,18 @@ class TrailScreenTest {
                 cancel()
             }
             advance(64)
-            val pause = current()
+            val free = current()
+            val manual = map.centerPoint
             advance(128)
-            assertEquals(pause,current())
+            assertTrue(current().along > free.along)
+            assertEquals(manual,map.centerPoint)
+            assertTrue(distance(current().at, manual) > .5)
+            screen("play-bebas")
             clickIcon("Layar penuh")
-            clickIcon("Simulasikan jalur")
-            advance(224)
-            assertTrue(current().along > pause.along)
+            clickIcon("Ikuti indikator")
+            advance(480)
+            assertTrue(current().along > free.along)
+            assertTrue(distance(current().at, map.centerPoint) < .01)
             screen("play-penuh")
             clickIcon("Jeda simulasi")
             val end = current()
@@ -987,7 +1133,6 @@ class TrailScreenTest {
             assertTrue(current().along < 5)
             clickIcon("Jeda simulasi")
         } finally {
-            ui.runOnUiThread { map.onContact() }
             ui.mainClock.autoAdvance = true
         }
         val stop = nearRoute(trail.points,trail.pins,100.0).first()
@@ -1021,12 +1166,22 @@ class TrailScreenTest {
             assertTrue("Replay cursor $first", first.index > 0.0 && first.index < 1.0)
             assertTrue(first.at.time in 1001L..120999L)
             assertTrue(first.at.ele!! in 100.01..219.99)
+            assertTrue(distance(first.at, map.centerPoint) < .01)
             screen("replay")
+            dragMap(70f, 30f)
+            ui.mainClock.advanceTimeBy(160)
+            val free = map.centerPoint
+            ui.mainClock.advanceTimeBy(160)
+            assertEquals(free,map.centerPoint)
+            assertTrue(map.displayedSample!!.along > first.along)
+            icon("Ikuti indikator").performSemanticsAction(SemanticsActions.OnClick)
+            ui.mainClock.advanceTimeBy(540)
+            val resumed = requireNotNull(map.displayedSample)
+            assertTrue(distance(resumed.at,map.centerPoint) < .01)
             text("Jeda").performSemanticsAction(SemanticsActions.OnClick)
             ui.mainClock.advanceTimeBy(400)
-            assertEquals(first,map.displayedSample)
+            assertEquals(resumed,map.displayedSample)
         } finally {
-            ui.runOnUiThread { map.onContact() }
             ui.mainClock.autoAdvance = true
         }
         assertEquals(rows.size, runBlocking { vm.db.points(hike.id,true).size })
@@ -1045,6 +1200,11 @@ class TrailScreenTest {
         ui.runOnIdle { vm.db.save(trail); vm.push(Screen.TERRAIN,trail.id,trail.name) }
         waitForTerrain()
         screen("medan-3d")
+        press(text("Ikhtisar"))
+        waitForTerrain()
+        screen("medan-ikhtisar")
+        press(text("Bentang"))
+        waitForTerrain()
         press(text("Kemiringan"))
         waitForTerrain()
         text("Lereng • derajat").assertIsDisplayed()
@@ -1093,8 +1253,8 @@ class TrailScreenTest {
         val vm=start()
         val t=hillTrail()
         ui.runOnIdle { vm.db.save(t);vm.push(Screen.ROUTE,t.id) }
-        awaitLabel("Periksa jalur offline")
-        press(text("Periksa jalur offline").performScrollTo())
+        awaitLabel("Periksa jalur")
+        press(text("Periksa jalur").performScrollTo())
         ui.waitUntil(25000) {
             ui.onAllNodesWithText("Tanda di sekitar jalur",substring=true,ignoreCase=true).fetchSemanticsNodes().isNotEmpty()
         }

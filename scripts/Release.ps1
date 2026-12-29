@@ -13,7 +13,7 @@ $password = Join-Path $keys 'haula.pass'
 $inputApk = 'app\build\outputs\apk\release\app-release-unsigned.apk'
 $apk = Join-Path $target 'Haula.apk'
 $staged = Join-Path $target 'Haula.staging.apk'
-$maxBytes = 97625478
+$maxBytes = 97289615
 $expected = @{}
 foreach ($line in (Get-Content -LiteralPath 'scripts/trail.sha256')) {
     $digest,$name = $line -split '  ',2
@@ -53,21 +53,47 @@ if (-not (Test-Path $keystore)) {
     & $keytool -genkeypair -alias haula -keystore $keystore -storetype PKCS12 -keyalg RSA -keysize 3072 -validity 12000 -dname 'CN=Haula Personal, O=Haula, C=ID' -storepass:file $password -keypass:file $password
     if ($LASTEXITCODE -ne 0) {throw 'Pembuatan kunci gagal'}
 }
-& $signer sign --ks $keystore --ks-key-alias haula --ks-pass "file:$password" --v4-signing-enabled false --out $staged $inputApk
+# Recompress only deflated entries using the already installed SDK. The map,
+# elevation and seekable audio must remain uncompressed and page-aligned.
+$packed = Join-Path $PWD 'app\build\haula-aligned-unsigned.apk'
+$align = Join-Path $tools 'zipalign.exe'
+& $align -f -P 16 -z 4 $inputApk $packed
+if ($LASTEXITCODE -ne 0) {throw 'Optimasi APK gagal'}
+& $align -c -P 16 4 $packed
+if ($LASTEXITCODE -ne 0) {throw 'Penyelarasan pustaka APK gagal'}
+$original = [IO.Compression.ZipFile]::OpenRead((Resolve-Path $inputApk).Path)
+$after = [IO.Compression.ZipFile]::OpenRead((Resolve-Path $packed).Path)
+function Get-HaulaPackedHash([IO.Compression.ZipArchiveEntry]$Entry) {
+    $inputStream = $Entry.Open()
+    try { [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($inputStream)) }
+    finally { $inputStream.Dispose() }
+}
+try {
+    if ($original.Entries.Count -ne $after.Entries.Count) {throw 'Jumlah isi APK berubah'}
+    foreach ($entry in $original.Entries) {
+        $other = $after.GetEntry($entry.FullName)
+        if (!$other -or $entry.Length -ne $other.Length -or
+            ($entry.Length -eq $entry.CompressedLength -and $other.Length -ne $other.CompressedLength) -or
+            (Get-HaulaPackedHash $entry) -ne (Get-HaulaPackedHash $other)) {
+            throw "Isi APK berubah setelah kompresi $($entry.FullName)"
+        }
+    }
+} finally { $after.Dispose(); $original.Dispose() }
+& $signer sign --ks $keystore --ks-key-alias haula --ks-pass "file:$password" --v4-signing-enabled false --out $staged $packed
 if ($LASTEXITCODE -ne 0) {throw 'Penandatanganan gagal'}
 & $signer verify --verbose $staged
 if ($LASTEXITCODE -ne 0) {throw 'Verifikasi tanda tangan gagal'}
 & (Join-Path $tools 'zipalign.exe') -c -P 16 4 $staged
 if ($LASTEXITCODE -ne 0) {throw 'Alignment APK tidak valid'}
 $pkg = & (Join-Path $tools 'aapt.exe') dump badging $staged | Select-Object -First 1
-if ($pkg -notmatch "name='id\.haula\.trail' versionCode='11' versionName='3\.3\.0'") {
-    throw 'Identitas paket atau versi APK tidak sesuai dengan rilis Haula 3.3.0'
+if ($pkg -notmatch "name='id\.haula\.trail' versionCode='12' versionName='3\.4\.0'") {
+    throw 'Identitas paket atau versi APK tidak sesuai dengan rilis Haula 3.4.0'
 }
 $permissions = & (Join-Path $tools 'aapt.exe') dump permissions $staged
 if ($LASTEXITCODE -ne 0 -or $permissions -match "android.permission.INTERNET") {throw 'Manifest offline gagal diperiksa'}
 $permissions
 if ((Get-Item -LiteralPath $staged).Length -ge $maxBytes) {
-    throw 'APK harus lebih kecil dari 3.2.1 kode 10 (97.625.478 byte). APK sebelumnya tetap tersedia.'
+    throw 'APK harus lebih kecil dari 3.3.0 kode 11 (97.289.615 byte). APK sebelumnya tetap tersedia.'
 }
 if (Test-Path -LiteralPath $apk) {
     function Get-HaulaUpdateCertificate([string]$File) {

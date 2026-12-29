@@ -339,7 +339,7 @@ fun Diagnostics() {
             Panel {
                 Cap("Data bawaan")
                 Item(
-                    "Peta Indonesia offline",
+                    "Peta Indonesia",
                     if (size > 0) num(size / 1e6, 1) + " MB" else "Tidak terbaca",
                     I.Map,
                 )

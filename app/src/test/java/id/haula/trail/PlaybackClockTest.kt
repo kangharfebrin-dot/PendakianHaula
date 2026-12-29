@@ -10,6 +10,15 @@ class PlaybackClockTest {
         Geo(-7.0 + fraction*.045, 110.0, 100 + 600*fraction, 1000 + (100000*fraction).roundToLong())
     })
 
+    @Test fun directionOnlyUsesTheCurrentLegAndRejectsStationarySamples() {
+        val route = RouteIndex(listOf(Geo(0.0,110.0),Geo(0.0,110.01),
+            Geo(-7.2,108.5,start=true),Geo(-7.19,108.5),Geo(-7.18,108.5)))
+        assertEquals(90.0,PlaybackClock(route,null,route.point(1.0)).heading()!!,.01)
+        assertEquals(0.0,PlaybackClock(route,null,route.point(2.0)).heading()!!,.01)
+        val still = RouteIndex(listOf(Geo(-7.2,108.5),Geo(-7.2,108.5)))
+        assertNull(PlaybackClock(still,null,still.point(0.0)).heading())
+    }
+
     @Test fun progressIsIndependentOfRefreshAndSamplingDensity() {
         val base = track(1)
         for (route in listOf(base, track(143), track(100_000))) {

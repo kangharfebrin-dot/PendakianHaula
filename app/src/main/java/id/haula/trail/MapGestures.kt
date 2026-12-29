@@ -177,7 +177,6 @@ internal class MapGestures(private val view: HaulaMap) : GestureDetector.SimpleO
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 cancelMotion()
-                view.onContact()
                 many = false
                 quick = false
                 held = false

@@ -398,7 +398,8 @@ fun Dashboard(h: Hike) {
     val clipboard = LocalClipboardManager.current
     val warning = !safe || live.offRoute
     val stale = !safe && live.fix != null
-    val stateText = if (stale && !h.paused && live.acceptedAt != null) "Menunggu posisi baru" else live.status
+    val stateText = if (stale && !h.paused && (live.acceptedAt != null || live.status == "Merekam"))
+        "Menunggu posisi baru" else live.status
     DisposableEffect(Unit) {
         onDispose { if (db.data.current == null) v.touchLocked = false }
     }
@@ -411,7 +412,7 @@ fun Dashboard(h: Hike) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = tight) {
                 Box(Modifier.size(10.dp).background(if (warning) Clay else accent, CircleShape))
                 Txt(stateText, 13, if (warning) warn else accent, bold, Modifier.weight(1f))
-                Txt("± " + meters(live.accuracy.takeIf { safe }), 12, muted, bold)
+                if (safe) Txt("± " + meters(live.accuracy), 12, muted, bold)
                 Ic(I.BatteryFull, accent, 17)
                 Txt(if (live.battery >= 0) "${live.battery}%" else "—", 12, muted)
                 Glyph(I.Lock, "Kunci layar sentuh", card, sz = 36) { v.touchLocked = true }

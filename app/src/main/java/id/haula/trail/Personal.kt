@@ -67,7 +67,7 @@ fun Personal() {
         }
         Panel {
             Item("Darurat & identitas", "Posisi, senter dan catatan medis", I.HealthAndSafety) { v.push(Screen.SAFETY) }
-            Item("Pengingat perjalanan", "Suara offline dan GPS adaptif", I.Notifications) { v.push(Screen.ALERTS) }
+            Item("Pengingat perjalanan", "Pengingat suara dan GPS adaptif", I.Notifications) { v.push(Screen.ALERTS) }
             Item("Cadangan lokal", "Simpan dan pulihkan", I.Save) { v.push(Screen.BACKUP) }
             Item("Alat lapangan", "Arah, puncak sekitar, cahaya dan sensor", I.Explore) { v.push(Screen.FIELD, at = v.mapCenter) }
             Item("Diagnostik perangkat", "Sensor, GPS dan penyimpanan", I.Sensors) {
@@ -157,7 +157,7 @@ fun About() {
     var file by remember { mutableStateOf("") }
     Page("Tentang Haula") {
         Brand()
-        Sub("3.3.0 • Android • Pribadi dan offline")
+        Sub("Versi 3.4.0")
         Panel {
             Cap("Peta Indonesia")
             Sub("Peta pendakian nasional tersedia tanpa internet. Jalur jalan kaki, trek dan titik lokasi memakai data asli. Jalan umum, bangunan dan unsur latar disederhanakan. Beberapa jalan lokal dapat tidak terlihat.")

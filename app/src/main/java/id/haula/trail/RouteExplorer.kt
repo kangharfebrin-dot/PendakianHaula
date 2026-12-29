@@ -131,7 +131,7 @@ private fun ExplorerBody(
                 Scene(profile, reference = route.points, pins = pins,
                     highlight = section, guides = guides, rings = rings, quality = quality.takeIf { showQuality }, dark = card.luminance() < .45f),
                 Modifier.fillMaxSize(), route.points.first(), 13, route.points,
-                onPan = player::stop, onContact = player::stop,
+                onPan = player::freeCamera,
                 ready = { map = it },
                 inspect = { at ->
                     val found = route.nearest(at, map?.touchRadius(at) ?: 0.0)
@@ -161,8 +161,8 @@ private fun ExplorerBody(
                     Glyph(I.Add, "Perbesar", card) { map?.zoomBy(1) }
                     Glyph(I.Remove, "Perkecil", card) { map?.zoomBy(-1) }
                     Glyph(I.ZoomOutMap, "Seluruh jalur", card) {
-                        player.stop()
-                        clearPart()
+                        player.freeCamera()
+                        if (!player.playing) clearPart()
                         map?.fit(route.points)
                     }
                 }
@@ -175,7 +175,9 @@ private fun ExplorerBody(
                     Tag("GPS • " + (qualityLabels.getOrNull(band) ?: "Awal atau jeda"),ink,card)
                 }
             }
-            ProbeControl(probe,{ player.stop(); probe = it }) { measurement = map?.centerPoint }
+            if (player.playing && !player.following) {
+                Box(Modifier.align(Alignment.CenterStart).padding(start = 10.dp)) { FollowPlayer(player) }
+            } else ProbeControl(probe,{ player.stop(); probe = it }) { measurement = map?.centerPoint }
             if (fullscreen && !probe && route.distance > 0 && tab == 0) {
                 Row(Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 10.dp)
                     .clip(pill).background(card).padding(start = 2.dp, end = 2.dp),

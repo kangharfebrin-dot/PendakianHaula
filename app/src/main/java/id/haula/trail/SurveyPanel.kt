@@ -21,7 +21,7 @@ internal fun SurveyPanel(t:Trail) {
     var paper by rememberSaveable(t.id) { mutableStateOf(false) }
     Panel {
         Item("Salin peta ke kertas","Utara di atas, skala dan kunci gerakan",I.Map) { paper=true }
-        SwitchRow("Periksa jalur offline",open,"Jenis jalan, akses dan perpotongan dengan aliran air.") { open=it }
+        SwitchRow("Periksa jalur",open,"Jenis jalan, akses dan perpotongan dengan aliran air.") { open=it }
         if (open) {
             val result by produceState<Result<SurveyResult>?>(null,t.id) {
                 value=withContext(Dispatchers.IO) {
@@ -64,7 +64,7 @@ private fun SurveySummary(id:String,data:SurveyResult) {
             Txt(trailDistance(d)+" • "+num(100*d/sum,0)+"%",12,ink,bold)
         }
     }
-    Sub("Perkiraan dari garis terdekat hingga 12 m. Dua jalan berdekatan bisa tertukar. Sumber © OpenStreetMap contributors.")
+    Sub("Perkiraan dari garis terdekat hingga 12 m. Dua jalan berdekatan bisa tertukar.")
     if (data.partial) Note("Pemeriksaan sebagian. Beberapa ruas, ubin atau tanda belum terbaca.",true)
     Cap("Tanda di sekitar jalur • "+data.flags.size)
     var cap by remember { mutableIntStateOf(8) }

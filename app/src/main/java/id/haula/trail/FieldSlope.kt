@@ -30,3 +30,9 @@ internal val heightTones = intArrayOf(
     0xff176566.toInt(),0xff428861.toInt(),0xff83af6f.toInt(),0xffc5cf80.toInt(),
     0xffedce91.toInt(),0xffc5825d.toInt(),0xff96665c.toInt(),0xffebe4d7.toInt(),
 )
+
+// Hypsometric tint. The colours describe elevation, not surveyed land cover.
+internal val landscapeTones = intArrayOf(
+    0xff1f5858.toInt(),0xff326c50.toInt(),0xff4d8152.toInt(),0xff6f9659.toInt(),
+    0xff99ac69.toInt(),0xffc1b37e.toInt(),0xffb29d89.toInt(),0xffe4ded4.toInt(),
+)

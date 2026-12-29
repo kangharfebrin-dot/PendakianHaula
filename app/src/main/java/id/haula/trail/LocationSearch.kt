@@ -87,7 +87,7 @@ internal fun watchPosition(active: Boolean, test: ReceiverCheck? = null): Positi
                     location.elapsedRealtimeNanos/1_000_000L,clock)
                 if (!location.usable(clock)) return
                 if (location.elapsedRealtimeNanos <= (reading?.elapsedRealtimeNanos ?: 0L)) return
-                previous = location
+                if (location.elapsedRealtimeNanos > (previous?.elapsedRealtimeNanos ?: 0L)) previous = location
                 if (location.provider == LocationManager.GPS_PROVIDER && freshSatelliteFix(location.age(clock),location.accuracy))
                     reading = location
             }
@@ -150,5 +150,5 @@ internal fun watchPosition(active: Boolean, test: ReceiverCheck? = null): Positi
     val fresh = reading?.takeIf { enabled && freshSatelliteFix(it.age(clock),it.accuracy) }
     val old = previous?.takeIf { enabled && fresh == null && it.usable(clock) }
     val report = sky.takeIf { enabled && clock - lastReport in -1000L..10000L }
-    return PositionSearch(fresh, old, (old?.age(clock) ?: 0L)/1000, report, enabled, firstFix)
+    return PositionSearch(fresh, old, ((fresh ?: old)?.age(clock) ?: 0L)/1000, report, enabled, firstFix)
 }
