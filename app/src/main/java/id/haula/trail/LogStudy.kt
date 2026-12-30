@@ -183,6 +183,7 @@ internal class PaceReview {
 /** Two independent clocks. Distance is unknown during a gap unless pauses
  * are skipped. Isolated vertices can be selected at their exact timestamp. */
 internal class RelativeLog(val points:List<Geo>, includePauses:Boolean) {
+    val path: List<Geo>
     val elapsed=LongArray(points.size)
     private val length=DoubleArray(points.size)
     private val gaps=BooleanArray(points.size)
@@ -190,27 +191,51 @@ internal class RelativeLog(val points:List<Geo>, includePauses:Boolean) {
     val valid:Boolean
     init {
         var usable=points.isNotEmpty() && points.first().time>0
+        var cuts: MutableList<Geo>? = null
         for (i in 1 until points.size) {
             val p=points[i]
             val dt=p.time-points[i-1].time
             if (dt<0 || p.time<=0) usable=false
             gaps[i]=p.start || dt>180000
             elapsed[i]=elapsed[i-1]+if (gaps[i]&&!includePauses) 0 else dt
-            length[i]=length[i-1]+if (p.start) 0.0 else distance(points[i-1],p)
+            if (gaps[i] && !p.start) {
+                if (cuts == null) cuts = points.toMutableList()
+                cuts[i] = p.copy(start = true)
+            }
+            length[i]=length[i-1]+if (gaps[i]) 0.0 else distance(points[i-1],p)
         }
+        path = cuts ?: points
         valid=usable && duration>0L
     }
-    fun meters(time:Long):Double? {
-        if (!valid || time<0) return null
-        if (time>=duration) return length.last()
+    // Rightmost knot at the requested time. Collapsed pauses jump to
+    // their exit and no point is interpolated across a gap.
+    private fun knot(time: Long): Int {
+        if (!valid || time<0) return -1
+        if (time>=duration) return points.lastIndex
         var a=0
         var b=elapsed.lastIndex
         while (a+1<b) {
             val m=(a+b) ushr 1
             if (elapsed[m]<=time) a=m else b=m
         }
-        if (elapsed[a]==time) return length[a]
-        if (gaps[b]) return null
-        return length[a]+(length[b]-length[a])*(time-elapsed[a])/(elapsed[b]-elapsed[a])
+        return if (elapsed[a]!=time && gaps[b]) -1 else a
+    }
+    private fun fraction(i: Int, time: Long) =
+        (time-elapsed[i]).toDouble() / (elapsed[i+1]-elapsed[i])
+    fun meters(time:Long):Double? {
+        val i = knot(time)
+        if (i < 0) return null
+        if (time == elapsed[i] || i == points.lastIndex) return length[i]
+        return length[i]+(length[i+1]-length[i])*fraction(i,time)
+    }
+    fun at(time: Long): Geo? {
+        val i = knot(time)
+        if (i < 0) return null
+        val a = points[i]
+        if (time == elapsed[i] || i == points.lastIndex) return a
+        val b = points[i+1]
+        val f = fraction(i,time)
+        val delta = (b.lon-a.lon+540.0)%360.0-180.0
+        return Geo(a.lat+(b.lat-a.lat)*f,(a.lon+delta*f+540.0)%360.0-180.0)
     }
 }

@@ -16,6 +16,10 @@ import kotlinx.coroutines.*
 @Composable
 fun Content(d: Destination) {
     when (d.page) {
+        Screen.FINDER -> Finder()
+        Screen.FIELD_OPTIONS -> FieldOptions()
+        Screen.ORIENT -> OrientationPage()
+        Screen.DRILL -> TrainingPage()
         Screen.SAFETY -> SafetyPage()
         Screen.ALERTS -> AlertSettings()
         Screen.LOADOUT -> Loadout(d.id)
@@ -55,5 +59,6 @@ fun Content(d: Destination) {
         Screen.PREP -> Prepare(d)
         Screen.EDIT_ROUTE -> RouteEditor(d)
         Screen.TERRAIN -> TerrainView(d)
+        Screen.EARTH_VIEW -> EarthScreen(d)
     }
 }

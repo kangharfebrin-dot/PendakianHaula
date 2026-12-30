@@ -40,13 +40,29 @@ class Relief(private val dem: Terrain, private val density: Float) {
         val right = dem.tile(z, tx + 1, ty)
         val below = dem.tile(z, tx, ty + 1)
         val diag = dem.tile(z, tx + 1, ty + 1)
-        fun get(x: Int, y: Int): Int =
+        fun original(x: Int, y: Int): Int =
             when {
                 x == 256 && y == 256 -> (diag?.get(0) ?: h.last()).toInt()
                 x == 256 -> (right?.get(y * 256) ?: h[y * 256 + 255]).toInt()
                 y == 256 -> (below?.get(x) ?: h[255 * 256 + x]).toInt()
                 else -> h[y * 256 + x].toInt()
             }
+        // Reuse the normal 2D contour lattice. Compute each enhanced node
+        // once, including shared east/south borders, off the UI thread.
+        val patches = dem.corridors.takeIf { z == 12 }
+        val rows = arrayOfNulls<ShortArray>(257)
+        if (patches != null) {
+            val west = (tx*256+.5)*360.0/1048576 - 180
+            val unit = 360.0/1048576
+            for (y in 0..256) {
+                val lat = atan(sinh(PI*(1-2*(ty*256+y+.5)/1048576)))/RAD
+                if (!patches.intersects(lat,west,west+256*unit)) continue
+                rows[y] = ShortArray(257) { x ->
+                    patches.enhance(lat,west+x*unit,original(x,y).toDouble()).roundToInt().toShort()
+                }
+            }
+        }
+        fun get(x: Int,y: Int) = rows[y]?.get(x)?.toInt() ?: original(x,y)
         val major = Lines()
         val minor = Lines()
         val step = if (z == 10) 100 else 25

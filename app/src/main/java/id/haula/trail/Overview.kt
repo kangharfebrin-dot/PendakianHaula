@@ -35,7 +35,7 @@ class Overview(assets: AssetManager) {
             textAlign = Paint.Align.CENTER
         }
 
-    fun draw(c: Canvas, origin: Point, total: Double, dp: Float, z: Int, dark: Boolean) {
+    internal fun draw(c: Canvas, origin: Point, total: Double, dp: Float, z: Int, dark: Boolean, earth:EarthMap?=null) {
         val factor = (total / 16384).toFloat()
         c.drawColor((if (dark) 0xff0b2c34 else 0xffcce5e3).toInt())
         c.save()
@@ -75,6 +75,8 @@ class Overview(assets: AssetManager) {
             c.drawPath(island.path, paint)
         }
         c.restore()
+        earth?.draw(c,origin,total,z,dark)
+        val dim=dark || earth!=null
         fun label(
             name: String,
             lat: Double,
@@ -89,12 +91,12 @@ class Overview(assets: AssetManager) {
             paint.letterSpacing = if (local) .03f else .17f
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = dp * 2.6f
-            paint.color = (if (dark) 0xaa0a3029 else 0xc8eff4e3).toInt()
+            paint.color = (if (dim) 0xcc0a3029 else 0xc8eff4e3).toInt()
             if (local) c.drawText(name, x, y, paint)
             paint.style = Paint.Style.FILL
             paint.color =
-                (if (local && dark) 0xfff3eede
-                    else if (dark) 0xb3a6cbbf
+                (if (local && dim) 0xfff3eede
+                    else if (dim) 0xe6d1e9f0
                     else if (local) 0xff154839 else if (sea) 0xff598892 else 0xff718578)
                     .toInt()
             c.drawText(name, x, y, paint)

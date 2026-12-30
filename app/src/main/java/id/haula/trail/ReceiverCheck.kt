@@ -2,13 +2,14 @@ package id.haula.trail
 
 import kotlin.math.*
 
-internal data class AverageMark(val at: Geo, val spread: Double, val count: Int)
+internal data class AverageMark(val at: Geo, val spread: Double, val count: Int, val ageSeconds: Long)
 
 /** A short window of current GPS measurements, entirely in memory. The scatter
  * measures repeatability at rest, not the absolute accuracy of the result. */
 internal class ReceiverCheck {
     private data class Fix(val at: Geo, val stamp: Long)
     private val recent = ArrayDeque<Fix>()
+    var field: CanopyCheck? = null
     private var last = -1L
     var started = -1L
         private set
@@ -26,6 +27,7 @@ internal class ReceiverCheck {
         private set
 
     fun begin(elapsed: Long) {
+        field=null
         started=elapsed
         last=-1
         first=-1
@@ -38,6 +40,7 @@ internal class ReceiverCheck {
     }
     fun receive(p: Geo, accuracy: Double, stamp: Long, elapsed: Long) {
         total++
+        field?.add(p,accuracy,stamp,elapsed)
         when {
             !p.valid() || !accuracy.isFinite() || accuracy<=0 -> invalid++
             stamp < started || stamp <= last || elapsed-stamp !in 0..12000L -> late++
@@ -63,7 +66,7 @@ internal class ReceiverCheck {
             near.last().stamp-near.first().stamp<4000) return null
         val mean = Geo(near.map { it.at.lat }.average(),near.map { it.at.lon }.average())
         val spread = near.maxOf { distance(mean,it.at) }
-        return if (spread <= 15.0) AverageMark(mean,spread,near.size) else null
+        return if (spread <= 15.0) AverageMark(mean,spread,near.size,(elapsed-near.last().stamp)/1000) else null
     }
     fun report(elapsed: Long,visible: Int?, used: Int?, ttff: Int?): String = listOf(
         "Haula • Uji GPS lokal",

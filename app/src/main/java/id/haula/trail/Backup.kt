@@ -254,6 +254,7 @@ fun BackupPage() {
                                         db.restore(it, pwd)
                                     }
                                 }
+                                v.clearVisits()
                                 v.root(Screen.HOME)
                                 v.message = "Cadangan berhasil dipulihkan"
                             }

@@ -8,6 +8,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.unit.*
@@ -36,15 +37,19 @@ internal fun DuplicateDialog(pair: DuplicateRoute) {
 @Composable
 internal fun PrivateExport(points: List<Geo>) {
     val v = hub
-    var open by rememberSaveable { mutableStateOf(false) }
+    // Do not restore an open export dialog without its in-memory private zones.
+    var open by remember { mutableStateOf(false) }
     Action("Ekspor GPX tersamar",I.VisibilityOff,alt=true) { open=true }
-    if (!open) return
+    if (!open || points.size < 2) return
+    var zones by remember(points) { mutableStateOf(emptyList<Geo>()) }
+    var preview by remember { mutableStateOf(false) }
     var pick by rememberSaveable { mutableIntStateOf(1) }
     val radius = intArrayOf(100,250,500,1000,2000)[pick]
-    val result by key(radius,points) {
+    val result by key(radius,points,zones) {
+        val selected = zones
         produceState<Pair<Trail?,Double>?>(null) {
             value = withContext(Dispatchers.Default) {
-                val copy = trimmedTrail(points,radius)
+                val copy = trimmedTrail(points,radius,selected) { ensureActive() }
                 copy to (copy?.points?.stats()?.distance ?: 0.0)
             }
         }
@@ -56,12 +61,29 @@ internal fun PrivateExport(points: List<Geo>) {
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=gap) {
                 Sub("Radius di sekitar titik awal dan akhir")
                 Choices(listOf("100 m","250 m","500 m","1 km","2 km"),pick) { pick=it }
+                SwitchRow("Pratinjau & zona tambahan",preview,"Tutup area lain di tengah jalur.") { preview=it }
+                if (preview) {
+                    val circles = remember(points,zones) { listOf(points.first(),points.last())+zones }
+                    fun add(at: Geo) {
+                        if (zones.size < 4 && at.valid() && circles.none { distance(it,at)<1 })
+                            zones = zones + at
+                    }
+                    MapSurface(Scene(lib.profile,path=copy?.points.orEmpty(),zones=circles,zoneRadius=radius,
+                        previewTools=true,dark=card.luminance()<.4f),
+                        Modifier.fillMaxWidth().height(192.dp).semantics { contentDescription="Peta zona privasi" },
+                        points.first(),14,points,simple=true,tap=::add,hold=::add)
+                    Sub("Hijau akan disalin. Ketuk peta untuk menambah lingkaran merah. Cubit untuk memperbesar.")
+                }
+                if (zones.isNotEmpty()) {
+                    Txt("Zona tambahan • ${zones.size}/4",13,ink,bold)
+                    Link("Batalkan zona terakhir") { zones = zones.dropLast(1) }
+                }
                 when {
                     result==null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                    copy==null -> Note("Tidak ada ruas di luar kedua area. Coba radius lebih kecil.",true)
+                    copy==null -> Note("Tidak ada ruas di luar zona. Coba radius lebih kecil.",true)
                     else -> {
                         Metrics("Tersisa" to km(result!!.second),"Titik dihapus" to (points.size-copy.points.size).toString())
-                        Sub("Berkas baru tanpa nama asli, waktu, penanda atau catatan. Bagian yang dipotong tetap terpisah.")
+                        Sub("${copy.points.count { it.start }} segmen tanpa nama asli, waktu, penanda atau catatan. Potongan tetap terpisah.")
                     }
                 }
                 Note("Jalur yang tersisa masih dapat dikenali. Periksa sebelum berbagi. GPX asli tetap utuh.")
@@ -126,13 +148,15 @@ internal fun ComparisonChart(plots: List<RouteIndex>, names: List<String>) {
     var start by rememberSaveable(names) { mutableFloatStateOf(.25f) }
     var end by rememberSaveable(names) { mutableFloatStateOf(.75f) }
     val window = rememberUpdatedState(if (inspect) start..end else null)
-    val paths by key(plots,percent) {
+    // Keep the controls and the selected window alive when the horizontal
+    // axis changes. Each outline uses its own [0,1] distance scale only once.
+    val paths by key(plots) {
         produceState<List<Path>?>(null) {
             if (low == null || high == null) return@produceState
             value = withContext(Dispatchers.Default) {
                 plots.map { index ->
                     Path().apply {
-                        val span = if (percent) index.distance.coerceAtLeast(.001) else long
+                        val span = index.distance.coerceAtLeast(.001)
                         var pen = false
                         for ((i,p) in index.points.withIndex()) {
                             if (i % 1024 == 0) ensureActive()
@@ -155,10 +179,17 @@ internal fun ComparisonChart(plots: List<RouteIndex>, names: List<String>) {
         Choices(listOf("Jarak","Progres"),if (percent) 1 else 0) { percent=it==1 }
         Sub("Elevasi ${meters(low)} – ${meters(high)} • " +
             (if (percent) "0–100% tiap jalur" else "0 – ${km(long)}"))
-        val cached = remember(geometry,palette,line,hidden,background) {
+        val cached = remember(geometry,percent,palette,line,hidden,background) {
+            val fractions = plots.map { route ->
+                if (percent) 1f else (route.distance.coerceAtLeast(.001) / long).toFloat()
+            }
             Modifier.drawWithCache {
-                val matrix = Matrix().apply { scale(size.width,size.height) }
-                val traces = geometry.map { p -> Path().also { it.addPath(p); it.transform(matrix) } }
+                val traces = geometry.mapIndexed { i, p ->
+                    val xScale = size.width * fractions[i]
+                    val yScale = size.height
+                    val matrix = Matrix().apply { scale(xScale, yScale) }
+                    Path().also { it.addPath(p); it.transform(matrix) }
+                }
                 val strokes = traces.indices.map { i ->
                     val effect = if (i==0) null else PathEffect.dashPathEffect(floatArrayOf(
                         if (i==1) 8.dp.toPx() else 2.dp.toPx(),4.dp.toPx()))

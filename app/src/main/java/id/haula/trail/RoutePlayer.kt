@@ -24,14 +24,19 @@ internal class RoutePlayer(initial: RouteSample, speed: Int = 1) {
     var following by mutableStateOf(true)
         private set
     var rate by mutableIntStateOf(speed)
+    var loop by mutableStateOf(false)
+    var maxSpeed = Double.POSITIVE_INFINITY
+    var waitingForScene = false
     private var map: HaulaMap? = null
     private var trace: List<Geo>? = null
     private var lastText = 0L
 
     fun attach(view: HaulaMap?, trail: List<Geo>?) {
+        if (map !== view) map?.finishFollow()
         map = view
         trace = trail
         view?.playhead(head.value, trail)
+        if (view!=null && playing && following) view.startFollow()
     }
 
     fun stop() {
@@ -57,21 +62,22 @@ internal class RoutePlayer(initial: RouteSample, speed: Int = 1) {
         following = true
     }
 
-    fun seek(sample: RouteSample) {
+    fun seek(sample: RouteSample,center:Boolean=false) {
         stop()
         head.value = sample
         readout = sample
         map?.playhead(sample, trace)
+        if (center) map?.move(sample.at)
     }
 
     suspend fun run(clock: PlaybackClock) {
         lastText = 0L
         while (playing && !clock.done) {
             withFrameNanos { frame ->
-                if (!playing) return@withFrameNanos
+                if (!playing || waitingForScene) return@withFrameNanos
                 val view = map
-                val limit = if (view == null) Double.POSITIVE_INFINITY
-                    else 64 * view.resources.displayMetrics.density * view.plane.metersPerPixel(clock.point.at) / maxOf(1.0,playRates[rate])
+                val limit = if (view == null) maxSpeed/maxOf(1.0,playRates[rate])
+                    else minOf(maxSpeed,64 * view.resources.displayMetrics.density * view.plane.metersPerPixel(clock.point.at)) / maxOf(1.0,playRates[rate])
                 val next = clock.frame(frame, playRates[rate], limit)
                 head.value = next
                 view?.playhead(next, trace, follow = following, frame = frame, heading = clock.heading())
@@ -82,7 +88,6 @@ internal class RoutePlayer(initial: RouteSample, speed: Int = 1) {
                 }
             }
         }
-        stop()
     }
 }
 
@@ -91,8 +96,8 @@ internal fun rememberPlayer(route: RouteIndex, initial: Double, map: HaulaMap?,
                             part: RoutePart? = null, replay: Boolean = false): RoutePlayer {
     val saver = remember(route) {
         Saver<RoutePlayer, DoubleArray>(
-            save = { doubleArrayOf(it.head.value.index, it.rate.toDouble()) },
-            restore = { RoutePlayer(route.point(it[0]), it[1].toInt().coerceIn(playRates.indices)) },
+            save = { doubleArrayOf(it.head.value.index, it.rate.toDouble(),if(it.loop) 1.0 else 0.0) },
+            restore = { a->RoutePlayer(route.point(a[0]),a[1].toInt().coerceIn(playRates.indices)).also {it.loop=a.getOrNull(2)==1.0} },
         )
     }
     val player = rememberSaveable(route, saver = saver) { RoutePlayer(route.point(initial)) }
@@ -112,7 +117,13 @@ internal fun rememberPlayer(route: RouteIndex, initial: Double, map: HaulaMap?,
         }
     }
     LaunchedEffect(player, player.playing, part) {
-        if (player.playing) player.run(PlaybackClock(route, part, player.head.value))
+        if (player.playing) {
+            val distance=part?.length ?: route.distance
+            do {
+                player.run(PlaybackClock(route,part,player.head.value))
+            } while (player.playing && distance>0 && player.loop)
+            player.stop()
+        }
     }
     return player
 }
@@ -140,6 +151,9 @@ internal fun SpeedButton(player: RoutePlayer, replay: Boolean = false) {
             Txt(playLabels[player.rate], 13, accent, bold)
         }
         DropdownMenu(show, { show = false }) {
+            DropdownMenuItem(text={ Txt("Ulangi otomatis",14,ink,bold) },
+                trailingIcon={ if (player.loop) Ic(I.Check,accent) },
+                onClick={player.loop=!player.loop;show=false})
             for (i in if (replay) listOf(5,0,1,2,3,4) else listOf(5,0,1,2)) {
                 DropdownMenuItem(text = { Txt(playLabels[i], 15, ink, bold) },
                     trailingIcon = { if (player.rate == i) Ic(I.Check, accent) },

@@ -32,4 +32,7 @@ node scripts/gazetteer.mjs
 if ($LASTEXITCODE -ne 0) {throw 'Penamaan wilayah gagal'}
 node scripts/terrain.mjs
 if ($LASTEXITCODE -ne 0) {throw 'Pembuatan data medan gagal'}
+# Download only the public, pinned HGT data. Build-Trails itself stays offline.
+node scripts/corridors.mjs --fetch --download-only
+if ($LASTEXITCODE -ne 0) {throw 'Pengambilan data koridor gagal'}
 & .\scripts\Build-Trails.ps1

@@ -67,12 +67,16 @@ private fun ExplorerBody(
     val v = hub
     val profile = lib.profile
     val saved = rememberSaveableStateHolder()
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(when(v.dest.tool) {
+        "B07" -> 1
+        "P05","N01" -> 4
+        else -> 0
+    }) }
     var fullscreen by rememberSaveable { mutableStateOf(false) }
     var layers by remember { mutableStateOf(false) }
-    var probe by remember { mutableStateOf(false) }
+    var probe by remember { mutableStateOf(v.dest.tool=="B15") }
     var measurement by remember { mutableStateOf<Geo?>(null) }
-    var showQuality by rememberSaveable { mutableStateOf(false) }
+    var showQuality by rememberSaveable { mutableStateOf(v.dest.tool=="P02") }
     var guides by rememberSaveable { mutableStateOf(true) }
     var rings by rememberSaveable { mutableStateOf(false) }
     var map by remember { mutableStateOf<HaulaMap?>(null) }

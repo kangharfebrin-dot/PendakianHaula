@@ -142,6 +142,8 @@ fun Loadout(id: String) {
                     " • Batas isi " + (bag?.maxLoad?.takeIf { it>0 }?.let { num(it)+" kg" } ?: "—"),13,white)
         }
         if (kit.unknown || kit.volumeIncomplete) Note("Total sementara. Lengkapi berat, volume dan barang yang belum tersedia sebelum memilih tas.",true)
+        ReplacementPanel(p,kit,stats)
+        TeamPanel(p,kit)
         if (proposed != null) {
             val next = packing(proposed,gear,stats)
             Panel {
@@ -183,6 +185,7 @@ fun Loadout(id: String) {
                 }
             }
         }
+        SidePanel(p,kit)
         Section("Kekurangan • ${missing.values.sumOf { it.size }}")
         if (missing.isEmpty()) Sub("Semua kebutuhan tersedia. Periksa lagi saat mengemas.")
         else {

@@ -1,5 +1,5 @@
 // Independent comparison of the two signed releases’ seekable Mapsforge assets.
-// The caller supplies assets/indonesia.map from 3.0.0 or 3.1.0 and optionally the target file.
+// The caller supplies assets/indonesia.map from 3.0.0 through 3.4.0 and optionally the target file.
 // These hashes also match the unmodified copies staged by the respective builds.
 import fs from "node:fs"
 import zlib from "node:zlib"
@@ -7,7 +7,7 @@ import assert from "node:assert/strict"
 import {createHash} from "node:crypto"
 
 const [before,after = "app/src/compact/assets/indonesia.map"] = process.argv.slice(2)
-assert.ok(before, "Usage: node scripts/compare-trails.mjs <v3.0.0-or-v3.1.0/indonesia.map> [v3.2.0/indonesia.map]")
+assert.ok(before, "Usage: node scripts/compare-trails.mjs <baseline/indonesia.map> [target/indonesia.map]")
 const header = 7722, base = 39634987, blocks = 1899366
 const hash = bytes => createHash("sha256").update(bytes).digest("hex")
 
@@ -18,7 +18,7 @@ function unpack(path, packedHash, rawHash) {
   const step = input.readUInt32BE(4)
   const len = input.readUInt32BE(8)
   const n = Math.ceil(len/step)
-  assert.equal(step,packedHash === latest ? 131072 : 65536)
+  assert.equal(step,(packedHash === latest || packedHash === v340) ? 131072 : 65536)
   assert.equal(input.readUInt32BE(12),12+(n+1)*4)
   assert.equal(input.readUInt32BE(12+n*4),input.length)
   const data = Buffer.alloc(len)
@@ -35,18 +35,19 @@ function unpack(path, packedHash, rawHash) {
 }
 const earlier = "ecdc9fdf689ea089729780cb1bbfa0cbd4b0de5ea49e5d599f49394964a6e923"
 const previous = "0d03cbe4eea427066be34f6f78f570f2db05557ee9cd9bf38dce0df8ba2ec037"
-const latest = "51c17c5d8ffad0ac5c3d6127460ed84538adf3ecfd3af92d94ab593c63371ab7"
+const latest = "688ef862d0bd7052a6cc86edc49e38ea3a7b332fb749e24f90f76166cd193c9f"
+const v340 = "51c17c5d8ffad0ac5c3d6127460ed84538adf3ecfd3af92d94ab593c63371ab7"
 const raw = "6cd421d5fb6632b5ab67a3e244d128de8f07709ce7ed1dd02d150e8508935e80"
 const id = hash(fs.readFileSync(before))
-assert.ok(id === earlier || id === previous, "Expected the original 3.0.0 or 3.1.0 map")
-const old = id === previous ? unpack(before,previous,raw) :
+assert.ok(id === earlier || id === previous || id === v340, "Expected 3.0.0–3.4.0 map")
+const old = id !== earlier ? unpack(before,id,raw) :
   unpack(before,earlier,"0046efda936ed1c1635159d0edb16f0da1a3c16b1b1c0c6332cef92aa906b0ac")
 const next = hash(fs.readFileSync(after))
-assert.ok(next === latest || (next === previous && id === earlier),"Unexpected target map")
+assert.ok(next === latest || (next === v340 && id !== v340) || (next === previous && id === earlier),"Unexpected target map")
 const current = unpack(after,next,raw)
-if (id === previous) {
-  assert.ok(old.equals(current),"3.2.0 must preserve the entire logical map")
-  console.log("3.1.0 to 3.2.0: all",current.length,"uncompressed bytes identical,",hash(current))
+if (id !== earlier) {
+  assert.ok(old.equals(current),"New pack must preserve the entire logical map")
+  console.log("Compared all",current.length,"uncompressed bytes identical,",hash(current))
   console.log("HMP1 bytes:",fs.statSync(before).size,"->",fs.statSync(after).size)
   process.exit(0)
 }

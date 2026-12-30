@@ -36,6 +36,21 @@ class JournalToolsTest {
         assertEquals(50000L,rows.sumOf { it.walkingMs })
     }
 
+    @Test fun playbackDoesNotDrawImplicitGapsOrMoveTheShorterTrackAfterItEnds() {
+        val fixes = listOf(pt(0,1),pt(20,20001),pt(700,220001),pt(740,260001))
+        val a = RelativeLog(fixes,true)
+        val b = RelativeLog(fixes,false)
+        assertTrue(a.path[2].start)
+        assertFalse(fixes[2].start)
+        assertEquals(60.0,a.meters(a.duration)!!,.01)
+        assertNull(a.at(30000))
+        assertNull(a.meters(30000))
+        assertEquals(fixes[2],b.at(20000))
+        assertEquals(fixes.last(),b.at(80000))
+        assertEquals(10.0,distance(p,a.at(10000)!!),.01)
+        assertNull(RelativeLog(fixes.reversed(),true).at(8000))
+    }
+
     @Test fun relativeReplayHonorsGapsOnSeparateClocks() {
         val points=listOf(pt(0,1),pt(20,20001),pt(400,90001,true),pt(430,120001))
         val with=RelativeLog(points,true)
@@ -111,5 +126,44 @@ class JournalToolsTest {
         assertEquals(140*60000L,a.sunset-a.turn)
         assertNull(returnWindow(h.copy(length=0.0),p,now,zone,60))
         assertEquals(listOf(3,1,0),dashboardOrder(listOf(-1,3,3,1,33)))
+    }
+
+    @Test fun pinVisitRequiresRealDepartureAndFreshAgreementOnEveryNewVisit() {
+        val gate=PinGate()
+        var h=Hike("Test",targetPin="abc",pinRadius=100)
+        var elapsed=0L
+        fun read(m: Int, accuracy: Double=5.0,gap: Long=5000L): PinEvent {
+            elapsed+=gap
+            return gate.update(h,m.toDouble(),accuracy,500000L+elapsed,elapsed,6)
+        }
+        assertEquals(PinEvent.NONE,read(10))
+        assertEquals(PinEvent.NONE,read(98))
+        assertEquals(PinEvent.NONE,read(10))
+        assertEquals(PinEvent.NONE,read(10,gap=90000))
+        assertEquals(PinEvent.ENTER,read(12))
+        h=h.copy(alerts=mapOf("target:abc" to 500000L+elapsed))
+        repeat(3) { assertEquals(PinEvent.NONE,read(180)) }
+        h=h.copy(repeatPin=true)
+        repeat(3) { assertEquals(PinEvent.NONE,read(133)) }
+        assertEquals(PinEvent.NONE,read(180,40.0))
+        assertEquals(PinEvent.NONE,read(180))
+        assertEquals(PinEvent.EXIT,read(180))
+        h=h.copy(pinExited=true)
+        repeat(2) { assertEquals(PinEvent.NONE,read(25)) }
+        assertEquals(PinEvent.NONE,read(25,gap=300000))
+        assertEquals(PinEvent.ENTER,read(25))
+        h=h.copy(pinRadius=0)
+        repeat(4) { assertEquals(PinEvent.NONE,read(0)) }
+    }
+
+    @Test fun dashboardsFallBackToLegacyOrderWithoutTouchingOtherModes() {
+        val legacy=Profile(dashboard=listOf(5,9,7))
+        val multi=legacy.copy(dashboards=mapOf(1 to DashboardLayout(listOf(8,2,1),2),
+            2 to DashboardLayout(listOf(7,7,-5,90,2),6)))
+        assertEquals(DashboardLayout(listOf(5,9,7)),multi.layoutFor(0))
+        assertEquals(legacy.layoutFor(1),multi.layoutFor(3))
+        assertEquals(DashboardLayout(listOf(8,2,1),2),multi.layoutFor(1))
+        assertEquals(DashboardLayout(listOf(7,2,0)),multi.layoutFor(2))
+        assertEquals(multi,codec.decodeFromString(Profile.serializer(),codec.encodeToString(Profile.serializer(),multi)))
     }
 }

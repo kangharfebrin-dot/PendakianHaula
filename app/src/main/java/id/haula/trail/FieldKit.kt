@@ -25,7 +25,7 @@ internal fun FieldKit(d: Destination) {
     val ctx = LocalContext.current
     val base = d.at ?: v.mapCenter
     val dates = remember(d.extra) { runCatching { LocalDate.parse(d.extra) }.getOrElse { LocalDate.now() } }
-    var tab by rememberSaveable { mutableIntStateOf(if (d.id == "sun") 2 else 0) }
+    var tab by rememberSaveable { mutableIntStateOf(when { d.tool=="S06" -> 1; d.tool=="B20" -> 3; d.id=="sun" || d.tool=="N08" -> 2; else -> 0 }) }
     var lat by rememberSaveable { mutableDoubleStateOf(base.lat) }
     var lon by rememberSaveable { mutableDoubleStateOf(base.lon) }
     var name by rememberSaveable { mutableStateOf(if (d.id == "sun" || d.id == "route") "Lokasi pilihan" else "Pusat peta") }

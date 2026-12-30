@@ -63,9 +63,16 @@ fun MapSurface(
     inspect: ((Geo) -> Boolean)? = null,
     heading: Boolean = false,
     onTurn: () -> Unit = {},
+    advance: Geo? = null,
+    focusMeters: Double? = null,
     ready: (HaulaMap) -> Unit = {},
 ) {
     val v = hub
+    MeasureMapFrames(when (v.dest.page) {
+        Screen.EXPLORE, Screen.REPLAY -> MapTask.ROUTE
+        Screen.TRACK -> MapTask.RECORD
+        else -> MapTask.MAP
+    })
     var handle by remember { mutableStateOf<HaulaMap?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     val viewport = with(androidx.compose.ui.platform.LocalDensity.current) {
@@ -80,8 +87,10 @@ fun MapSurface(
                     handle = this
                     problem = failure
                     if (!camera.attach(this)) {
-                        move(initial, zoom)
-                        if (fitInitially && fit.isNotEmpty() && !(follow && scene.position != null && !scene.lastKnown)) fitOnLoad(fit)
+                        val national = if (rememberCenter) v.nationalCamera else null
+                        if (national!=null) restore(national.center,national.zoom,national.angle)
+                        else move(initial, zoom)
+                        if (national==null && fitInitially && fit.isNotEmpty() && !(follow && scene.position != null && !scene.lastKnown)) fitOnLoad(fit)
                     }
                     ready(this)
                 }
@@ -92,13 +101,18 @@ fun MapSurface(
                 if (rememberCenter) {
                     v.mapCenter = map.centerPoint
                     v.mapZoom = map.level
+                    v.nationalCamera = map.plane
                 }
                 map.release()
             },
             update = { map ->
                 map.viewport(viewport.width, viewport.height)
-                map.setScene(scene)
-                map.onMove = onPan
+                map.setScene(scene.fieldLayers())
+                map.onMove = {
+                    if (scene.mapTools || v.dest.page==Screen.TRACK) v.views.add(map.plane)
+                    map.manualCamera()
+                    onPan()
+                }
                 map.onTurn = onTurn
                 map.onHold = { at -> if (hold != null) hold(at) else v.push(Screen.PIN, at = at) }
                 map.onSelect = { p, pin, peak ->
@@ -124,27 +138,30 @@ fun MapSurface(
         }
         HeadingEffect(handle, heading, scene.position.takeUnless { scene.lastKnown })
         if (!heading) handle?.let { NorthButton(it, scene.previewTools, topSpace) }
-        LaunchedEffect(handle, scene.position?.lat, scene.position?.lon, follow, scene.lastKnown) {
+        LaunchedEffect(handle, scene.position?.lat, scene.position?.lon, follow, scene.lastKnown, advance, focusMeters) {
             val map = handle ?: return@LaunchedEffect
             val p = scene.position ?: return@LaunchedEffect
-            if (follow && !scene.lastKnown && map.centerGps(p,!followed,scene.accuracy)) followed = true
+            if (follow && !scene.lastKnown && map.centerGps(p,!followed,scene.accuracy,advance,focusMeters)) followed = true
         }
         if (!simple && zoomButtons) {
+            val side=scene.profile.field.hand
+            val button=scene.profile.field.touchSize
             Column(
-                Modifier.align(if (scene.mapTools || rememberCenter) Alignment.TopEnd else Alignment.CenterEnd)
-                    .padding(end = 12.dp, bottom = bottomSpace.dp, top = topSpace.dp),
+                Modifier.align(if (side==1 && (scene.mapTools || rememberCenter)) Alignment.TopStart
+                    else if (scene.mapTools || rememberCenter) Alignment.TopEnd else Alignment.CenterEnd)
+                    .padding(start=12.dp,end = 12.dp, bottom = bottomSpace.dp, top = topSpace.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Glyph(I.Add, "Perbesar", card, sz = 48) { handle?.zoomBy(1) }
-                Glyph(I.Remove, "Perkecil", card, sz = 48) { handle?.zoomBy(-1) }
+                Glyph(I.Add, "Perbesar", card, sz = button) { handle?.zoomBy(1) }
+                Glyph(I.Remove, "Perkecil", card, sz = button) { handle?.zoomBy(-1) }
                 if (fit.isNotEmpty())
-                    Glyph(I.ZoomOutMap, "Seluruh jalur", card, sz = 48) {
+                    Glyph(I.ZoomOutMap, "Seluruh jalur", card, sz = button) {
                         onPan()
                         handle?.fit(fit)
                     }
             }
         }
-        MapCredit(bottomSpace)
+        MapCredit(bottomSpace,scene.satellite)
         if (problem != null)
             Box(Modifier.align(Alignment.Center).background(card)) { Note(problem!!, true) }
     }
@@ -152,7 +169,7 @@ fun MapSurface(
 
 /** Keep the source legible initially and permanently accessible from the map. */
 @Composable
-internal fun BoxScope.MapCredit(bottomSpace: Int) {
+internal fun BoxScope.MapCredit(bottomSpace: Int, satellite:Boolean=false) {
     val v = hub
     var expanded by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) {
@@ -167,7 +184,7 @@ internal fun BoxScope.MapCredit(bottomSpace: Int) {
         Row(Modifier.padding(start = 8.dp).background(white.copy(.94f), pill)
             .padding(horizontal = 5.dp, vertical = 3.dp),verticalAlignment = Alignment.CenterVertically) {
             Ic(I.Info,Deep,17,"Sumber dan lisensi peta")
-            if (expanded) Txt(" © OpenStreetMap",11,Deep,bold)
+            if (expanded) Txt(if(satellite) " © OpenStreetMap • Citra" else " © OpenStreetMap",11,Deep,bold)
         }
     }
 }
@@ -213,21 +230,23 @@ fun MapPage(d: Destination) {
     val db = repo
     val ctx = LocalContext.current
     val data = lib
-    val prof = data.profile
+    var fromOrbit by rememberSaveable { mutableStateOf(d.extra=="Satelit dan jalur") }
+    val prof = if(fromOrbit)data.profile.copy(field=data.profile.field.copy(satellite=true,trailOnly=false)) else data.profile
     val peaks by db.peaks.collectAsStateWithLifecycle()
     val live by db.live.collectAsStateWithLifecycle()
     val active by db.recording.collectAsStateWithLifecycle()
     val t = data.trail(d.id)
     val h = data.hikes.find { it.id == d.id }
     val comparison = data.trail(d.extra)
-    val ref = t ?: h?.let { data.trail(it.trail) }
+    val cell = remember(d) { codeCell(d.extra)?.takeIf { it.center == d.at } }
+    val ref = t ?: h?.let { data.trail(if (it.done) it.trail else it.navigationId) }
     var follow by rememberSaveable { mutableStateOf(false) }
     val search = watchPosition(follow && !active)
     val fix = search.current ?: search.preview
     val fresh = active && currentRecordedPosition(live) && data.current?.paused != true
-    var layers by rememberSaveable { mutableStateOf(false) }
+    var layers by rememberSaveable { mutableStateOf(d.tool=="F03" || d.tool=="E03") }
     var guides by rememberSaveable { mutableStateOf(true) }
-    var rings by rememberSaveable { mutableStateOf(false) }
+    var rings by rememberSaveable { mutableStateOf(d.tool=="B14") }
     var heading by rememberSaveable { mutableStateOf(false) }
     val expanded = mapExpansion()
     var map by remember { mutableStateOf<HaulaMap?>(null) }
@@ -238,7 +257,7 @@ fun MapPage(d: Destination) {
         }
     val back by db.backtrack.collectAsStateWithLifecycle()
     val activeReference = if (active && v.stack.size == 1)
-        back.ifEmpty { data.trail(data.current?.trail.orEmpty())?.points.orEmpty() }
+        back.ifEmpty { data.trail(data.current?.navigationId.orEmpty())?.points.orEmpty() }
     else emptyList()
     val planned = ref?.points ?: activeReference
     val actual = if (h != null) past else if (active) live.points else emptyList()
@@ -264,7 +283,7 @@ fun MapPage(d: Destination) {
             comparison?.points.orEmpty(),
             lastKnown = if (active) !fresh && live.fix != null else search.preview != null,
             mapTools = true, guides = guides, rings = rings,
-            immersive = expanded,
+            immersive = expanded, codeBox = cell?.corners.orEmpty(),
         )
     LaunchedEffect(past) { if (h != null && d.at == null && past.isNotEmpty()) map?.fitOnLoad(fit) }
     val root = v.stack.size == 1
@@ -274,7 +293,7 @@ fun MapPage(d: Destination) {
             scene,
             Modifier.fillMaxSize(),
             d.at ?: v.mapCenter,
-            if (d.at != null && d.extra=="survey") 17 else if (d.at != null) 13 else v.mapZoom,
+            if (cell != null) 20 else if (d.at!=null && d.extra=="fork") 18 else if (d.at != null && d.extra=="survey") 17 else if (d.at != null) 13 else v.mapZoom,
             fit,
             follow,
             root,
@@ -306,13 +325,22 @@ fun MapPage(d: Destination) {
             ) {
                 Ic(I.Search, accent, 20)
                 Txt(
-                    if (d.at != null && d.extra.isNotBlank() && comparison == null) d.extra
+                    if (d.at!=null && d.extra=="fork") "Simpang GPX"
+                    else if (d.at!=null && d.extra=="survey") "Titik pemeriksaan"
+                    else if (d.at!=null && d.extra=="Satelit dan jalur") ref?.name ?: h?.name ?: "Cari di peta"
+                    else if (d.at != null && d.extra.isNotBlank() && comparison == null) d.extra
                     else h?.name ?: t?.name ?: d.extra.ifBlank { "Cari gunung, pos, koordinat" },
                     13,
                     ink,
                     bold,
                     lines = 1,
                 )
+            }
+            Glyph(I.Public, "Jelajahi Bumi", if (scene.satellite) Pine else card,
+                if (scene.satellite) white else accent, sz = 48) {
+                follow=false
+                v.push(Screen.EARTH_VIEW,t?.id ?: h?.id.orEmpty(),
+                    if ((map?.level ?: 4)>8) "dekat" else "",map?.centerPoint ?: d.at ?: v.mapCenter)
             }
             Glyph(I.Layers, "Lapisan peta", card, sz = 48) { layers = true }
         }
@@ -361,6 +389,10 @@ fun MapPage(d: Destination) {
                     var menu by remember { mutableStateOf(false) }
                     Glyph(I.MoreVert, "Alat peta", card) { menu = true }
                     DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem(text = { Txt("Mode lapangan") },onClick = { menu=false;v.push(Screen.FIELD_OPTIONS) })
+                        DropdownMenuItem(text = { Txt("Tampilan sebelumnya") },onClick = {
+                            menu=false; follow=false; heading=false; map?.let(v::restoreVisit)
+                        })
                         DropdownMenuItem(text = { Txt("Medan 3D") }, leadingIcon = { Ic(I.Terrain) },
                             onClick = { menu = false; terrain() })
                         DropdownMenuItem(text = { Txt("Alat lapangan") }, leadingIcon = { Ic(I.Sensors) },
@@ -378,10 +410,10 @@ fun MapPage(d: Destination) {
                 }
             }
         } else {
-            Column(Modifier.align(Alignment.CenterStart).padding(12.dp), verticalArrangement = tight) { leftControls() }
+            Column(Modifier.align(if (prof.field.hand==1) Alignment.CenterEnd else Alignment.CenterStart).padding(12.dp), verticalArrangement = tight) { leftControls() }
             Column(
-                Modifier.align(Alignment.BottomEnd)
-                    .padding(end = 13.dp, bottom = if (expanded) 20.dp else if (root) 88.dp else 78.dp),
+                Modifier.align(if (prof.field.hand==1) Alignment.BottomStart else Alignment.BottomEnd)
+                    .padding(start=13.dp,end = 13.dp, bottom = if (expanded) 20.dp else if (root) 88.dp else 78.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalAlignment = Alignment.End,
             ) {
@@ -389,6 +421,11 @@ fun MapPage(d: Destination) {
                 Glyph(I.AddLocationAlt, "Tandai pusat peta", card, sz = 48, click = ::mark)
                 locate()
             }
+        }
+        if (!compact) QuickTools(map,Modifier.align(Alignment.BottomCenter)
+            .padding(bottom=if (expanded) 28.dp else if (root) 91.dp else 81.dp),onMove={ follow=false; heading=false })
+        if (prof.densityProbe && map != null) {
+            DensityProbe(requireNotNull(map),if (expanded) 9 else 72,follow || scene.lastKnown)
         }
         if (follow || scene.lastKnown) {
             val status = when {
@@ -435,7 +472,7 @@ fun MapPage(d: Destination) {
                 }
         }
     }
-    if (layers) LayerDialog(if (planned.size > 1) guides else null, { guides = it }, rings, { rings = it }) { layers = false }
+    if (layers) LayerDialog(if (planned.size > 1) guides else null, { guides = it }, rings, { rings = it }, fromOrbit=fromOrbit, keepLayers={ fromOrbit=false }) { layers = false }
 }
 
 @Composable
@@ -464,7 +501,7 @@ private fun MapLegend(night: Boolean) {
 @Composable
 fun LayerDialog(guides: Boolean? = null, setGuides: (Boolean) -> Unit = {},
                 rings: Boolean = false, setRings: (Boolean) -> Unit = {},
-                quality: QualityTrace? = null, showQuality: Boolean = false, setQuality: (Boolean) -> Unit = {}, close: () -> Unit) {
+                quality: QualityTrace? = null, showQuality: Boolean = false, setQuality: (Boolean) -> Unit = {}, fromOrbit:Boolean=false, keepLayers:()->Unit={}, close: () -> Unit) {
     val p = lib.profile
     val db = repo
     val recordingView = hub.dest.page == Screen.TRACK
@@ -493,6 +530,12 @@ fun LayerDialog(guides: Boolean? = null, setGuides: (Boolean) -> Unit = {},
                     Sub("Palang cokelat menandai tangga. Garis ganda biru menandai jembatan. Periksa akses secara langsung, termasuk saat tidak ada keterangan peta.")
                     Sub("Perbesar untuk melihat setapak, anak sungai dan jalan kecil. Detail tiap wilayah berbeda.")
                 }
+                SwitchRow("Satelit dan jalur",fromOrbit || p.field.satellite,
+                    if (p.field.trailOnly) "Aktifkan untuk keluar dari fokus setapak."
+                    else "Citra di skala luas dan area gunung terpilih. Di luar cakupan detail, peta jalur tetap terlihat.") { on ->
+                    keepLayers()
+                    db.fieldEdit { it.copy(satellite=on, trailOnly=if(on)false else it.trailOnly) }
+                }
                 if (quality != null) {
                     SwitchRow("Akurasi rekaman",showQuality,"Ganti warna jalur dengan estimasi akurasi posisi dari HP.",setQuality)
                     if (showQuality) {
@@ -514,6 +557,9 @@ fun LayerDialog(guides: Boolean? = null, setGuides: (Boolean) -> Unit = {},
                 SwitchRow("Pertegas jalur", p.highlightPaths,
                     "Perbesar untuk melihat setapak, anak sungai, tangga berpalang dan jembatan bergaris ganda. Ketuk garis untuk membaca tanda yang tersedia.") {
                     db.editProfile { old -> old.copy(highlightPaths = it) }
+                }
+                SwitchRow("Kerapatan elevasi",p.densityProbe,"Tampilkan jarak sampel di pusat halaman Peta.") { on ->
+                    db.editProfile { it.copy(densityProbe=on) }
                 }
                 SwitchRow("Relief medan", p.showRelief) {
                     db.editProfile { old -> old.copy(showRelief = it) }

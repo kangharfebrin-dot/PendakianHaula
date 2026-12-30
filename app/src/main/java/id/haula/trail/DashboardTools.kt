@@ -8,6 +8,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.*
 import java.time.*
 import kotlin.math.*
@@ -16,27 +17,66 @@ internal val dashboardLabels = listOf("Jarak","Durasi","Elevasi","Naik","Turun",
 internal fun dashboardOrder(input: List<Int>) =
     (input.filter { it in dashboardLabels.indices } + listOf(0,1,2)).distinct().take(3)
 
+internal fun Profile.layoutFor(mode: Int): DashboardLayout {
+    val local = dashboards[mode]
+    return DashboardLayout(dashboardOrder(local?.order ?: dashboard),local?.format?.takeIf { it in 0..2 } ?: 0)
+}
+
 @Composable
-internal fun DashboardPicker() {
+internal fun DashboardValues(values: List<Pair<String,String>>, format: Int, horizontal: Boolean=false) {
+    if (format == 0) { Metrics(*values.toTypedArray()); return }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val stacked = !horizontal && format==2 && maxWidth<520.dp
+        val large = maxWidth >= 346.dp && androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.12f
+        @Composable fun value(i: Int, prominent: Boolean) {
+            val (key,number) = values[i]
+            Column(verticalArrangement=Arrangement.spacedBy(1.dp)) {
+                val size = if (prominent && horizontal) 19 else if (prominent) 29 else if (large) 22 else if (horizontal) 16 else 18
+                Txt(number,if (number.length>8) size-4 else size,
+                    metricTone(key)?.text(card.luminance()<.4f) ?: ink,bold,spacing = -.4f)
+                Txt(key,11,muted,bold)
+            }
+        }
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=tight) {
+            if (stacked) {
+                Box(Modifier.weight(1.3f)) { value(0,true) }
+                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                    for (i in 1..2) {
+                        Sub(values[i].first)
+                        Txt(values[i].second,16,ink,bold)
+                    }
+                }
+            } else for (i in 0..2) Box(Modifier.weight(if (horizontal && i==0) 1.32f else 1f)) { value(i,format==2 && i==0) }
+        }
+    }
+}
+
+@Composable
+internal fun DashboardPicker(mode: Int) {
     val db=repo
-    val chosen=dashboardOrder(lib.profile.dashboard)
+    val chosen=lib.profile.layoutFor(mode)
     var edit by rememberSaveable { mutableStateOf(false) }
     Link("Atur tiga angka utama") { edit=true }
     if (edit) {
-        var order by remember { mutableStateOf(chosen) }
+        var order by remember { mutableStateOf(chosen.order) }
+        var format by remember { mutableIntStateOf(chosen.format) }
         AlertDialog(onDismissRequest={edit=false},containerColor=card,
             title={ Title("Dasbor rekaman") },
             text={ Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=gap) {
-                for (i in 0..2) Pick("Kolom ${i+1}",dashboardLabels[order[i]],dashboardLabels) { label ->
+                Sub("Khusus mode "+trackingModes[mode]+". Angka pertama menjadi sorotan dalam tampilan fokus.")
+                Choices(listOf("Ringkas","Besar","Fokus"),format) { format=it }
+                val example=listOf("4,8 km","01:12:35","1.750 m","680 m","84 m","00:56:02","8 m","3,6 km/j","78%","2,4 km")
+                DashboardValues(order.map { dashboardLabels[it] to example[it] },format)
+                for (i in 0..2) Pick("Angka ${i+1}",dashboardLabels[order[i]],dashboardLabels) { label ->
                     val copy=order.toMutableList()
                     val old=copy.indexOf(label)
                     if (old>=0) copy[old]=order[i]
                     copy[i]=label
                     order=copy
                 }
-                Link("Kembali ke bawaan") { order=listOf(0,1,2) }
+                Link("Kembali ke bawaan") { order=listOf(0,1,2); format=0 }
             } },
-            confirmButton={ Link("Simpan") { db.editProfile { it.copy(dashboard=order) };edit=false } },
+            confirmButton={ Link("Simpan") { db.editProfile { it.copy(dashboards=it.dashboards+(mode to DashboardLayout(order,format))) };edit=false } },
             dismissButton={ Link("Batal") { edit=false } })
     }
 }
@@ -48,11 +88,19 @@ internal fun TargetAlert(h: Hike,pin: Pin) {
     val key = "target:"+pin.id
     Cap("Pengingat • "+pin.name.take(28))
     Choices(listOf("Mati","50 m","100 m","200 m","500 m"),radii.indexOf(h.pinRadius).coerceAtLeast(0)) { choice ->
-        db.updateHike(h.id) { it.copy(pinRadius=radii[choice],alerts=it.alerts-key) }
+        db.updateHike(h.id) { it.copy(pinRadius=radii[choice],alerts=it.alerts-key,pinExited=false,repeatPin=it.repeatPin && choice>0) }
     }
     if (h.pinRadius>0) {
-        if (key in h.alerts) Sub("Sudah diingatkan. Pilih radius lagi untuk mengaktifkan ulang.")
-        else Sub("Satu kali setelah dua posisi baru di dalam radius. Sinyal lemah bisa menunda pengingat.")
+        SwitchRow("Ingatkan saat kembali",h.repeatPin,
+            "Dua posisi di luar ${exitRadius(h.pinRadius)} m lalu dua posisi di dalam. Jeda minimal 5 menit.") { on ->
+            db.updateHike(h.id) { it.copy(repeatPin=on,pinExited=false) }
+        }
+        Sub(when {
+            key !in h.alerts -> "Menunggu dua posisi akurat. Radius memakai jarak lurus ke titik."
+            !h.repeatPin -> "Sudah diingatkan. Pilih radius lagi untuk mengaktifkan ulang."
+            h.pinExited -> "Sudah keluar. Aktif kembali setelah jeda."
+            else -> "Sudah diingatkan. Menunggu keluar dari area."
+        })
     }
 }
 
@@ -125,6 +173,7 @@ internal fun RecoveryPreview(h:Hike) {
     val db=repo
     val pts by produceState<List<Geo>?>(null,h.id) { value=db.path(h.id) }
     val points=pts ?: return
+    SavedCheck(h,points,true)
     if (points.isEmpty()) { Sub("Belum ada titik yang tersimpan."); return }
     val count=remember(points) { 1+points.indices.count { it>0 && points[it].start } }
     val stamp=points.last().time

@@ -33,16 +33,24 @@ internal fun TimingPanel(
     val zone = timeZoneAt(zoneId)
     val day = LocalDate.parse(date)
     val model = WalkPace(speed + 1.0, climb*5, rest*5)
-    val moving = model.moving(route.distance, route.totals.up)
-    val pause = model.pauses(moving)
+    var nights by rememberSaveable(trail.id) { mutableStateOf(doubleArrayOf()) }
+    val days = remember(route, nights, departure, model) { WalkDays(route,nights,departure,model) }
+    val moving = days.moving
+    val pause = days.pauses
     val total = moving + pause
-    val arrival = departure + total
+    val arrival = days.finish
     val margin = daylightMargin(route.points.last(), day, arrival, zone)
     val finishDate = day.plusDays(arrival / 1440L)
     val sunset = daylight(route.points.last(), finishDate, zone)?.second
     val missing = remember(route) { route.points.any { it.ele == null } }
     val zoneText = if (zoneId == 0) zone.id else timeZones[zoneId]
-    fun eta(point: RouteSample) = timeText(departure + model.until(point))
+    fun eta(point: RouteSample) = timeText(days.eta(point))
+    val currentNight = nights.indexOfFirst { abs(it-sample.index)<.000001 }
+    fun stageName(s: WalkStage) = stops.firstOrNull {
+        it.leg==s.to.segment && abs(it.along-s.to.along)<30
+    }?.pin?.name?.take(76) ?: km(s.to.along)
+    fun detail(s: WalkStage) = km(s.distance)+" • "+durationText(s.moving+s.rest) +
+        if (route.verticalKnown) " • ↑ "+meters(s.ascent)+"  ↓ "+meters(s.descent) else ""
     fun pos(p: Milestone) = route.at(p.along, p.leg)
     val note = when {
         route.segments > 1 -> "Jalur terputus. Perhitungan hanya mencakup bagian yang terekam."
@@ -54,6 +62,7 @@ internal fun TimingPanel(
             Column(Modifier.fillMaxWidth().clip(round).background(soft).padding(13.dp), verticalArrangement = tight) {
                 Metrics("Durasi" to durationText(total), "Tiba" to timeText(arrival), "Terbenam" to (sunset ?: "—"))
                 Sub("Jalan ${durationText(moving)}  •  Jeda ${durationText(pause)}")
+                if (nights.isNotEmpty()) Sub("${days.days} hari • durasi di atas tanpa bermalam")
                 if (margin != null)
                     Sub("Tiba ${durationText(abs(margin))} " + if (margin >= 0) "sebelum terbenam" else "setelah terbenam",
                         color = if (margin < 0) warn else ink)
@@ -61,6 +70,36 @@ internal fun TimingPanel(
             }
         }
         if (note.isNotEmpty()) item { Note(note, true) }
+        item {
+            Column(verticalArrangement=tight) {
+                Section("Bagi perjalanan per hari")
+                RouteChart(route,sample,78,pick=pick)
+                Sub("Pilih titik di profil, lalu tandai akhir hari di sini. Setiap tahap berangkat pada jam yang sama. Tempat bermalam perlu dicek sendiri.")
+                if (currentNight>=0) Link("Hapus batas di "+km(sample.along)) {
+                    nights=nights.filterIndexed { i,_ -> i!=currentNight }.toDoubleArray()
+                } else Action("Akhiri hari di "+km(sample.along),I.Schedule,alt=true,
+                    enabled=nights.size<14 && sample.along>=1 && route.distance-sample.along>=1 &&
+                        nights.none { abs(route.point(it).along-sample.along)<1 }) {
+                    nights=(nights+sample.index).sortedArray()
+                }
+                if (nights.isNotEmpty()) Link("Hapus semua batas hari") { nights=doubleArrayOf() }
+            }
+        }
+        if (nights.isNotEmpty()) itemsIndexed(days.stages) { n,s ->
+            Column(Modifier.fillMaxWidth().clip(round).background(soft).padding(12.dp),verticalArrangement=tight) {
+                val light=daylightMargin(s.to.at,day,s.end,zone)
+                val on=day.plusDays(s.departure/1440)
+                Item("Tahap ${n+1} • "+stageName(s),on.toString()+" • "+
+                    timeText(s.departure%1440)+" – "+timeText(s.end-s.departure/1440*1440),I.Route) { pick(s.to) }
+                Sub(detail(s))
+                if (s.gap) Sub("Ada jeda GPX. Jarak dan waktu celah tidak dihitung.",color=warn)
+                if (light!=null) Sub(durationText(abs(light)) + if (light>=0) " sebelum terbenam" else " setelah terbenam",
+                    color=if (light>=0) ink else warn)
+                if (n < days.stages.lastIndex) Link("Hapus batas tahap ${n+1}") {
+                    nights=nights.filter { it!=s.to.index }.toDoubleArray()
+                }
+            }
+        }
         item { DateField("Tanggal berangkat", date) { date = it } }
         item { Item("Jam berangkat", zoneText, I.Schedule, timeText(departure.toLong())) {
             TimePickerDialog(ctx, { _, h, m -> departure = h*60 + m }, departure/60, departure%60, true).show()
@@ -82,21 +121,27 @@ internal fun TimingPanel(
         item { Choices(choices, climb) { climb = it } }
         item { Cap("Jeda tiap jam berjalan • menit") }
         item { Choices(choices, rest) { rest = it } }
-        item { Sub("Simulasi dengan laju tetap. Medan, cuaca, waktu bermalam, dan jeda lain belum diperhitungkan. Terbenam memakai perkiraan di titik akhir pada hari tiba.") }
+        item { Sub("Simulasi dengan laju tetap. Cuaca, akses dan jeda tambahan belum dihitung. Terbenam diperkirakan di tujuan pada hari tiba.") }
         item {
             Action("Buat draf rencana", I.EventNote, enabled = arrival/1440 < 365 && route.distance > 0) {
                 val schedule = buildString {
                     appendLine("Simulasi • $zoneText • ${speed + 1} km/jam, +${model.climb} mnt/100 m naik, jeda ${model.rest} mnt/jam")
                     appendLine(timeText(departure.toLong()) + "  Berangkat")
+                    if (nights.isNotEmpty()) {
+                        days.stages.forEachIndexed { i,s ->
+                            appendLine("Tahap ${i+1} • "+timeText(s.departure)+" – "+timeText(s.end)+" • "+stageName(s))
+                            appendLine(detail(s))
+                        }
+                    }
                     for (stop in stops.take(60)) appendLine(eta(pos(stop)) + "  " + stop.pin.name.take(80) + " • " + km(stop.along))
                     if (stops.size > 60) appendLine("Daftar dibatasi 60 pos pertama.")
                     appendLine(timeText(arrival) + "  Tiba • " + km(route.distance))
                     if (sunset != null) appendLine("Terbenam di tujuan sekitar $sunset")
                     if (note.isNotEmpty()) appendLine(note)
-                    append("Belum mencakup bermalam atau jeda tambahan.")
+                    append(if (nights.isEmpty()) "Belum mencakup bermalam atau jeda tambahan." else "Cek tempat bermalam dan waktu istirahat tiap tahap.")
                 }
-                val draft = Plan(trail.name, date = date, days = (1 + arrival/1440L).toInt(),
-                    trail = if (recorded) "" else trail.id, schedule = schedule)
+                val draft = Plan(trail.name, date = date, days = days.days.toInt(),
+                    trail = if (recorded) "" else trail.id, schedule = schedule, plannedMinutes=total)
                 v.stack.add(Destination(Screen.EDIT_PLAN, proposal = draft))
             }
         }

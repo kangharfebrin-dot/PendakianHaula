@@ -9,6 +9,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.*
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -18,16 +21,24 @@ import kotlin.math.*
 
 @Composable
 internal fun ReportInsights(h:Hike,samples:List<Sample>,pts:List<Geo>,track:Trail?,pins:List<Pin>) {
-    var open by rememberSaveable(h.id) { mutableStateOf(false) }
-    var tab by rememberSaveable(h.id) { mutableIntStateOf(0) }
+    val tool=hub.dest.tool
+    var open by rememberSaveable(h.id) { mutableStateOf(tool in setOf("B02","F06","P04","P07","B19")) }
+    var tab by rememberSaveable(h.id) { mutableIntStateOf(when(tool) {
+        "F06" -> 1
+        "P04" -> 2
+        "P07" -> 3
+        "B19" -> 4
+        else -> 0
+    }) }
     Panel {
         SwitchRow("Analisis rekaman",open,"Mutu GPS, kunjungan pos, lintas hari dan perbandingan waktu.") { open=it }
         if (open) {
-            Choices(listOf("GPS","Pos","Per hari","Dua jejak"),tab) { tab=it }
+            FeatureTabs(listOf("GPS","Sinyal & daya","Pos","Per hari","Dua jejak"),tab) { tab=it }
             when (tab) {
                 0 -> SampleReview(samples)
-                1 -> VisitReview(h,samples,pins,track)
-                2 -> DailyReview(h,pts)
+                1 -> ReceptionPanel(h,samples)
+                2 -> VisitReview(h,samples,pins,track)
+                3 -> DailyReview(h,pts)
                 else -> DoubleReplay(h,pts)
             }
         }
@@ -177,7 +188,8 @@ private fun DoubleReplay(h:Hike,pts:List<Geo>) {
 private fun CompareClock(a:Hike,b:Hike,first:RelativeLog,second:RelativeLog) {
     val full=max(first.duration,second.duration)
     val far=max(first.meters(full)!!,second.meters(full)!!)
-    var fraction by remember { mutableFloatStateOf(0f) }
+    var fraction by rememberSaveable(a.id,b.id) { mutableFloatStateOf(0f) }
+    var rate by rememberSaveable { mutableIntStateOf(1) }
     var play by remember { mutableStateOf(false) }
     val owner=LocalLifecycleOwner.current
     DisposableEffect(owner) {
@@ -185,10 +197,10 @@ private fun CompareClock(a:Hike,b:Hike,first:RelativeLog,second:RelativeLog) {
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(play) {
+    LaunchedEffect(play,rate) {
         var last=0L
         while (play) withFrameNanos { time ->
-            if (last!=0L) fraction=min(1f,fraction+(time-last).coerceIn(0,50000000)/90000000000f)
+            if (last!=0L) fraction=min(1f,fraction+(time-last).coerceIn(0,50000000)/90000000000f * (if (rate==0) .5f else if (rate==2) 2f else 1f))
             last=time
             if (fraction>=1f) play=false
         }
@@ -201,20 +213,46 @@ private fun CompareClock(a:Hike,b:Hike,first:RelativeLog,second:RelativeLog) {
     } }
     val d1=first.meters(stamp)
     val d2=second.meters(stamp)
+    ReplayPairMap(first,second) { (fraction.toDouble()*full).toLong() }
     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=gap) {
         Glyph(if (play) I.Pause else I.PlayArrow,if (play) "Jeda dua jejak" else "Putar dua jejak") {
             if (fraction>=1f) fraction=0f
             play=!play
         }
-        Txt(clock(stamp)+" / "+clock(full),14,ink,bold)
+        Txt(clock(stamp)+" / "+clock(full),13,ink,bold,Modifier.weight(1f))
+        Link(listOf("0,5×","1×","2×")[rate]) { rate = (rate+1)%3 }
     }
     ReplaySlider({ fraction }) { play=false;fraction=it }
     listOf(a.name to d1,b.name to d2).forEachIndexed { i,(name,distance) ->
-        Item(name,trailing=distance?.let(::km) ?: "Jeda")
-        if (distance!=null) Gauge(distance,far,if (i==0) accent else warn)
+        val firstTrack = i==0
+        val done = stamp >= if (firstTrack) first.duration else second.duration
+        val tag = if (firstTrack) "A" else "B"
+        val color = if (firstTrack) accent else if (card.luminance() < .4f) Color(0xffd5afff) else Color(0xff7434a5)
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=tight) {
+            Tag(tag,white,if (firstTrack) Color(0xff006948) else Color(0xff7434a5))
+            Txt(name,13,ink,bold,Modifier.weight(1f),lines=2)
+            Txt(distance?.let { km(it)+(if (done) " • Tiba" else "") } ?: "Jeda",12,color,bold)
+        }
+        if (distance!=null) Gauge(distance,far,color)
     }
     if (d1!=null && d2!=null) Sub("Selisih jarak • "+trailDistance(abs(d1-d2)))
     else Sub("Tidak ada posisi yang bisa dibandingkan saat jeda.")
+}
+
+@Composable
+private fun ReplayPairMap(a: RelativeLog, b: RelativeLog, time: () -> Long) {
+    val both = remember(a,b) { a.path + b.path }
+    var map by remember { mutableStateOf<HaulaMap?>(null) }
+    val clock by rememberUpdatedState(time)
+    LaunchedEffect(map,a,b) {
+        val view = map ?: return@LaunchedEffect
+        snapshotFlow { clock() }.collect { t -> view.comparePositions(a.at(t),b.at(t)) }
+    }
+    Box(Modifier.fillMaxWidth().height(236.dp).semantics { contentDescription = "Peta dua rekaman" }) {
+        MapSurface(Scene(lib.profile,path=a.path,secondary=b.path,previewTools=true,dark=card.luminance()<.4f),
+            Modifier.fillMaxSize(),both.first(),13,both,simple=true,ready={ map=it },hold={},tap={})
+        Glyph(I.ZoomOutMap,"Tampilkan kedua jejak",card,sz=44) { map?.fit(both) }
+    }
 }
 
 @Composable

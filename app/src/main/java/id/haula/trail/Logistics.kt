@@ -116,6 +116,7 @@ fun FoodPage(id: String) {
                 "Menu untuk perencanaan. Masukkan jumlah bawaan di checklist agar berat tidak dihitung dua kali."
             )
         }
+        DailyPanel(p)
         Panel {
             Pick("Jadwal", "Hari ${day+1}", (1..p.days).map { "Hari $it" }) { day = it }
             Choices(slots, slot) { slot = it }

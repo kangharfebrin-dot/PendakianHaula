@@ -49,9 +49,11 @@ class LocalDataTest {
             withTimeout(20000) { db.ready.first { it } }
             File(db.folder,image).writeBytes(fixture)
             db.replace(restored,samples)
-            db.editProfile { it.copy(highlightPaths = false, dashboard=listOf(3,4,7),
+            db.editProfile { it.copy(highlightPaths = false, dashboard=listOf(3,4,7),dashboards=mapOf(2 to DashboardLayout(listOf(2,5,7),2)),
+            cameraFloor=4,densityProbe=true,
             reportMeters=500,reportVibration=true,mapGroup="Lawu",shoeChecks=mapOf(gear.id to 300)) }
             db.updateHike(hike.id) { it.copy(shoeId=gear.id,shoeName=gear.name,progressHint=180.0,pinRadius=100,
+                pinExited=true,repeatPin=true,skyChanges=listOf(SkyChange(1200,2)),powerLog=mapOf(0 to DrawLog(40000,5000,0)),
                 report=ProgressReport(4000L,500.0,2000L,1500L,20.0,70),visitTimes=mapOf("v" to listOf(1200L,3400L))) }
             db.save(pin.copy(group="Lawu"))
             db.flush()

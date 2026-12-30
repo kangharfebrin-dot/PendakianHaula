@@ -1,9 +1,25 @@
-# Haula 3.4.0 • Pilih alat sesuai kebutuhan
+# Haula 4.1.0 • Pilih alat sesuai kebutuhan
 
-Buka [katalog 35 fitur](docs/tracking/katalog.html), [panduan 3.4.0](PANDUAN.md) atau [hasil uji](VERIFIKASI.md). Setiap entri katalog memuat letak kode, pertimbangan penggunaan dan batas pengujian.
+[Peta, GPX dan persiapan 4.1.0](docs/tracking/haula-4.1.0.md) · [Daftar 73 pengembangan 4.0.0](docs/tracking/haula-4.0.0.md) · [Petunjuk lapangan](PANDUAN.md) · [Pemeriksaan versi](VERIFIKASI.md)
+
+**Cari fitur** memuat 128 pintasan lokal yang juga dapat dicari berdasarkan kegunaan. E01–E06 membuka globe, citra gunung, lapisan 2D, tekstur 3D, cakupan dan tur. E07 memeriksa persiapan. Gunakan ikon bintang untuk menyematkan alat ke beranda. H01–H10 menyoroti peta dan simpang, H11–H18 penerimaan GPS, H19–H28 medan, H29–H38 orientasi dan pemulihan, H39–H46 riwayat pribadi, H47–H56 peralatan, H57–H66 interaksi di lapangan. S01–S07 melengkapi persiapan, air, akses, GPX cadangan, waktu, frekuensi, garis pandang dan pengingat. Beberapa kode membuka alat bersama dan sebagian mengatur perilaku otomatis.
+
+## Katalog sebelumnya pada 3.5.0
+
+Buka [katalog interaktif](docs/tracking/katalog.html), [panduan 3.5.0](PANDUAN.md) atau [hasil uji](VERIFIKASI.md). Setiap entri katalog memuat letak kode, pertimbangan penggunaan dan batas pengujian.
+
+[Ringkasan fitur baru dan keterbatasannya](docs/tracking/peta-gps-3.5.0.md). Pada 3.5.0, Beranda dan Saya menyediakan **Cari fitur** untuk menemukan 48 pintasan lokal. Jumlah ini termasuk 35 butir katalog dan pintasan yang saling terkait.
 
 | Tujuan | Tempat membuka |
 | --- | --- |
+| Membagi hari di jalur | Jelajahi jalur → Waktu → Bagi perjalanan per hari |
+| Meninjau jarak tanpa penanda air | Detail jalur → Jarak antarpenanda air |
+| Menyiapkan batas memberi kabar | Detail rencana → Kartu untuk kontak |
+| Mengikuti pemutaran GPX di medan | Medan 3D → Putar 3D |
+| Melihat resolusi sumber | Peta → Lapisan peta → Kerapatan elevasi |
+| Menguji posisi dan waktu gambar | Saya → Diagnostik perangkat |
+| Membandingkan daya dan kondisi | Laporan → Analisis rekaman → Sinyal & daya |
+| Menyembunyikan area sebelum berbagi | Ekspor GPX tersamar → Pratinjau & zona tambahan |
 | Melihat sudut dan warna lereng | Medan 3D → Warna lereng |
 | Memutar jalur perlahan | Jelajahi jalur → Profil → Kecepatan putar → 0,25× |
 | Mencari penyeberangan, tangga dan akses khusus | Detail jalur → Periksa jalur |

@@ -9,6 +9,8 @@ internal class TerrainGrid(compact: Boolean = false) {
     private val stream = if (compact) TerrainStream() else null
     private val raw = ByteArray(65536 * 2 + 8192 + 1)
 
+    fun mask(step: Int) = if (step == 1) null else raw.copyOf(8192)
+
     fun decode(bytes: ByteArray): ShortArray {
         if (bytes.size <= 1) throw IOException("Ubin medan terpotong")
         val step = bytes[0].toInt()

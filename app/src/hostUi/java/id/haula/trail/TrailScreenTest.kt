@@ -50,7 +50,9 @@ class TrailScreenTest {
         val dir = System.getProperty("haula.screens")?.let(::File) ?: return
         ui.waitForIdle()
         ui.runOnIdle {
-            val view = ui.activity.window.decorView
+            val view = if (name=="bumi-cakupan")
+                requireNotNull(org.robolectric.shadows.ShadowDialog.getLatestDialog().window).decorView
+                else ui.activity.window.decorView
             val bitmap = Bitmap.createBitmap(view.width,view.height,Bitmap.Config.ARGB_8888)
             view.draw(Canvas(bitmap))
             if (name == "explorer-land" || name == "peta-putar" || name == "play-profil" || name == "replay") {
@@ -91,7 +93,7 @@ class TrailScreenTest {
         }
     }
 
-    private fun waitForMap(night: Boolean = false): Int {
+    private fun waitForMap(night: Boolean? = false): Int {
         val map = ui.runOnIdle { requireNotNull(findMap(ui.activity.window.decorView)) }
         assertNull(map.failure)
         val frame = Bitmap.createBitmap(map.width, map.height, Bitmap.Config.ARGB_8888)
@@ -106,10 +108,10 @@ class TrailScreenTest {
             stable = if (next == lastFrame) stable + 1 else 0
             lastFrame = next
             val dark = pixels.count { (it shr 8 and 255) < 120 } > pixels.size / 2
-            night == dark && stable >= 15 && pixels.count { !placeholder(it) } > pixels.size / 3 &&
+            (night==null || night == dark) && stable >= 15 && pixels.count { !placeholder(it) } > pixels.size / 3 &&
                 pixels.asSequence().distinct().take(121).count() > 120
         }
-        val pathColor = if (night) 0xffffbb83.toInt() else 0xff8b321f.toInt()
+        val pathColor = if (night == true) 0xffffbb83.toInt() else 0xff8b321f.toInt()
         // RGB_565 backing buffers quantize red/blue by up to 7 and green by up to 3.
         val ink = pixels.count {
             kotlin.math.abs((it shr 16 and 255) - (pathColor shr 16 and 255)) <= 7 &&
@@ -274,7 +276,16 @@ class TrailScreenTest {
         // Bring the vertical page to the chart before targeting its horizontal tabs.
         text("Bandingkan ruas").performScrollTo()
         ui.waitForIdle()
-        press(text("Progres"))
+        repeat(3) { trial ->
+            if (trial > 0) {
+                press(ui.onNode(hasText("Jarak") and hasClickAction()))
+                text("Bandingkan ruas").assertExists()
+                ui.onNodeWithText("Persentase sama",substring=true).assertDoesNotExist()
+            }
+            press(text("Progres"))
+            text("Bandingkan ruas").assertExists()
+            ui.onNodeWithText("Persentase sama",substring=true).assertExists()
+        }
         press(text("Bandingkan ruas").performScrollTo())
         ui.onNodeWithText("Persentase sama",substring=true).assertExists()
         icon("Sembunyikan Rute barat").performScrollTo()
@@ -354,6 +365,7 @@ class TrailScreenTest {
         assertTrue(distance(map.centerPoint,trail.points[route.highest]) < 1.0)
         val beforeSize = map.frameBuffer.dimension
         press(icon("Layar penuh"))
+        icon("Keluar layar penuh").assertIsDisplayed()
         assertEquals(beforeSize,map.frameBuffer.dimension)
         assertEquals(map.height,map.viewportHeight)
         text("Profil").assertDoesNotExist()
@@ -376,10 +388,16 @@ class TrailScreenTest {
         press(text("Waktu"))
         waitForMap()
         screen("timing")
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Akhiri hari di ",substring=true))
+        press(ui.onNodeWithText("Akhiri hari di ",substring=true))
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Tahap 2 • ",substring=true))
+        screen("jadwal-harian")
         ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Buat draf rencana"))
         press(text("Buat draf rencana"))
         text("Rencana baru").assertIsDisplayed()
         assertEquals(trail.id,vm.dest.proposal?.trail)
+        assertEquals(2,vm.dest.proposal?.days)
+        assertTrue(vm.dest.proposal!!.schedule.contains("Tahap 2"))
         assertTrue(vm.dest.proposal!!.schedule.contains("Pos Cemara"))
         assertTrue(vm.db.data.plans.isEmpty())
         press(icon("Kembali"))
@@ -767,6 +785,14 @@ class TrailScreenTest {
         assertEquals(2,vm.draft.points.size)
         waitForMap()
         screen("ruler")
+        press(icon("Sunting titik sketsa"))
+        press(icon("Pembesar titik"))
+        screen("sunting-titik")
+        assertTrue(ui.runOnIdle { findMap(ui.activity.window.decorView)!!.magnify })
+        press(icon("Matikan pembesar"))
+        assertFalse(ui.runOnIdle { findMap(ui.activity.window.decorView)!!.magnify })
+        press(icon("Batal menyunting"))
+        assertEquals(2,vm.draft.points.size)
         press(icon("Batalkan titik terakhir"))
         text("Simpan").assertIsNotEnabled()
         press(icon("Kembalikan titik"))
@@ -1227,7 +1253,7 @@ class TrailScreenTest {
         ui.onAllNodesWithText("Kontur ",substring=true).assertCountEquals(0)
         press(icon("Atur ulang"))
         waitForTerrain()
-        ui.onNodeWithText("1×",substring=true).assertIsDisplayed()
+        ui.onNodeWithText("HD  •  1×",substring=true).assertIsDisplayed()
         press(icon("Keluar layar penuh"))
         text("Garis kontur 3D").assertIsDisplayed()
         assertEquals(trail,vm.db.data.trail(trail.id))
@@ -1297,9 +1323,32 @@ class TrailScreenTest {
         press(text("Per hari"))
         ui.waitUntil(12000) { ui.onAllNodesWithText("Zona jam HP",substring=true).fetchSemanticsNodes().isNotEmpty() }
         press(text("Dua jejak"))
-        text("Pilih rekaman").performScrollTo().assertIsDisplayed()
+        press(text("Pilih rekaman").performScrollTo())
+        press(ui.onNodeWithText("Kedua • ",substring=true))
+        ui.waitUntil(15000) { ui.onAllNodesWithContentDescription("Putar dua jejak").fetchSemanticsNodes().isNotEmpty() }
+        icon("Putar dua jejak").performScrollTo()
+        ui.waitForIdle()
+        waitForMap()
+        ui.mainClock.autoAdvance=false
+        try {
+            icon("Putar dua jejak").performSemanticsAction(SemanticsActions.OnClick)
+            ui.waitForIdle()
+            repeat(5) { ui.mainClock.advanceTimeByFrame(); ui.waitForIdle() }
+            ui.mainClock.advanceTimeBy(1600)
+            ui.waitForIdle()
+            screen("dua-jejak-aktif")
+            icon("Jeda dua jejak").performSemanticsAction(SemanticsActions.OnClick)
+        } finally { ui.mainClock.autoAdvance=true }
+        ui.onNodeWithText("Selisih jarak",substring=true).performScrollTo()
+        screen("dua-jejak")
         press(text("Ekspor GPX tersamar").performScrollTo())
         text("Sembunyikan ujung jalur").assertIsDisplayed()
+        press(text("Pratinjau & zona tambahan").performScrollTo())
+        icon("Peta zona privasi").performScrollTo().assertIsDisplayed().performTouchInput { click(center) }
+        ui.mainClock.advanceTimeBy(750)
+        awaitLabel("Zona tambahan • 1/4")
+        press(text("Batalkan zona terakhir").performScrollTo())
+        text("Zona tambahan • 1/4").assertDoesNotExist()
         press(text("Batal"))
         assertEquals(hike,vm.db.data.hikes.first { it.id==hike.id })
         assertEquals(t,vm.db.data.trail(t.id))
@@ -1321,5 +1370,692 @@ class TrailScreenTest {
         press(text("0,25×"))
         text("0,25×").assertIsDisplayed()
         screen("profil-warna")
+    }
+
+    @Test fun activeTabsInBothThemesAndPerformanceSummarySurviveNavigation() {
+        val vm=start()
+        for ((i,label) in listOf("Beranda","Peta","Peralatan","Rekam","Saya").withIndex()) {
+            val active = ui.onNode(hasText(label) and isSelectable())
+            if(i>0) press(active)
+            active.assertIsSelected()
+            ui.onAllNodes(isSelected() and isSelectable()).assertCountEquals(1)
+            if (i==1) waitForMap()
+            screen("tab-$i")
+        }
+        ui.runOnIdle { vm.db.editProfile { it.copy(theme=3) } }
+        ui.mainClock.advanceTimeBy(250)
+        ui.onNode(hasText("Saya") and isSelectable()).assertIsSelected()
+        screen("tab-malam")
+        press(text("Diagnostik perangkat").performScrollTo())
+        press(text("Mulai pengukuran").performScrollTo())
+        press(text("Buka peta untuk diukur").performScrollTo())
+        waitForMap(night=true)
+        ui.runOnIdle {
+            val m=requireNotNull(vm.meter)
+            repeat(25) { m.window(MapTask.MAP).record(12_000_000L,16_000_000L,0L,0,60000000) }
+            vm.back()
+        }
+        press(text("Hentikan pengukuran").performScrollTo())
+        assertFalse(vm.meter!!.running)
+        ui.onNodeWithText("P95 12",substring=true).performScrollTo().assertIsDisplayed()
+        text("Bersihkan hasil tampilan").performScrollTo()
+        screen("ukur-peta")
+        press(text("Bersihkan hasil tampilan"))
+        assertNull(vm.meter)
+    }
+
+    @Test fun probeShowsCorridorAtSummitAndCanBeTurnedOff() {
+        val vm=start()
+        ui.runOnIdle { vm.push(Screen.MAP,at=Geo(-7.454243,110.439688)) }
+        press(icon("Lapisan peta"))
+        press(text("Kerapatan elevasi").performScrollTo())
+        press(text("Selesai"))
+        awaitLabel("Koridor · ≈31 m")
+        waitForMap()
+        icon("Pusat kisi elevasi").assertIsDisplayed()
+        screen("kisi-peta")
+        press(text("Koridor · ≈31 m"))
+        screen("kisi-detail")
+        press(text("Sembunyikan"))
+        icon("Pusat kisi elevasi").assertDoesNotExist()
+        assertFalse(vm.db.data.profile.densityProbe)
+    }
+
+    @Test fun energyAndCoverPanelsKeepTheOriginalReadings() {
+        val vm=start()
+        val start=1700000000000L
+        val h=Hike("Pengujian sinyal",started=start,end=start+2_400_000,
+            skyChanges=listOf(SkyChange(start,1),SkyChange(start+40000,2)),
+            powerLog=mapOf(0 to DrawLog(1_200_000,500_000,3,1_200_000,140000),2 to DrawLog(720_000,240_000,2,720_000,95000)))
+        val rows=List(20) { i ->
+            Sample(hike=h.id,lat=-7.45+i*.0001,lon=110.4,altitude=null,time=start+i*4000,
+                reason=if (i<4) "Diam" else "",speed=if (i<4) 0.0 else 1.2,accuracy=if (i<10) 7.0 else 32.0)
+        }
+        runBlocking { vm.db.replace(Library(hikes=listOf(h)),rows) }
+        ui.runOnIdle { vm.push(Screen.REPORT,h.id) }
+        awaitLabel("Analisis rekaman")
+        press(text("Analisis rekaman").performScrollTo())
+        ui.onNodeWithText("tanpa filter gerak",substring=true).performScrollTo()
+        ui.waitForIdle()
+        screen("pilih-sinyal")
+        press(text("Sinyal & daya"))
+        awaitLabel("Tertutup • 10/10 posisi layak")
+        text("Tertutup • 10/10 posisi layak").performScrollTo()
+        screen("sinyal-perjalanan")
+        ui.onNodeWithText("Konsumsi seluruh HP",substring=true).performScrollTo().assertIsDisplayed()
+        screen("baterai-sinyal")
+        assertEquals(h,vm.db.data.hikes.single())
+        assertEquals(rows,runBlocking { vm.db.points(h.id,true) }.map { it.copy(seq=0) })
+    }
+
+    @Test fun calibrationUsesOnlySyntheticReceiverAndStoresNoCoordinates() {
+        val vm=start()
+        val app=ui.activity.application
+        val manager=ui.activity.getSystemService(android.location.LocationManager::class.java)
+        val provider=android.location.LocationManager.GPS_PROVIDER
+        val simulated=org.robolectric.Shadows.shadowOf(manager)
+        ui.runOnIdle {
+            org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.ACCESS_COARSE_LOCATION,
+                android.Manifest.permission.ACCESS_FINE_LOCATION)
+            simulated.setProviderEnabled(provider,true)
+            vm.push(Screen.DEVICE)
+        }
+        press(text("Baca posisi sekarang").performScrollTo())
+        awaitLabel("Mulai uji 60 detik")
+        press(text("Mulai uji 60 detik").performScrollTo())
+        val epoch=android.os.SystemClock.elapsedRealtime()
+        repeat(70) { i ->
+            if (android.os.SystemClock.elapsedRealtime()-epoch<60500) {
+                ui.runOnUiThread {
+                    org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(1020))
+                    simulated.simulateLocation(android.location.Location(provider).apply {
+                        latitude=-7.45+i%3*.00003
+                        longitude=110.44
+                        accuracy=12f
+                        time=now()
+                        elapsedRealtimeNanos=android.os.SystemClock.elapsedRealtimeNanos()
+                    })
+                }
+                ui.mainClock.advanceTimeBy(40)
+            }
+        }
+        ui.mainClock.advanceTimeBy(1500)
+        ui.waitUntil(6000) { vm.db.data.profile.fieldChecks.isNotEmpty() }
+        val result=vm.db.data.profile.fieldChecks.getValue(1)
+        assertTrue(result.secondsWithFix>=20)
+        assertNotNull(result.cameraFloor)
+        val apply = ui.onNodeWithText("Pakai peredam kamera",substring=true)
+        apply.performScrollTo()
+        screen("uji-kanopi")
+        press(apply)
+        assertTrue(vm.db.data.profile.cameraFloor in 2..10)
+        press(ui.onNodeWithText("Pulihkan kamera otomatis",substring=true).performScrollTo())
+        assertEquals(0,vm.db.data.profile.cameraFloor)
+        assertTrue(vm.db.data.hikes.isEmpty() && vm.db.data.pins.isEmpty())
+        press(text("Hapus ringkasan uji").performScrollTo())
+        press(text("Hapus"))
+        assertTrue(vm.db.data.profile.fieldChecks.isEmpty())
+    }
+
+    @Test fun playInTerrainKeepsMovingDuringPanAndRefocusesInFullscreen() {
+        val vm=start()
+        val trail=hillTrail()
+        ui.runOnIdle { vm.db.save(trail); vm.push(Screen.TERRAIN,trail.id,trail.name) }
+        waitForTerrain()
+        press(icon("Layar penuh"))
+        waitForTerrain()
+        awaitLabel("Putar jalur 3D")
+        ui.mainClock.autoAdvance=false
+        fun advance(ms:Long=96) { ui.waitForIdle(); ui.mainClock.advanceTimeBy(ms); ui.waitForIdle() }
+        fun tap(label:String) {
+            icon(label).assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
+            advance()
+        }
+        fun progress()=ui.onNodeWithText(" m / ",substring=true).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text].first().text
+        try {
+            tap("Putar 3D")
+            ui.waitUntil(20000) {
+                advance(120)
+                ui.onAllNodesWithText(" m / ",substring=true).fetchSemanticsNodes().isNotEmpty() && !progress().startsWith("0 m")
+            }
+            advance(700)
+            screen("putar-3d")
+            icon("Lepas kamera 3D").assertIsDisplayed()
+            ui.onRoot().performTouchInput {
+                down(center)
+                for (i in 1..10) moveTo(center+androidx.compose.ui.geometry.Offset(5f*i,-3f*i),24)
+                up()
+            }
+            repeat(4) { advance(32) }
+            screen("lepas-3d")
+            icon("Ikuti indikator 3D").assertIsDisplayed()
+            val before=progress()
+            advance(950)
+            assertNotEquals(before,progress())
+            screen("bebas-3d")
+            tap("Ikuti indikator 3D")
+            icon("Ikuti indikator 3D").assertDoesNotExist()
+            tap("Lepas kamera 3D")
+            tap("Ikuti indikator 3D")
+            icon("Jeda 3D").assertIsDisplayed()
+            tap("Jeda 3D")
+        } finally { ui.mainClock.autoAdvance=true }
+        waitForTerrain()
+        screen("jeda-3d")
+        press(icon("Keluar layar penuh"))
+        icon("Posisi simulasi 3D").performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(.8f) }
+        waitForTerrain()
+        icon("Putar 3D").assertIsDisplayed()
+        assertEquals(trail,vm.db.data.trail(trail.id))
+        assertTrue(vm.db.data.hikes.isEmpty())
+    }
+
+    @Test fun featureFinderFiltersSelectsAPlanAndPreservesSearchOnReturn() {
+        val vm=start()
+        val trail=hillTrail()
+        val plan=Plan("Pendakian uji",trail=trail.id,notes="Privat",emergency="Pribadi")
+        val db=Library(trails=listOf(trail),plans=listOf(plan))
+        runBlocking { vm.db.replace(db,emptyList()) }
+        press(text("Cari fitur"))
+        screen("cari-fitur")
+        val search=ui.onNode(hasSetTextAction())
+        search.performTextInput("kartu kontak")
+        press(text("Kartu untuk kontak"))
+        press(text(plan.name))
+        text("Batas memberi kabar").performScrollTo().assertIsDisplayed()
+        screen("kartu-kontak")
+        press(icon("Kembali"))
+        text("Kartu untuk kontak").assertIsDisplayed()
+        search.performTextReplacement("antarpenanda")
+        press(text("Jarak antarpenanda air"))
+        press(text(trail.name))
+        ui.waitUntil(25000) { ui.onAllNodesWithText("RUAS TERPANJANG").fetchSemanticsNodes().isNotEmpty() }
+        text("RUAS TERPANJANG").performScrollTo()
+        screen("ruas-air")
+        press(icon("Kembali"))
+        search.performTextReplacement("gps")
+        screen("cari-gps")
+        search.performTextReplacement("plus code")
+        press(text("Koordinat dan Plus Code"))
+        ui.onNode(hasSetTextAction()).performTextInput("6PH57VP3+PR")
+        press(text("Lihat di peta").performScrollTo())
+        waitForMap()
+        screen("batas-sel")
+        assertEquals(20.0,ui.runOnIdle { findMap(ui.activity.window.decorView)!!.plane.zoom },0.001)
+        assertEquals(db,vm.db.data)
+    }
+
+    @Test fun dashboardCanChangeFormatForOneModeAndResetIt() {
+        val vm=start()
+        ui.runOnIdle { vm.push(Screen.SETTINGS) }
+        press(text("Atur tiga angka utama").performScrollTo())
+        press(text("Fokus"))
+        press(text("Simpan"))
+        val profile=vm.db.data.profile
+        assertEquals(2,profile.layoutFor(profile.mode).format)
+        assertEquals(0,profile.layoutFor(0).format)
+        press(text("Atur tiga angka utama").performScrollTo())
+        press(text("Kembali ke bawaan").performScrollTo())
+        press(text("Simpan"))
+        assertEquals(DashboardLayout(),vm.db.data.profile.layoutFor(profile.mode))
+    }
+
+    private fun checkFocusDashboard(frame: String) {
+        val vm=start()
+        val h=Hike("SIMULASI • Dasbor",mode=1,length=6412.0,activeTime=6500000)
+        val profile=Profile(trackingScreen=1,dashboards=mapOf(1 to DashboardLayout(listOf(1,0,8),2)))
+        runBlocking { vm.db.replace(Library(profile=profile,hikes=listOf(h)),emptyList()) }
+        ui.runOnIdle {
+            vm.db.recording.value=true
+            vm.db.live.value=Live(battery=76)
+            vm.root(Screen.TRACK)
+        }
+        try {
+            ui.waitForIdle()
+            screen(frame)
+            text("Jeda").assertIsDisplayed().assertIsEnabled()
+            icon("Akhiri rekaman").assertIsDisplayed().assertIsEnabled()
+            icon("Darurat").assertIsDisplayed()
+        } finally {
+            ui.runOnIdle {
+                vm.db.recording.value=false
+                vm.db.updateHike(h.id) { it.copy(end=now()) }
+                vm.db.live.value=Live()
+                vm.root(Screen.HOME)
+            }
+            runBlocking { vm.db.flush() }
+        }
+    }
+
+    @Test @Config(sdk=[34],qualifiers="w740dp-h360dp-land-mdpi")
+    fun shortDashboardKeepsSafetyControls() = checkFocusDashboard("dasbor-land")
+
+    @Test @Config(sdk=[34],qualifiers="w320dp-h568dp-port-mdpi")
+    fun compactDashboardKeepsSafetyControls() = checkFocusDashboard("dasbor-kecil")
+    private fun showFeature(vm:Hub,code:String,key:String="") {
+        ui.runOnIdle {vm.stack.add(searchFeatures(code).single().destination(key,vm.mapCenter))}
+        ui.waitForIdle()
+    }
+
+    private fun waitEarth() {
+        ui.mainClock.advanceTimeBy(1750)
+        val condition=SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription,"Citra siap")
+        ui.waitUntil(25000) {ui.onAllNodes(condition).fetchSemanticsNodes().isNotEmpty()}
+        ui.waitForIdle()
+        icon("Globe interaktif").assertIsDisplayed()
+    }
+
+    @Test fun earthGlobeSelectsMountainSwitchesToPhotoAndKeepsSettings() {
+        val vm=start()
+        val old=vm.db.data
+        ui.runOnIdle {vm.root(Screen.MAP)}
+        press(icon("Jelajahi Bumi"))
+        waitEarth()
+        screen("bumi-globe")
+        press(text("Indonesia"))
+        waitEarth()
+        screen("bumi-indonesia")
+        press(text("Merbabu"))
+        waitEarth()
+        text("Gunung Merbabu").assertIsDisplayed()
+        screen("bumi-merbabu")
+        press(text("Peta 2D"))
+        val point=vm.dest.at!!
+        assertTrue(distance(point,Geo(-7.454243,110.439688))<4)
+        waitForMap(null)
+        val renderer=ui.runOnIdle { requireNotNull(findMap(ui.activity.window.decorView)) }
+        assertTrue(distance(point,renderer.centerPoint)<5)
+        screen("bumi-hibrida")
+        press(icon("Lapisan peta"))
+        press(text("Satelit dan jalur").performScrollTo())
+        press(text("Selesai"))
+        waitForMap()
+        assertEquals(old.profile,vm.db.data.profile)
+        press(icon("Kembali"))
+        waitEarth()
+        text("Gunung Merbabu").assertIsDisplayed()
+        press(text("Medan 3D"))
+        waitForTerrain()
+        screen("bumi-medan")
+        press(icon("Layar penuh"))
+        waitForTerrain()
+        screen("bumi-medan-penuh")
+        press(icon("Citra medan"))
+        waitForTerrain()
+        assertFalse(vm.db.data.profile.field.photoTerrain)
+        press(icon("Citra medan"))
+        waitForTerrain()
+        assertEquals(old,vm.db.data)
+    }
+
+    @Test fun earthShowsFallbackReliefOnlyWhereAnElevationGridExists() {
+        val vm=start()
+        val p=Geo(-7.81,111.75)
+        assertNull(vm.db.earth!!.area(p))
+        ui.runOnIdle {vm.push(Screen.EARTH_VIEW,extra="dekat",at=p)}
+        waitEarth()
+        text("Relief • Blue Marble 2004").assertIsDisplayed()
+        screen("bumi-relief")
+        press(icon("Perbesar Bumi"))
+        waitEarth()
+        text("Relief • Blue Marble 2004").assertIsDisplayed()
+        press(text("Peta 2D"))
+        assertTrue(distance(vm.dest.at!!,p)<.01)
+    }
+
+    @Test fun earthFavoritesAreLocalReversibleAndOpenASelectedGpxTour() {
+        val vm=start()
+        val t=hillTrail()
+        ui.runOnIdle {vm.db.save(t)}
+        val before=vm.db.data
+        press(text("Cari fitur"))
+        ui.onNode(hasSetTextAction()).performTextInput("e-6")
+        press(icon("Sematkan Tur GPX di Bumi"))
+        press(text("Favorit"))
+        text("Tur GPX di Bumi").assertIsDisplayed()
+        screen("favorit-fitur")
+        press(icon("Kembali"))
+        text("Tur GPX di Bumi").assertIsDisplayed()
+        screen("favorit-beranda")
+        press(text("Tur GPX di Bumi"))
+        press(text(t.name))
+        waitEarth()
+        icon("Putar tur").assertIsDisplayed()
+        press(icon("Kembali"))
+        press(text("Cari fitur"))
+        press(text("Favorit"))
+        press(icon("Lepas Tur GPX di Bumi"))
+        assertEquals(before,vm.db.data)
+    }
+
+    @Test fun earthTripReviewShowsCrossChecksAndPreservesPlansAndInventory() {
+        val vm=start()
+        val t=hillTrail()
+        val gear=Gear("Air termos","Air",unit="ml",stock=5000.0,consumable=true)
+        val plan=Plan("Uji kesiapan",trail=t.id,date=today(),days=2,
+            daily=mapOf(1 to DailyNeed(3.0)),choices=mapOf("Air" to Choice(gear=gear.id,unit="ml",quantity=2100.0)))
+        val p=Pin("Sumber uji",t.points[6],"Sumber air",visits=listOf(SiteVisit(today(),"Kering")))
+        val db=Library(gear=listOf(gear),plans=listOf(plan),trails=listOf(t),pins=listOf(p))
+        runBlocking {vm.db.replace(db,emptyList())}
+        ui.runOnIdle {vm.stack.add(Destination(Screen.PLAN,plan.id,tool="E07"))}
+        awaitLabel("Bekal belum lengkap")
+        text("Tinjau persiapan".uppercase()).performScrollTo().assertIsDisplayed()
+        val amount=ui.onNodeWithText("Kurang 900",substring=true)
+        amount.performScrollTo().assertIsDisplayed()
+        screen("tinjau-persiapan")
+        press(text("Sumber uji • Kering").performScrollTo())
+        assertEquals(Screen.MAP,vm.dest.page)
+        assertEquals(p.at,vm.dest.at)
+        assertEquals(db,vm.db.data)
+    }
+
+    @Test fun receiverSummaryTracksAcceptedFixesAndDoesNotInviteStaleGuidance() {
+        val vm=start()
+        val db=vm.db
+        val h=Hike("Uji tren",last=now())
+        val at=Geo(-7.45,110.4)
+        val w=FixWindow()
+        var reading=FixInsight()
+        listOf(7,5,5,34,61,27,19,14,14,16,13,9,7,6).forEachIndexed{ i,error->
+            reading=w.read(at,error.toDouble(),(if(i<7)0 else 60000L)+i*1000L,3,error<40,false,"Berjalan",8,18)
+        }
+        ui.runOnIdle {
+            db.save(h)
+            db.recording.value=true
+            db.live.value=Live(fix=at,accuracy=6.0,acceptedAt=android.os.SystemClock.elapsedRealtime(),
+                status="Merekam",insight=reading,interval=30)
+            vm.stack.add(Destination(Screen.TRACK,h.id,tool="H12"))
+        }
+        try {
+            awaitLabel("Ketelitian membaik • 6 bacaan terakhir")
+            text("14 BACAAN TERAKHIR").performScrollTo()
+            text("Ketelitian membaik • 6 bacaan terakhir").performScrollTo().assertIsDisplayed()
+            screen("gps-tren")
+            ui.runOnIdle {db.live.value=db.live.value.copy(acceptedAt=null)}
+            text("Ketelitian membaik • 6 bacaan terakhir").assertDoesNotExist()
+            text("Posisi belum segar").performScrollTo().assertIsDisplayed()
+        } finally {
+            ui.runOnUiThread {
+                db.recording.value=false
+                db.updateHike(h.id){it.copy(end=now())}
+                db.live.value=Live()
+                vm.root(Screen.HOME)
+            }
+        }
+    }
+
+    @Test fun earthTourCanDetachWithoutPausingAndPickTheSame3dProgress() {
+        val vm=start()
+        val route=hillTrail()
+        ui.runOnIdle {vm.db.save(route);vm.push(Screen.EARTH_VIEW,route.id,"jalur")}
+        waitEarth()
+        press(icon("Cakupan citra jalur"))
+        awaitLabel("CAKUPAN JALUR")
+        screen("bumi-cakupan")
+        press(text("Mengerti"))
+        awaitLabel("Tur GPX")
+        press(text("Tur GPX"))
+        waitEarth()
+        icon("Jarak tur Bumi").performSemanticsAction(SemanticsActions.SetProgress){it(.2f)}
+        waitEarth()
+        screen("bumi-tur")
+        ui.mainClock.autoAdvance=false
+        try {
+            press(icon("Putar tur"))
+            ui.mainClock.advanceTimeBy(500)
+            ui.waitForIdle()
+            icon("Jeda tur").assertIsDisplayed()
+            icon("Globe interaktif").performTouchInput {swipe(center,center+androidx.compose.ui.geometry.Offset(92f,14f),260)}
+            ui.mainClock.advanceTimeBy(500)
+            icon("Ikuti tur").assertIsDisplayed()
+            icon("Jeda tur").assertIsDisplayed()
+            press(icon("Ikuti tur"))
+            ui.mainClock.advanceTimeBy(400)
+            icon("Lepas kamera tur").assertIsDisplayed()
+            press(icon("Jeda tur"))
+            ui.mainClock.advanceTimeBy(260)
+        } finally { ui.mainClock.autoAdvance=true }
+        waitEarth()
+        icon("Jarak tur Bumi").performSemanticsAction(SemanticsActions.SetProgress){it(.72f)}
+        waitEarth()
+        press(text("Medan 3D"))
+        waitForTerrain()
+        val index=RouteIndex(route.points)
+        val expected=index.at(index.distance*.72)
+        assertEquals(expected.index,vm.dest.routeCursor!!,.001)
+        assertTrue(distance(vm.dest.at!!,expected.at)<1.0)
+        assertEquals(route,vm.db.data.trail(route.id))
+        assertTrue(vm.db.data.hikes.isEmpty())
+    }
+
+    @Test fun earthSearchFlyAndManualPinDoNotModifyTheTrail() {
+        val vm=start()
+        val trail=hillTrail()
+        ui.runOnIdle {vm.db.save(trail);vm.push(Screen.EARTH_VIEW,trail.id,"jalur")}
+        waitEarth()
+        screen("bumi-gpx")
+        press(text("Cari di Bumi"))
+        text("Gunung, jalur, titik atau koordinat").performTextInput("Rinjani")
+        press(text("Gunung Rinjani"))
+        waitEarth()
+        screen("bumi-rinjani")
+        press(icon("Sembunyikan kontrol Bumi"))
+        icon("Globe interaktif").performTouchInput {doubleClick(center)}
+        waitEarth()
+        screen("bumi-rinjani-dekat")
+        press(icon("Tampilkan kontrol Bumi"))
+        press(icon("Tandai pusat Bumi"))
+        assertEquals(Screen.PIN,vm.dest.page)
+        assertTrue(distance(Geo(-8.411727,116.458105),vm.dest.at!!)<100)
+        assertTrue(vm.db.data.pins.isEmpty())
+        assertEquals(trail,vm.db.data.trail(trail.id))
+    }
+
+    @Test
+    @Config(sdk=[34],qualifiers="w740dp-h360dp-land-mdpi")
+    fun earthLandscapeControlsAndSourceSurviveReturn() {
+        val vm=start()
+        ui.runOnIdle {vm.push(Screen.EARTH_VIEW)}
+        waitEarth()
+        screen("bumi-mendatar")
+        press(text("Gunung"))
+        text("Jelajahi Bumi").assertIsDisplayed()
+        press(text("Gunung Rinjani"))
+        waitEarth()
+        press(text("Medan 3D"))
+        waitForTerrain()
+        screen("bumi-mendatar-3d")
+        assertTrue(distance(vm.dest.at!!,Geo(-8.411727,116.458105))<10)
+    }
+
+    @Test fun releaseSplitScrubAlignsBothViewsAndKeepsSource() {
+        val vm=start()
+        val t=hillTrail()
+        ui.runOnIdle {vm.db.save(t)}
+        showFeature(vm,"H07",t.id)
+        waitForTerrain()
+        waitForMap()
+        val map=ui.runOnIdle {requireNotNull(findMap(ui.activity.window.decorView))}
+        press(text("Terbang").performScrollTo())
+        waitForTerrain()
+        icon("Posisi simulasi 3D").performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) {it(.55f)}
+        waitForTerrain()
+        val mark=ui.runOnIdle {requireNotNull(map.displayedSample)}
+        assertTrue(mark.along>0.0)
+        assertTrue(distance(mark.at,map.plane.center)<3)
+        screen("v4-dua-peta")
+        press(text("Sudut mata").performScrollTo())
+        waitForTerrain()
+        screen("v4-mata")
+        press(text("Matahari & bayangan").performScrollTo())
+        text("Tanggal simulasi").performScrollTo().assertIsDisplayed()
+        waitForTerrain()
+        screen("v4-cahaya")
+        press(text("Terbang").performScrollTo())
+        waitForTerrain()
+        screen("v4-terbang")
+        press(text("Potongan melintang").performScrollTo())
+        ui.waitUntil(15000) {ui.onAllNodesWithText("Kiri dan kanan mengikuti",substring=true).fetchSemanticsNodes().isNotEmpty()}
+        ui.onNodeWithText("Kiri dan kanan mengikuti",substring=true).performScrollTo().assertIsDisplayed()
+        screen("v4-melintang")
+        press(icon("Kecepatan putar"))
+        press(text("Ulangi otomatis"))
+        assertEquals(t,vm.db.data.trail(t.id))
+    }
+
+    @Test fun releaseTrainingAndQrNeverSavePrivateInput() {
+        val vm=start()
+        val before=Library(profile=Profile(name="Contoh",medical="Data uji sensitif"))
+        runBlocking {vm.db.replace(before,emptyList())}
+        showFeature(vm,"H36")
+        press(text("Melenceng"))
+        waitForMap()
+        press(text("Periksa titik terakhir sesuai GPX").performScrollTo())
+        ui.onNodeWithText("Pilihan sesuai.",substring=true).performScrollTo().assertIsDisplayed()
+        screen("v4-latihan")
+        press(text("Daya rendah").performScrollTo())
+        ui.onNodeWithText("Pilihan sesuai.",substring=true).assertDoesNotExist()
+        showFeature(vm,"H34")
+        text("Tampilkan QR").performScrollTo().assertIsNotEnabled()
+        text("Catatan singkat").performScrollTo().performTextInput("Uji terbatas")
+        press(text("Tampilkan QR").performScrollTo())
+        icon("Kode QR darurat").performScrollTo().assertIsDisplayed()
+        screen("v4-qr")
+        press(text("Tutup QR").performScrollTo())
+        assertEquals(before,vm.db.data)
+    }
+
+    @Test fun releaseVisitAndAlternateRouteCanBeSaved() {
+        val vm=start()
+        val t=hillTrail()
+        val second=t.copy(id="b",name="Jalur alternatif")
+        val p=Plan("Contoh",trail=t.id)
+        val pin=Pin("Air uji",t.points.first(),"Sumber air")
+        runBlocking {vm.db.replace(Library(trails=listOf(t,second),plans=listOf(p),pins=listOf(pin)),emptyList())}
+        ui.runOnIdle {vm.push(Screen.PIN,pin.id)}
+        press(text("Riwayat pengecekan").performScrollTo())
+        press(text("Hasil pengamatan").performScrollTo())
+        press(text("Kering"))
+        press(text("Tambahkan ke catatan").performScrollTo())
+        assertTrue(vm.db.data.pins.single().visits.isEmpty())
+        screen("v4-pengamatan")
+        press(text("Simpan titik").performScrollTo())
+        assertEquals("Kering",vm.db.data.pins.single().lastVisit()?.status)
+        showFeature(vm,"S03",p.id)
+        press(text("Jalur keluar cadangan").performScrollTo())
+        press(text(second.name))
+        assertEquals(second.id,vm.db.data.plan(p.id)?.escapeTrail)
+        assertEquals(t.id,vm.db.data.plan(p.id)?.trail)
+        press(text("Pemeriksaan akhir").performScrollTo())
+        text("Perangkat".uppercase()).performScrollTo().assertIsDisplayed()
+        ui.mainClock.advanceTimeBy(4500L)
+        ui.onNodeWithText("Tetap periksa izin",substring=true).performScrollTo()
+        screen("v4-berangkat")
+    }
+
+    @Test fun releaseReminderFiresOnlyOnceAndLeavesOtherPlansAlone() {
+        val vm=start()
+        val at=now()+3600000L
+        assertTrue("test timestamp must be positive: $at",at>0L)
+        val a=Plan("Satu",contactAt=at)
+        val b=Plan("Dua",contactAt=at+3600000)
+        val c=Plan("Tiga",contactAt=at,contactDone=true)
+        val db=Library(plans=listOf(a,b,c))
+        runBlocking {
+            vm.db.replace(db,emptyList())
+            assertSame(vm.db,vm.db.ctx.store)
+            assertSame(ui.activity.application,vm.getApplication<HaulaApp>())
+            assertSame(vm.db,ui.activity.store)
+            assertEquals(db.plans,vm.db.data.plans)
+            assertEquals(0,checkContact(ui.activity.applicationContext,at-1))
+            val before=vm.db.data.plans
+            assertTrue("Alert was processed too early: ${before.map {it.contactAlerted}}",before.first().needsCheckIn(at))
+            assertEquals("Check at $at • ${before.map { it.contactAt }} • ready ${vm.db.ready.value}",1,checkContact(ui.activity.applicationContext,at))
+            assertEquals(0,checkContact(ui.activity.applicationContext,at+1))
+        }
+        assertTrue(vm.db.data.plan(a.id)!!.contactAlerted)
+        assertEquals(b,vm.db.data.plan(b.id))
+        assertEquals(c,vm.db.data.plan(c.id))
+        assertEquals(b.contactAt,vm.db.data.plans.nextContact())
+        showFeature(vm,"S07",a.id)
+        press(text("Sudah memberi kabar").performScrollTo())
+        press(text("Selesai"))
+        assertTrue(vm.db.data.plan(a.id)!!.contactDone)
+    }
+
+    @Test fun releasePackAndRationsKeepInventoryAndPendingApproval() {
+        val vm=start()
+        val g=Gear("Air uji","Air",stock=6000.0,unit="ml",weight=1.0,consumable=true)
+        val tent=Gear("Tenda uji","Tenda",weight=1800.0)
+        val p=Plan("Uji logistik",camp=true,people=2,days=2,team=listOf(PartnerLoad("Rekan uji",2400.0)))
+        val data=Library(plans=listOf(p),gear=listOf(g,tent))
+        runBlocking {vm.db.replace(data,emptyList())}
+        showFeature(vm,"H52",p.id)
+        text("Air (liter)").performScrollTo().performTextInput("2")
+        press(text("Gunakan juga untuk hari yang belum diisi").performScrollTo())
+        press(text("Sesuaikan checklist").performScrollTo())
+        assertEquals(4000.0,vm.db.data.plan(p.id)!!.choices.getValue("Air").quantity,.01)
+        screen("v4-bekal")
+        showFeature(vm,"H51",p.id)
+        text("Terapkan sebagai usulan").performScrollTo()
+        screen("v4-regu")
+        press(text("Terapkan sebagai usulan"))
+        press(text("Simpan"))
+        val choice=vm.db.data.plan(p.id)!!.choices.getValue("Tenda")
+        assertFalse(choice.confirmed)
+        assertEquals("Rekan uji",choice.owner)
+        assertEquals(data.gear,vm.db.data.gear)
+    }
+
+    @Test fun releaseFieldControlsAndSavedTabRetainChoices() {
+        val vm=start()
+        showFeature(vm,"H57")
+        press(text("Jangkauan kontrol").performScrollTo())
+        press(text("Tangan kiri"))
+        press(text("Mode hujan").performScrollTo())
+        press(text("Sarung tangan").performScrollTo())
+        press(text("Malam merah").performScrollTo())
+        screen("v4-lapangan")
+        assertEquals(1,vm.db.data.profile.field.hand)
+        assertTrue(vm.db.data.profile.field.gloves && vm.db.data.profile.field.rain && vm.db.data.profile.field.red)
+        ui.runOnIdle {vm.root(Screen.MAP)}
+        icon("Alat cepat peta").assertIsDisplayed()
+        press(icon("Alat cepat peta"))
+        text("Mode tersesat").assertIsDisplayed()
+        press(icon("Tutup alat cepat"))
+        val key=vm.dest.key
+        ui.runOnIdle { vm.switchTab(Screen.ME) }
+        ui.runOnIdle { vm.switchTab(Screen.MAP) }
+        assertEquals(key,vm.dest.key)
+    }
+
+    @Test fun releaseHeatAndPersonalTimingAreReadOnly() {
+        val vm=start()
+        val t=Trail("Ruas latih",(0..60).map { Geo(-7.46+it*.00017,110.44,1500.0) })
+        val hikes=listOf(1,2,3).map { n->
+            val stamp=1700000000000L+n*86400000L
+            Hike("Latihan $n",trail=t.id,started=stamp,end=stamp+1300000L,length=1150.0,
+                activeTime=1250000L,moving=1120000L,plannedMinutes=22)
+        }
+        val data=Library(trails=listOf(t),hikes=hikes)
+        val rows=hikes.flatMapIndexed { n,h->t.points.mapIndexed {i,p->
+            Sample(hike=h.id,lat=p.lat,lon=p.lon,altitude=p.ele,time=h.started+i*(18000L+1000L*n),accuracy=5.0,start=i==0)
+        }}
+        runBlocking {vm.db.replace(data,rows)}
+        showFeature(vm,"S05")
+        awaitLabel("3+ kali")
+        press(text("3+").performScrollTo())
+        ui.onNodeWithText("sekali per perjalanan",substring=true).performScrollTo()
+        waitForMap()
+        screen("v4-frekuensi")
+        showFeature(vm,"H39")
+        awaitLabel("Lokasi sering melambat".uppercase())
+        text("Lokasi sering melambat".uppercase()).performScrollTo()
+        screen("v4-laju")
+        showFeature(vm,"S04",t.id)
+        awaitLabel("Berat tas (kg), opsional")
+        ui.onNodeWithText("Ruas terpisah dihitung",substring=true).performScrollTo()
+        screen("v4-ruas")
+        assertEquals(data,vm.db.data)
     }
 }

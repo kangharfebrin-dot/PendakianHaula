@@ -21,6 +21,64 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [34], qualifiers = "w390dp-h820dp-port-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MapDetailsTest {
+    @Test fun restrictedWaysDoNotCompleteARealMapSketch() {
+        val origin=Geo(-7.454,110.44)
+        val a=origin.copy(lon=110.439)
+        val b=origin.copy(lon=110.441)
+        val anchor=listOf(a,b)
+        fun graph(key:String,value:String):FootNetwork {
+            val data=MapReadResult()
+            data.ways.add(Way(0,listOf(Tag("highway","path")),arrayOf(arrayOf(a.ll(),origin.ll())),null))
+            data.ways.add(Way(0,listOf(Tag("highway","path"),Tag(key,value)),arrayOf(arrayOf(origin.ll(),b.ll())),null))
+            return FootNetwork.load(anchor,true,{ data })
+        }
+        assertNull(graph("access","private").trace(anchor))
+        assertNull(graph("foot","no").trace(anchor))
+        assertNull(graph("bridge","yes").trace(anchor))
+        assertEquals(3,graph("foot","yes").trace(anchor)!!.size)
+        val app=RuntimeEnvironment.getApplication()
+        val stored=AssetSlice(app.assets,"indonesia.map")
+        try {
+            val map=NationalMap(stored)
+            try {
+                val x=tileX(origin.lon,16).toInt()
+                val y=tileY(origin.lat,16).toInt()
+                val network=kotlinx.coroutines.runBlocking {
+                    app.assets.walkGraph(listOf(origin.copy(lon=110.43),origin.copy(lon=110.45)),true)
+                }
+                assertFalse(network.partial)
+                val found=(x-1..x+1).any { u-> (y-1..y+1).any { v->
+                    val tile=Tile(u,v,16,256)
+                    map.readMapData(tile)?.ways.orEmpty().any { way->
+                        way.latLongs.any { part ->
+                            if (part.size<2 || way.tags.none {it.key=="highway" && it.value in listOf("path","footway","track","steps")}) false
+                            else {
+                                val from=Geo(part.first().latitude,part.first().longitude)
+                                val to=Geo(part.last().latitude,part.last().longitude)
+                                distance(from,to)>20 && network.trace(listOf(from,to))?.let { path->
+                                    path.size>=2 && path.all {it.valid()} && !path.drop(1).any {it.start}
+                                }==true
+                            }
+                        }
+                    }
+                } }
+                assertTrue("No usable national map footpath in fixture",found)
+            } finally {map.close()}
+        } finally {stored.close()}
+    }
+
+    @Test fun focusPreservesEveryChosenOverlayAndNeverEditsTheProfile() {
+        val p=Profile(showRelief=true,showPlaces=true,field=FieldSetup(trailOnly=true))
+        val line=listOf(Geo(-7.45,110.44),Geo(-7.46,110.45))
+        val a=Scene(p,reference=line,path=line,other=listOf(line),secondary=line,highlight=line)
+        val b=a.fieldLayers()
+        assertTrue(b.profile.showContours && !b.profile.showPlaces && b.profile.highlightPaths)
+        assertEquals(a,b.copy(profile=p))
+        assertTrue(p.showRelief && p.showPlaces)
+        val paper=a.copy(paper=true)
+        assertSame(paper,paper.fieldLayers())
+    }
+
     @Test fun movingGpsDoesNotInvalidateTilesButRoutesAndStylesDo() {
         val scene = Scene(position = Geo(-7.46,110.44),accuracy = 4.0)
         val live = scene.copy(position = Geo(-7.451,110.43),accuracy = 28.0,
@@ -302,5 +360,55 @@ class MapDetailsTest {
                 if (++steps == 8) throw java.util.concurrent.CancellationException()
             }
         }
+    }
+
+    @Test fun flightMarkerStaysCentredAcrossYawTiltAndZoomWithoutJoiningSegments() {
+        val app=RuntimeEnvironment.getApplication()
+        val p=Geo(-7.454243,110.439688)
+        val t=checkNotNull(app.store.terrain)
+        assertEquals(31,t.densityAt(p)?.metres)
+        val path=listOf(projectPoint(p,200.0,650.0)!!,p,projectPoint(p,50.0,800.0)!!,
+            projectPoint(p,200.0,1500.0)!!.copy(start=true),projectPoint(p,0.0,60.0)!!)
+        val index=RouteIndex(path)
+        val scene=TerrainScene(t,p,FLY_RADIUS,path,surroundings=true)
+        assertEquals(2,scene.surface(path).count { it[3] == 1f })
+        assertEquals(p,nextSceneCenter(p,path[0]))
+        assertEquals(path[3],nextSceneCenter(p,path[3]))
+        val colors = hashSetOf<Int>()
+        for ((j,n) in listOf(0.0,.5,1.0,1.4,2.0,3.0,3.9).withIndex()) {
+            val sample=index.point(n)
+            val marker=index.marker(sample,null)
+            val pose=TerrainPose(angle=-80f+j*35,tilt=40f+j*5,zoom=1f+j*.4f)
+            val bitmap=scene.render(pose,1f,TerrainRaster(460,500),landscape=true,flight=marker)
+            var ink=0
+            for (x in 212..248) for(y in 232..268) if (bitmap.getPixel(x,y)==0xff6130ba.toInt()) ink++
+            assertTrue("Marker missing from projected centre at $n ($ink)",ink>=18)
+            colors.add(bitmap.getPixel(199,225))
+            bitmap.recycle()
+        }
+        assertTrue(colors.size>=4)
+        val shifted=scene.render(TerrainPose(tilt=65f,zoom=3f),1f,TerrainRaster(460,500),
+            landscape=true,flight=index.marker(index.point(2.0),path.first()))
+        assertFalse(shifted.getPixel(230,250)==0xff6130ba.toInt())
+        shifted.recycle()
+    }
+
+    @Test fun backdropReturnsReferencesWhenHeapPressureRises() {
+        RuntimeEnvironment.getApplication()
+        val cache=TileBackdrop(4*256L*256*4)
+        val images=List(4) { AndroidGraphicFactory.INSTANCE.createTileBitmap(256,false) }
+        try {
+            for ((i,bmp) in images.withIndex()) cache.retain(Tile(i,1,4,256),bmp)
+            assertEquals(1048576L,cache.usedBytes())
+            cache.tune(20L shl 20)
+            assertEquals(262144L,cache.usedBytes())
+            cache.tune(96L shl 20)
+            cache.retain(Tile(0,1,4,256),images[0])
+            assertEquals(524288L,cache.usedBytes())
+        } finally {
+            cache.clear()
+            images.forEach { it.decrementRefCount() }
+        }
+        assertEquals(0L,cache.usedBytes())
     }
 }

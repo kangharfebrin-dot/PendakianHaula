@@ -384,6 +384,7 @@ fun GearPage(id: String) {
             if (g.expires != "") Sub("Kedaluwarsa " + dateText(g.expires))
             if (g.note.isNotBlank()) Txt(g.note)
         }
+        GearLifecycle(g,h)
         Section("Perawatan", "Tambah catatan") { add = true }
         Panel {
             Pick("Status barang", g.condition, gearConditions) {

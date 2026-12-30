@@ -36,6 +36,8 @@ data class Live(
     val powerSave: Boolean = false,
     // Monotonic timestamp of a usable sample. Never persist across sessions or reboots.
     val acceptedAt: Long? = null,
+    val insight: FixInsight = FixInsight(),
+    val fork: TrailFork? = null,
 )
 
 fun Context.battery() =
@@ -122,6 +124,42 @@ class TrackService : Service(), LocationListener, SensorEventListener {
     private val sensors by lazy { getSystemService(SensorManager::class.java) }
     private val barometer = BarometerAltimeter()
     private val steps = StepMotionTracker()
+    private val handset = HandMotion()
+    private val window = FixWindow()
+    private var insight = FixInsight()
+    private var branches = emptyList<TrailFork>()
+    private var branchJob:Job?=null
+    private var fork: TrailFork?=null
+    private var stopWarnedAt=0L
+    private var reliable: Geo?=null
+    private var onCourse: Geo?=null
+    private fun anchors(h:Hike)=h.copy(reliable=reliable,onCourse=onCourse)
+    private var usedSatellites:Int?=null
+    private var totalSatellites:Int?=null
+    private var skyTime=-1L
+    private val skyCallback=object:android.location.GnssStatus.Callback() {
+        override fun onSatelliteStatusChanged(status:android.location.GnssStatus) {
+            if (!running || session?.paused!=false) return
+            skyTime=SystemClock.elapsedRealtime()
+            val report=status.distinctSky()
+            usedSatellites=report.used
+            totalSatellites=report.total
+        }
+    }
+    private fun clearGuidance(recover:Boolean) {
+        window.reset(recover)
+        insight=FixInsight(recovering=recover)
+        forgetDirections()
+    }
+    // A rejected fix must break a consecutive off-route or proximity check,
+    // while retaining a diagnostic sample and the actual last accepted point.
+    private fun forgetDirections() {
+        if(offCount>=2)notifications.cancel(78)
+        headingBase=null
+        fork=null
+        gate.reset()
+        offCount=0
+    }
     private val power by lazy { getSystemService(PowerManager::class.java) }
     private val wakeLock by lazy {
         power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "haula:tracking").apply {
@@ -139,7 +177,7 @@ class TrackService : Service(), LocationListener, SensorEventListener {
     private var course: Course? = null
     private var previous: Double? = null
     private var headingBase: Geo? = null
-    private var nearPin = ""
+    private val gate = PinGate()
     private var resumeAt = 0L
     private var lastMove = 0L
     private var lastTick = 0L
@@ -147,6 +185,14 @@ class TrackService : Service(), LocationListener, SensorEventListener {
     private var lastCallback = 0L
     private var lastRebind = 0L
     private val acquisition = Acquisition()
+    private val energy = EnergyStudy()
+    private val gauge by lazy { getSystemService(BatteryManager::class.java) }
+    private fun batterySample(elapsed: Long, level: Int) = BatterySample(
+        elapsed,level,
+        runCatching { gauge.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER) }.getOrDefault(-1),
+        runCatching { gauge.isCharging }.getOrDefault(true),
+        power.isInteractive,live.signalBand(elapsed),
+    )
     private var lastAlert = 0L
     private var lowWarned = false
     private var signalWarned = false
@@ -169,10 +215,37 @@ class TrackService : Service(), LocationListener, SensorEventListener {
         runCatching { if (wakeLock.isHeld) wakeLock.release() }
     }
 
+    private var motionEnabled=false
+    private fun motionSensors(enable:Boolean) {
+        if (enable==motionEnabled) return
+        handset.clear()
+        motionEnabled=enable
+        for (kind in listOf(Sensor.TYPE_ACCELEROMETER,Sensor.TYPE_GYROSCOPE)) runCatching {
+            sensors?.getDefaultSensor(kind)?.let { sensor->
+                if (enable) sensors.registerListener(this,sensor,200_000,1_000_000)
+                else sensors.unregisterListener(this,sensor)
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
     private fun startSensors() {
         stopSensors()
         barometer.reset()
         steps.reset()
+        handset.clear()
+        // Permission can change between service startup and a resumed recording.
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+            try {
+                gps.registerGnssStatusCallback(skyCallback, Handler(Looper.getMainLooper()))
+            } catch (_: SecurityException) {
+                skyTime = -1L
+            } catch (_: RuntimeException) {
+                // Some devices do not provide satellite status. Keep location recording independent.
+                skyTime = -1L
+            }
+        }
+        motionSensors(store.data.profile.field.motion)
         runCatching {
             sensors?.getDefaultSensor(Sensor.TYPE_PRESSURE)?.let {
                 sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
@@ -190,6 +263,10 @@ class TrackService : Service(), LocationListener, SensorEventListener {
 
     private fun stopSensors() {
         runCatching { sensors?.unregisterListener(this) }
+        runCatching { gps.unregisterGnssStatusCallback(skyCallback) }
+        skyTime=-1L
+        motionEnabled=false
+        handset.clear()
     }
 
     internal fun onPressureSample(hpa: Float, elapsedMs: Long = SystemClock.elapsedRealtime()) {
@@ -225,6 +302,9 @@ class TrackService : Service(), LocationListener, SensorEventListener {
     override fun onSensorChanged(event: SensorEvent) {
         val nowElapsed = SystemClock.elapsedRealtime()
         when (event.sensor.type) {
+            Sensor.TYPE_ACCELEROMETER,Sensor.TYPE_GYROSCOPE -> if (event.values.size>=3 &&
+                store.data.profile.field.motion) handset.update(event.sensor.type==Sensor.TYPE_GYROSCOPE,
+                event.values[0],event.values[1],event.values[2],event.timestamp/1_000_000L)
             Sensor.TYPE_PRESSURE -> if (event.values.isNotEmpty()) onPressureSample(event.values[0], nowElapsed)
             Sensor.TYPE_STEP_DETECTOR ->
                 onStepSample(event.values.firstOrNull()?.roundToInt()?.coerceAtLeast(1) ?: 1, nowElapsed)
@@ -305,7 +385,7 @@ class TrackService : Service(), LocationListener, SensorEventListener {
     }
 
     private fun warning(text: String, id: Int = 78) {
-        if (store.data.profile.voice && id!=87) voice.play(id)
+        if (store.data.profile.voice && id in 78..85) voice.play(id)
         notifications.notify(
             id,
             Notification.Builder(this, "warning")
@@ -319,30 +399,48 @@ class TrackService : Service(), LocationListener, SensorEventListener {
         if (store.data.profile.vibration) {
             @Suppress("DEPRECATION")
             getSystemService(Vibrator::class.java)
-                .vibrate(VibrationEffect.createWaveform(longArrayOf(0, 220, 180, 220), -1))
+                .vibrate(VibrationEffect.createWaveform(vibrationForAlert(id), -1))
+        }
+    }
+
+    private var forksEnabled=false
+    private fun configureForks(enabled:Boolean) {
+        forksEnabled=enabled
+        branchJob?.cancel()
+        branchJob=null
+        branches=emptyList()
+        fork=null
+        val planned=course?.points.orEmpty()
+        if (planned.size>=2 && enabled) branchJob=scope.launch {
+            try { branches=assets.forks(planned).list }
+            catch (e:CancellationException) { throw e }
+            catch (_:Exception) { branches=emptyList() }
         }
     }
 
     private fun configureRoute(h: Hike) {
+        reliable=h.reliable
+        onCourse=h.onCourse
         val back = returnPath(live.points, h.returnCount)
         store.backtrack.value = back
         course = if (back.isNotEmpty()) Course(back)
-            else store.data.trail(h.trail)?.points?.let(::Course)
+            else store.data.trail(h.navigationId)?.points?.let(::Course)
         stops = emptyList()
+        configureForks(store.data.profile.field.forks)
         schedule?.cancel()
-        if (back.isEmpty()) store.data.trail(h.trail)?.let { trail ->
+        if (back.isEmpty()) store.data.trail(h.navigationId)?.let { trail ->
             schedule = scope.launch { stops = withContext(Dispatchers.Default) { itinerary(trail) } }
         }
         previous = null
         headingBase = null
-        nearPin = ""
+        gate.reset()
         offCount = 0
         lastAlert = 0L
         notifications.cancel(78)
         val match = live.fix?.let { course?.locate(it,h.progressHint) }
         previous = match?.covered
         store.live.value = live.copy(
-            progress = match, offRoute = false,
+            progress = match, offRoute = false, fork=null,
             status = if (live.status == "Di luar jalur") "Merekam" else live.status
         )
     }
@@ -455,12 +553,19 @@ class TrackService : Service(), LocationListener, SensorEventListener {
                         store.updateHike(h.id) { it.copy(progressHint=match.covered) }
                     }
                 }
+            } else if (action=="EXIT" || action=="MAIN") {
+                val next=h.switchTrail(action=="EXIT",store.data)
+                if (next==null) store.error.value="GPX tujuan tidak tersedia."
+                else {
+                    store.save(next)
+                    configureRoute(next)
+                }
             } else if (action == "RETURN" || action == "OUTBOUND") {
                 val count = if (action == "RETURN") live.points.size else 0
                 if (action == "RETURN" && returnPath(live.points, count).isEmpty()) {
                     store.error.value = "Belum ada segmen jejak yang bisa diikuti."
                 } else {
-                    val next = h.copy(returnCount = count, targetPin = "", progressHint=null,pinRadius=0)
+                    val next = h.copy(returnCount = count, onCourse=null, targetPin = "", progressHint=null,pinRadius=0,repeatPin=false,pinExited=false)
                     store.save(next)
                     configureRoute(next)
                 }
@@ -500,9 +605,8 @@ class TrackService : Service(), LocationListener, SensorEventListener {
         lastRebind = nowElapsed
         lastKnown = -1L
         needSegment = breakSegment || live.points.isEmpty()
-        headingBase = null
-        nearPin = ""
-        offCount = 0
+        clearGuidance(false)
+        stopWarnedAt=0L
         holdWakeLock()
         startSensors()
         runCatching { notifications.cancel(86) }
@@ -520,9 +624,11 @@ class TrackService : Service(), LocationListener, SensorEventListener {
                 autoStopped = false,
                 offRoute = false,
                 accuracy = null,
+                insight=insight, fork=null,
                 acceptedAt = null,
                 powerSave = powerSaveOn(),
             )
+        energy.reset(batterySample(nowElapsed,battery()))
         acquisition.reset(nowElapsed)
         requestGps(1)
         notifications.notify(77, notice())
@@ -609,6 +715,8 @@ class TrackService : Service(), LocationListener, SensorEventListener {
             releaseWakeLock()
             return
         }
+        motionSensors(settings.field.motion)
+        if (settings.field.forks!=forksEnabled) configureForks(settings.field.forks)
         holdWakeLock()
         val elapsed = SystemClock.elapsedRealtime()
         val stale = elapsed - lastCallback > max(90000L, interval * 4000L)
@@ -634,12 +742,19 @@ class TrackService : Service(), LocationListener, SensorEventListener {
         }
         if (stale && !signalWarned) {
             signalWarned = true
-            nearPin = ""
+            clearGuidance(true)
             warning("Sinyal GPS hilang. Periksa lokasi dan izin.", 80)
             offCount = 0
         }
+        val pauseAfter=settings.field.stopMinutes
+        if (pauseAfter in 1..1440 && !stale && live.fixRemainingMs(elapsed)>0 &&
+            live.points.isNotEmpty() && elapsed-lastMove>=pauseAfter*60000L && stopWarnedAt<lastMove) {
+            warning("Tidak ada gerakan terdeteksi selama $pauseAfter menit. Periksa rekaman.",90)
+            stopWarnedAt=elapsed
+        }
         store.live.value =
-            live.copy(
+            (if(stale)live.withoutGuidance("Sinyal hilang",insight) else live).copy(
+                insight=insight, fork=fork,
                 autoStopped = auto,
                 battery = b,
                 powerSave = powerSaveOn(),
@@ -654,14 +769,18 @@ class TrackService : Service(), LocationListener, SensorEventListener {
                 accuracy = if (stale) null else live.accuracy,
             )
         val delta = if (auto) 0 else (elapsed - lastTick).coerceAtLeast(0)
-        store.updateHike(h.id) { it.copy(last = now(), activeTime = it.activeTime + delta) }
+        val sample=batterySample(elapsed,b)
+        val draw = energy.update(h.powerLog,sample)
+        store.updateHike(h.id) { it.copy(last = now(), activeTime = it.activeTime + delta, powerLog = draw,
+            powerReset=it.powerReset || sample.plugged || b>h.startBattery) }
         lastTick = elapsed
     }
 
     override fun onProviderDisabled(provider: String) {
+        energy.mark(3)
         needSegment = true
-        offCount = 0
-        store.live.value = live.copy(status = "GPS nonaktif", accuracy = null, speed = 0.0, offRoute = false, acceptedAt = null)
+        clearGuidance(true)
+        store.live.value = live.withoutGuidance("GPS nonaktif",insight)
     }
 
     override fun onProviderEnabled(provider: String) {
@@ -669,7 +788,8 @@ class TrackService : Service(), LocationListener, SensorEventListener {
             acquisition.reset(SystemClock.elapsedRealtime())
             if (interval != 1) requestGps(1)
         }
-        store.live.value = live.copy(status = "Menunggu GPS", acceptedAt = null)
+        clearGuidance(true)
+        store.live.value = live.withoutGuidance("Menunggu GPS",insight)
     }
 
     @Deprecated("Legacy Android")
@@ -681,19 +801,26 @@ class TrackService : Service(), LocationListener, SensorEventListener {
             signalWarned = false
         }
         val h = session
-        if (fix.start) nearPin = ""
-        if (h!=null && h.pinRadius in 25..500 && h.targetPin.isNotBlank()) {
-            val target = store.data.pins.find { it.id==h.targetPin }
-            val key = "target:"+h.targetPin
-            if (target != null && key !in h.alerts && accuracy <= min(25.0,h.pinRadius*.5) &&
-                distance(fix,target.at) + accuracy <= h.pinRadius) {
-                if (nearPin == key) {
-                    warning("Dekat ${target.name} • dalam radius ${h.pinRadius} m",87)
-                    store.updateHike(h.id) { it.copy(alerts=it.alerts + (key to now())) }
+        fork=null
+        if (insight.strong && h!=null) reliable=fix
+        if (!insight.usable) {
+            forgetDirections()
+            return null
+        }
+        if (fix.start) gate.reset()
+        val target = if (h != null && h.pinRadius>0 && h.targetPin.isNotBlank())
+            store.data.pins.find { it.id==h.targetPin } else null
+        if (h == null || target == null) gate.reset() else {
+            val time=now()
+            when (gate.update(h,distance(fix,target.at),accuracy,time,elapsed,interval)) {
+                PinEvent.ENTER -> {
+                    warning("Dekat ${target.name} • radius ${h.pinRadius} m garis lurus",87)
+                    store.updateHike(h.id) { it.copy(alerts=it.alerts+("target:"+target.id to time),pinExited=false) }
                 }
-                nearPin = key
-            } else nearPin=""
-        } else nearPin=""
+                PinEvent.EXIT -> store.updateHike(h.id) { it.copy(pinExited=true) }
+                PinEvent.NONE -> Unit
+            }
+        }
         val base = headingBase.takeIf { !fix.start && accuracy<=16.0 }
         val match = course?.locate(fix, previous,base) ?: return null
         if (base==null || distance(base,fix)>=max(12.0,accuracy)) headingBase=fix.takeIf { accuracy<=16.0 }
@@ -706,7 +833,21 @@ class TrackService : Service(), LocationListener, SensorEventListener {
             warning("Sekitar ${meters(match.offset)} dari $route. Periksa peta.")
             lastAlert = elapsed
         }
-        if (!off && h != null && stops.isNotEmpty()) {
+        if (h!=null && insight.strong && match.alternative==null && match.offset<=min(18.0,store.data.profile.offRoute)) {
+            onCourse=fix
+            if (store.data.profile.field.forks) {
+                val next=branches.firstOrNull { it.ahead(match) }
+                fork=next
+                if (next!=null && next.along-match.covered<=65 && distance(fix,next.at)<90) {
+                    val key="fork:${h.navigationId}:${h.returnCount}:${next.leg}:${next.along.roundToInt()}"
+                    if (key !in h.alerts) {
+                        warning("Simpang • ${next.label} dalam ${meters(next.along-match.covered)}. Periksa tanda.",89)
+                        store.updateHike(h.id) { it.copy(alerts=it.alerts+(key to now())) }
+                    }
+                }
+            }
+        }
+        if (!off && h != null && stops.isNotEmpty() && match.alternative==null) {
             val post = nextStop(stops, course!!.points, match)
             if (post != null && post.along - match.covered <= 75 && distance(fix,post.pin.at) <= 130) {
                 val key = "pos:" + post.pin.id + ":" + post.index
@@ -728,13 +869,17 @@ class TrackService : Service(), LocationListener, SensorEventListener {
             if (location.elapsedRealtimeNanos > 0L) location.elapsedRealtimeNanos / 1_000_000L
             else elapsed
         if (ts > elapsed || ts < resumeAt - 10_000L || elapsed - ts > 900_000L || ts <= lastKnown) return
+        // A restarted provider may immediately replay its last persisted fix
+        // with a new elapsed timestamp. Never append it twice, even on RESUME.
+        val last = live.points.lastOrNull()
+        if (last != null && last.time>0 && location.time==last.time) return
+        energy.mark(live.signalBand(elapsed))
         lastKnown = ts
         lastCallback = max(lastCallback, ts)
         if (signalWarned) {
             notifications.cancel(80)
             signalWarned = false
         }
-        val last = live.points.lastOrNull()
         val accuracy = location.accuracy.toDouble()
         val rawGeo = Geo(location.latitude, location.longitude)
         if (!rawGeo.valid() || !accuracy.isFinite()) return
@@ -759,8 +904,17 @@ class TrackService : Service(), LocationListener, SensorEventListener {
         val speed = location.speed.toDouble().takeIf { location.hasSpeed() && it.isFinite() }
         val stepState = steps.consumeState(ts, speed)
         val p = Geo(location.latitude, location.longitude, altitude, location.time, startSegment)
-        val reason = filterFix(last, p, accuracy, interval, stepState)
+        val sensorsEnabled=store.data.profile.field.motion
+        val quiet=sensorsEnabled && handset.stationary(ts) && stepState!=StepState.STEPPING && (speed==null || speed<.55)
+        val reason = filterFix(last,p,accuracy,interval,
+            if (quiet && stepState==StepState.UNKNOWN) StepState.STILL else stepState)
         if (!p.valid()) return
+        val hasSky=skyTime>=0 && elapsed-skyTime in 0..12000
+        if (elapsed-ts<=12_000L) {
+            insight=window.read(p,accuracy,ts,interval,reason==null || reason=="Diam",quiet,
+                if (sensorsEnabled) handset.label(ts) else "Pemeriksaan gerak mati",
+                usedSatellites.takeIf { hasSky }, totalSatellites.takeIf { hasSky })
+        } else { clearGuidance(true) }
         acquisition.sample(elapsed, reason == null || reason == "Diam", accuracy)
         val sample =
             Sample(
@@ -801,6 +955,7 @@ class TrackService : Service(), LocationListener, SensorEventListener {
                     live.copy(
                         fix = stationaryFix,
                         acceptedAt = ts,
+                        insight=insight, fork=fork,
                         progress = match,
                         offRoute = offCount >= 2,
                         autoStopped = auto,
@@ -815,10 +970,13 @@ class TrackService : Service(), LocationListener, SensorEventListener {
                                 else -> "Diam"
                             },
                     )
-            } else
-                store.live.value =
-                    live.copy(status = reason, accuracy = accuracy, powerSave = powerSaveOn(), acceptedAt = null)
-            store.change(sample) { it }
+            } else {
+                forgetDirections()
+                store.live.value = live.withoutGuidance(reason,insight).copy(accuracy=accuracy,
+                    powerSave=powerSaveOn(),autoStopped=live.autoStopped)
+            }
+            energy.mark(live.signalBand(elapsed))
+            store.updateHike(h.id,sample,::anchors)
             return
         }
         val wasAuto = live.autoStopped
@@ -865,17 +1023,20 @@ class TrackService : Service(), LocationListener, SensorEventListener {
                 usingBaro,
                 powerSaveOn(),
                 acceptedAt = ts,
+                insight=insight, fork=fork,
             )
+        energy.mark(live.signalBand(elapsed))
         val delta = if (wasAuto) 0L else (elapsed - lastTick).coerceAtLeast(0L)
         lastTick = elapsed
         store.updateHike(
             h.id,
             sample.copy(altitude = fix.ele, start = fix.start, estimated = fix.estimated),
         ) {
-            it.copy(
+            anchors(it).copy(
                 last = now(),
                 activeTime = it.activeTime + delta,
                 length = result.distance,
+                acceptedCount=live.points.size,
                 progressHint = match?.covered ?: it.progressHint,
                 up = result.up,
                 down = result.down,
@@ -897,6 +1058,8 @@ class TrackService : Service(), LocationListener, SensorEventListener {
         for (id in 78..85) notifications.cancel(id)
         notifications.cancel(87)
         notifications.cancel(88)
+        notifications.cancel(89)
+        notifications.cancel(90)
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }

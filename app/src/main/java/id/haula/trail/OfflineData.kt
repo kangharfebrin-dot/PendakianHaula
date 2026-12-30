@@ -136,15 +136,23 @@ class AssetSlice internal constructor(
         throw UnsupportedOperationException()
 }
 
-class Terrain internal constructor(private val src: AssetSlice) : Closeable {
-    constructor(assets: AssetManager) : this(AssetSlice(assets, "terrain.bin"))
+class Terrain internal constructor(private val src: AssetSlice, internal val corridors: CorridorGrid? = null) : Closeable {
+    constructor(assets: AssetManager) : this(AssetSlice(assets, "terrain.bin"),
+        try { CorridorGrid(AssetSlice(assets,"corridors.bin")) } catch (_: Exception) { null })
     private val predicted: Boolean
     private val grid: TerrainGrid?
-    override fun close() = src.close()
+    override fun close() { try { src.close() } finally { corridors?.close() } }
+    private class Page(val heights: ShortArray, val step: Int = 1, val mask: ByteArray? = null) {
+        fun predicted(x: Int,y: Int): Boolean {
+            if (mask == null || (x == 255 || x%step == 0) && (y == 255 || y%step == 0)) return false
+            val i = y*256+x
+            return (mask[i ushr 3].toInt() and (1 shl (i and 7))) == 0
+        }
+    }
     private val index = HashMap<Int, Pair<Int, Int>>()
     private val cache =
-        object : LinkedHashMap<Int, ShortArray>(24, .75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, ShortArray>?) =
+        object : LinkedHashMap<Int, Page>(24, .75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Page>?) =
                 size > 28
         }
 
@@ -187,13 +195,13 @@ class Terrain internal constructor(private val src: AssetSlice) : Closeable {
     @Synchronized
     fun tile(z: Int, x: Int, y: Int): ShortArray? {
         val id = key(z, x, y)
-        cache[id]?.let {
-            return it
-        }
+        cache[id]?.let { return it.heights }
         val (start, length) = index[id] ?: return null
         if (grid != null) {
-            val heights = grid.decode(src.bytes(start.toLong(), length))
-            cache[id] = heights
+            val bytes = src.bytes(start.toLong(), length)
+            val heights = grid.decode(bytes)
+            val step = bytes[0].toInt()
+            cache[id] = Page(heights,step,grid.mask(step))
             return heights
         }
         val raw = ByteArray(131072)
@@ -216,8 +224,42 @@ class Terrain internal constructor(private val src: AssetSlice) : Closeable {
             }
             heights[i] = v.toShort()
         }
-        cache[id] = heights
+        cache[id] = Page(heights)
         return heights
+    }
+
+    /** Report the provenance of the four HDE samples actually surrounding a
+     * point, including reads crossing a tile edge. Do not infer it from zoom. */
+    @Synchronized
+    internal fun densityAt(p: Geo): TerrainDensity? {
+        if (!p.valid()) return null
+        val weight = corridors?.weight(p) ?: 0.0
+        for (z in intArrayOf(12,10)) {
+            val xx = tileX(p.lon,z)
+            val yy = tileY(p.lat,z)
+            val x = floor(xx).toInt()
+            val y = floor(yy).toInt()
+            if (tile(z,x,y) == null) continue
+            if (weight >= 1.0) return TerrainDensity(31)
+            val main = cache.getValue(key(z,x,y))
+            val u = floor((xx-x)*256-.5).toInt()
+            val v = floor((yy-y)*256-.5).toInt()
+            var count = 0
+            var step = 1
+            for (j in v..v+1) for (i in u..u+1) {
+                val a = x+(i shr 8)
+                val b = y+(j shr 8)
+                val page = if (tile(z,a,b) != null) cache.getValue(key(z,a,b)) else null
+                val predict = page?.predicted(i and 255,j and 255)
+                    ?: main.predicted(i.coerceIn(0,255),j.coerceIn(0,255))
+                if (predict) {
+                    count++
+                    step = maxOf(step,(page ?: main).step)
+                }
+            }
+            return TerrainDensity(if (z==12) 38 else 153,count,step,weight>0.0)
+        }
+        return null
     }
 
     fun elevation(p: Geo): Double? = surfaceHeight(p, false)?.let { kotlin.math.round(it) }
@@ -225,6 +267,12 @@ class Terrain internal constructor(private val src: AssetSlice) : Closeable {
     /** The 3D renderer keeps sub-metre interpolation until rasterisation.
      * Leave legacy numerical outputs and recorded elevations unchanged. */
     internal fun surfaceHeight(p: Geo, seamless: Boolean = true, distant: Boolean = false): Double? {
+        val base = baseHeight(p,seamless,distant) ?: return null
+        // Preserve the previous elevation behaviour for the recorder and GPX.
+        return if (seamless && !distant) corridors?.enhance(p.lat,p.lon,base) ?: base else base
+    }
+
+    private fun baseHeight(p: Geo,seamless: Boolean,distant: Boolean): Double? {
         var z = if (distant) 10 else 12
         while (z >= 10) {
             val xx = tileX(p.lon, z)

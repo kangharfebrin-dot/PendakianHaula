@@ -28,6 +28,8 @@ fun Personal() {
     Page {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Title("Saya", Modifier.weight(1f))
+            Glyph(I.Search,"Cari fitur",soft) { v.push(Screen.FINDER) }
+            Spacer(Modifier.width(6.dp))
             Glyph(I.Settings, "Pengaturan", card) { v.push(Screen.SETTINGS) }
         }
         Panel(bg = Deep, pad = 19, click = { v.push(Screen.SETTINGS) }) {
@@ -53,6 +55,7 @@ fun Personal() {
             )
         }
         Panel {
+            Item("Mode lapangan","Navigasi, kontrol, warna dan daya",I.Tune) { v.push(Screen.FIELD_OPTIONS) }
             Item("Riwayat & jurnal", "Rekaman dan evaluasi", I.AutoStories) {
                 v.push(Screen.HISTORY)
             }
@@ -70,7 +73,7 @@ fun Personal() {
             Item("Pengingat perjalanan", "Pengingat suara dan GPS adaptif", I.Notifications) { v.push(Screen.ALERTS) }
             Item("Cadangan lokal", "Simpan dan pulihkan", I.Save) { v.push(Screen.BACKUP) }
             Item("Alat lapangan", "Arah, puncak sekitar, cahaya dan sensor", I.Explore) { v.push(Screen.FIELD, at = v.mapCenter) }
-            Item("Diagnostik perangkat", "Sensor, GPS dan penyimpanan", I.Sensors) {
+            Item("Diagnostik perangkat", "GPS, kelancaran peta dan sensor", I.Sensors) {
                 v.push(Screen.DEVICE)
             }
             Item("Tentang Haula", "Versi, data peta dan lisensi", I.Info) { v.push(Screen.ABOUT) }
@@ -107,6 +110,7 @@ fun Settings() {
             Cap("Perekaman berikutnya")
             Choices(trackingModes, p.mode) { n -> db.editProfile { it.copy(mode = n) } }
             Sub("Target interval GPS ${intervals[p.mode]} detik.")
+            DashboardPicker(p.mode)
             SwitchRow("Jeda otomatis", p.autoPause) { on ->
                 db.editProfile { it.copy(autoPause = on) }
             }
@@ -157,7 +161,7 @@ fun About() {
     var file by remember { mutableStateOf("") }
     Page("Tentang Haula") {
         Brand()
-        Sub("Versi 3.4.0")
+        Sub("Versi 4.1.0")
         Panel {
             Cap("Peta Indonesia")
             Sub("Peta pendakian nasional tersedia tanpa internet. Jalur jalan kaki, trek dan titik lokasi memakai data asli. Jalan umum, bangunan dan unsur latar disederhanakan. Beberapa jalan lokal dapat tidak terlihat.")
@@ -169,11 +173,19 @@ fun About() {
                 "Puncak dan elevasi OSM mengikuti kelengkapan peta. Peta ikhtisar dan perkiraan wilayah memakai Natural Earth (domain publik)."
             )
             Sub(
-                "Terrain Tiles • Mapzen / Tilezen melalui AWS Open Data. Sampel elevasi asli dipertahankan di sekitar jalur terpetakan, puncak dan titik kegiatan. Di luar area itu sebagian sampel diinterpolasi. SRTM dan GMTED2010 dari USGS, ETOPO1 dari NOAA."
+                "Terrain Tiles • Mapzen / Tilezen melalui AWS Open Data. Koridor terpilih memakai kisi Skadi satu detik busur. SRTM data courtesy of the U.S. Geological Survey. Sampel elevasi asli dipertahankan di sekitar jalur terpetakan, puncak dan titik kegiatan. Di luar area itu sebagian sampel diinterpolasi. SRTM dan GMTED2010 dari USGS, ETOPO1 dari NOAA."
             )
             Sub(
                 "Peta lokal tidak menerima pembaruan cuaca, izin, penutupan jalur, atau pemberitahuan darurat. Tidak ada pengiriman SOS."
             )
+        }
+        Panel {
+            Cap("Citra Bumi")
+            Txt("NASA Earth Observatory • Blue Marble, Agustus 2004",14,ink,bold)
+            Sub("Komposit MODIS oleh Reto Stöckli dan tim NASA. Tampilan global dan regional diperkecil, dilengkapi warna kedalaman laut.")
+            Txt("Contains modified Copernicus Sentinel data 2023–2025",14,ink,bold)
+            Sub("53 area gunung, masing-masing 11,52 km × 11,52 km. Sentinel-2 L2A melalui Earth Search / AWS. Gabungan beberapa tanggal, sampel 20 m per piksel. Awan, bayangan dan perbedaan musim masih bisa terlihat.")
+            Sub("Citra dan elevasi berasal dari sumber berbeda. Tidak ada pembaruan langsung. Batas jalur serta akses harus diperiksa di lapangan.")
         }
         Panel {
             Cap("Data pribadi")
@@ -324,6 +336,8 @@ fun Statistics() {
                 }
             }
         }
+        TrailTrends()
+        HeatPanel()
         Action("Peta puncak yang dicapai", I.Flag) { v.push(Screen.VISITED) }
         Action("Lihat seluruh jejak", I.Map, alt = true) {
             db.editProfile { it.copy(showHistory = true) }

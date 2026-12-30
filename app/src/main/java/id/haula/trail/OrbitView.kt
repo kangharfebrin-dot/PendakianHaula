@@ -1,0 +1,357 @@
+package id.haula.trail
+
+import android.graphics.Bitmap
+import androidx.core.graphics.createBitmap
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Typeface
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlin.math.*
+
+private val orbitSaver=Saver<OrbitCamera,DoubleArray>(
+    save={doubleArrayOf(it.lat,it.lon,it.level,it.roll)},
+    restore={OrbitCamera(it[0],it[1],it[2],it[3])}
+)
+internal class OrbitControl(private val scope:CoroutineScope,private val camera:MutableState<OrbitCamera>) {
+    var pose by camera
+        private set
+    var drawn by mutableStateOf<OrbitCamera?>(null)
+    var size by mutableStateOf(IntSize.Zero)
+    var sharp by mutableStateOf(false)
+    var shaded by mutableStateOf(false)
+    var failed by mutableStateOf(false)
+    private var flight:Job?=null
+    val short get()=min(size.width,size.height).coerceAtLeast(1).toDouble()
+    fun halt(){flight?.cancel();flight=null}
+    fun fly(target:OrbitCamera,ms:Long=690) {
+        halt()
+        val from=drawn ?: pose
+        flight=scope.launch {
+            val start=withFrameNanos { it }
+            do {
+                val t=withFrameNanos { (it-start)/1e6/ms }
+                pose=from.between(target,t)
+            } while(t<1.0)
+        }
+    }
+    fun destination(at:Geo):OrbitCamera {
+        val wide=max(size.width,size.height).coerceAtLeast(1)
+        // Leave margin for the controls without exposing the 11.52 km tile seams.
+        val span=(short/wide*12650.0).coerceIn(4800.0,8950.0)
+        return pose.panorama(at,span)
+    }
+    fun zoom(by:Double) = fly(pose.fit(pose.center,pose.level+by),325)
+    fun move(x:Double,y:Double,dx:Double,dy:Double,scale:Double,turn:Double){
+        halt()
+        pose=pose.move(x,y,dx,dy,scale,turn)
+    }
+    fun coast(vx:Double,vy:Double) {
+        halt()
+        val speed=hypot(vx,vy)
+        if (speed<.24)return
+        val factor=min(1.0,2.5/speed)
+        flight=scope.launch {
+            val start=withFrameNanos {it}
+            var prev=0.0
+            do {
+                val t=withFrameNanos { min(1.0,(it-start)/320e6) }
+                val x=.105*(1-(1-t).pow(3))*factor
+                pose=pose.move(0.0,0.0,vx*(x-prev),vy*(x-prev),1.0,0.0)
+                prev=x
+            }while(t<1)
+        }
+    }
+    fun focus(p:Geo) {
+        halt()
+        pose=pose.fit(p,pose.level.coerceAtLeast(11.8))
+    }
+    fun hit(x:Float,y:Float):Geo? {
+        val displayed=drawn?:return null
+        return OrbitProjection(displayed,short).hit(x-size.width*.5,y-size.height*.5)
+    }
+}
+
+@Composable
+internal fun rememberOrbit(initial:OrbitCamera):OrbitControl {
+    val camera=rememberSaveable(stateSaver=orbitSaver){mutableStateOf(initial)}
+    val scope=rememberCoroutineScope()
+    return remember { OrbitControl(scope,camera) }
+}
+
+private fun Modifier.orbitMotion(control:OrbitControl,explore:State<()->Unit>)=pointerInput(control) {
+    awaitEachGesture {
+        val first=awaitFirstDown(requireUnconsumed=false)
+        control.halt()
+        explore.value()
+        var time=first.uptimeMillis
+        var prev=Offset.Zero
+        var velocity=Offset.Zero
+        var dragging=false
+        var multi=false
+        var released=0L
+        do {
+            val e=awaitPointerEvent()
+            val count=e.changes.count { it.pressed }
+            val now=e.changes.first().uptimeMillis
+            if(count==0) { released=now-time;break }
+            if(count>=2) multi=true
+            val centre=e.calculateCentroid(useCurrent=false)
+            if (!centre.isSpecified)continue
+            val d=e.calculatePan()
+            prev+=d
+            if(multi || prev.getDistance()>viewConfiguration.touchSlop)dragging=true
+            if(dragging) {
+                val unit=control.short
+                val scale=e.calculateZoom().toDouble()
+                val rotation=e.calculateRotation().toDouble()
+                if(d!=Offset.Zero || scale!=1.0 || rotation!=0.0){
+                    control.move((centre.x-size.width*.5)/unit,(centre.y-size.height*.5)/unit,
+                        d.x/unit,d.y/unit,scale,rotation)
+                    val dt=(now-time).coerceAtLeast(7)
+                    velocity=velocity*.42f+d*(580.0/(unit*dt)).toFloat()
+                    time=now
+                }
+                e.changes.forEach { if(it.positionChanged())it.consume() }
+            }
+        }while(count>0)
+        if(dragging && !multi && released<65) control.coast(velocity.x.toDouble(),velocity.y.toDouble())
+    }
+}
+
+private data class OrbitViewFrame(val pose:OrbitCamera,val size:IntSize,val names:Boolean)
+private data class OrbitImage(val picture:ImageBitmap, val pose:OrbitCamera, val pad:Int, val shaded:Boolean)
+private val islands=listOf(
+    "SUMATRA" to Geo(-.8,101.3),"JAWA" to Geo(-7.4,110.2),
+    "KALIMANTAN" to Geo(-.3,113.6), "SULAWESI" to Geo(-2.1,121.3),
+    "PAPUA" to Geo(-4.6,137.2),"MALUKU" to Geo(-2.3,129.3),
+    "NUSA TENGGARA" to Geo(-9.0,120.2),"BALI" to Geo(-8.35,115.25)
+)
+
+private fun decorateGlobe(bitmap:Bitmap,atlas:EarthAtlas,cam:OrbitCamera,dp:Float,labels:Boolean,
+                           path:List<Geo>,pins:List<Pin>,check:()->Unit) {
+    val c=android.graphics.Canvas(bitmap)
+    val proj=OrbitProjection(cam,min(bitmap.width,bitmap.height).toDouble())
+    val out=DoubleArray(2)
+    val cx=c.width*.5f; val cy=c.height*.5f
+    val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface=Typeface.DEFAULT_BOLD
+        textAlign=Paint.Align.CENTER
+        strokeCap=Paint.Cap.ROUND
+        strokeJoin=Paint.Join.ROUND
+    }
+    if(path.size>1){
+        val trace=Path()
+        var pen=false; var x0=0f;var y0=0f
+        for(i in path.indices) {
+            if(i%512==0) check()
+            val p=path[i]
+            if (!proj.locate(p,out)) { pen=false;continue }
+            val x=cx+out[0].toFloat()
+            val y=cy+out[1].toFloat()
+            if (!pen||p.start)trace.moveTo(x,y)
+            else {
+                if(abs(x-x0)+abs(y-y0)<.53f && i!=path.lastIndex)continue
+                trace.lineTo(x,y)
+            }
+            pen=true;x0=x;y0=y
+        }
+        paint.style=Paint.Style.STROKE
+        paint.strokeWidth=5f*dp;paint.color=0xfafbfff2.toInt();c.drawPath(trace,paint)
+        paint.strokeWidth=3.1f*dp;paint.color=0xffea5120.toInt();c.drawPath(trace,paint)
+    }
+    if (!labels)return
+    val taken=ArrayList<RectF>()
+    fun caption(p:Geo,name:String,mode:Int){
+        if(!proj.locate(p,out))return
+        val x=cx+out[0].toFloat();val y=cy+out[1].toFloat()
+        if(x<4*dp||x>c.width-4*dp||y<0||y>c.height)return
+        val isArea=mode==0
+        val amber=mode==2
+        val pin=mode==3
+        val size=if(isArea)10.3f else 12.2f
+        paint.textSize=dp*size
+        val s=name.removePrefix("Gunung ").take(28)
+        val w=paint.measureText(s)+dp*15
+        val gap=if(isArea)0f else dp*9
+        val box=RectF(x-w/2,y-gap-17*dp,x+w/2,y-gap+5*dp)
+        if(taken.any {RectF.intersects(it,box)})return
+        if(box.left<0||box.right>c.width)return
+        taken.add(box)
+        paint.style=Paint.Style.FILL
+        if(!isArea) {
+            paint.color=0xe6122328.toInt()
+            c.drawRoundRect(box,dp*6,dp*6,paint)
+            paint.color=0xff082027.toInt();c.drawCircle(x,y,6*dp,paint)
+            paint.color=if(pin)0xff9feef4.toInt() else if(amber)0xffffaa68.toInt() else 0xffdffb8a.toInt()
+            c.drawCircle(x,y,4*dp,paint)
+            box.bottom+=12*dp
+        }else {
+            paint.style=Paint.Style.STROKE
+            paint.strokeWidth=2.8f*dp;paint.color=0xca142b29.toInt()
+            c.drawText(s,x,y-gap-2*dp,paint)
+            paint.style=Paint.Style.FILL
+        }
+        paint.color=if(isArea)0xffecf3ef.toInt() else -1
+        c.drawText(s,x,y-gap-2*dp,paint)
+    }
+    if(cam.level<1.23)caption(Geo(-2.8,118.0),"Indonesia",1)
+    if(cam.level>=4.7)for(p in pins.take(120))caption(p.at,p.name,3)
+    if(cam.level>=2.2)for(t in atlas.areas.sortedBy {distance(it.center,cam.center)})
+        caption(t.center,t.name,if(t.contains(cam.center) && cam.level>6)2 else 1)
+    if(cam.level in 1.23..5.6)for((name,p) in islands)caption(p,name,0)
+}
+
+/** Touch and camera updates never wait on asset decoding. At most one preview
+ * is in flight. Cancel a pending sharp frame when a gesture supersedes it. */
+@Composable
+internal fun OrbitView(control:OrbitControl,atlas:EarthAtlas,path:List<Geo>,pins:List<Pin>,
+                       labels:Boolean,player:RoutePlayer?,openPin:(Geo)->Unit) {
+    var image by remember { mutableStateOf<OrbitImage?>(null) }
+    val store=repo
+    val scale=LocalDensity.current.density
+    val names=rememberUpdatedState(labels)
+    val small=Runtime.getRuntime().maxMemory()<230L*1024*1024
+    val pinPress=rememberUpdatedState(openPin)
+    val explore=rememberUpdatedState {
+        if (player!=null && player.following) {
+            control.focus(player.head.value.at)
+            player.freeCamera()
+        }
+    }
+    val cursor=remember { DoubleArray(2) }
+    val overscan=player!=null
+    LaunchedEffect(atlas,path,pins,control,scale,overscan) {
+        val work=OrbitRaster()
+        var sharp:Job?=null
+        fun current()=OrbitViewFrame(control.pose,control.size,names.value)
+        suspend fun draw(f:OrbitViewFrame,fast:Boolean)=withContext(Dispatchers.Default){
+            // In a tour keep a small overscan margin. Individual display frames
+            // can follow the cursor without decoding a new globe at 60/120 Hz.
+            val short=min(f.size.width,f.size.height)
+            val pad=if(overscan && f.pose.level>=6) (short*.087).toInt() else 0
+            val eye=if(pad==0) f.pose else f.pose.copy(level=f.pose.level-log2(1.0+pad*2.0/short))
+            val w=f.size.width+2*pad
+            val sz=orbitSize(w,f.size.height+2*pad,fast,small)
+            val argb=work.pixels(atlas,eye,sz,fast){ensureActive()}
+            val shaded=if(fast || eye.level<6.5)false else try {
+                store.terrain?.let { t->shadeOrbit(argb,sz,eye,t,atlas.areas){ensureActive()} }==true
+            } catch(e:CancellationException){throw e} catch(_:Exception){false}
+            val bmp=createBitmap(sz.width,sz.height)
+            bmp.setPixels(argb,0,sz.width,0,0,sz.width,sz.height)
+            decorateGlobe(bmp,atlas,eye,scale*sz.width/w,f.names,path,pins){ensureActive()}
+            OrbitImage(bmp.asImageBitmap(),f.pose,pad,shaded)
+        }
+        try {
+            snapshotFlow { current() }.filter { it.size.width>0 && it.size.height>0 }.conflate().collect { f->
+                sharp?.cancelAndJoin()
+                control.sharp=false
+                val preview=draw(f,true)
+                image=preview
+                control.drawn=preview.pose
+                control.shaded=false
+                control.failed=false
+                sharp=launch {
+                    delay(105)
+                    if(current()!=f)return@launch
+                    val result=draw(f,false)
+                    if(current()==f) {
+                        image=result
+                        control.drawn=f.pose
+                        control.shaded=result.shaded
+                        control.sharp=true
+                    }
+                }
+            }
+        } catch (e:CancellationException){throw e}
+        catch (_:Exception) {control.failed=true}
+    }
+    Canvas(Modifier.fillMaxSize().semantics {
+        stateDescription=when {
+            control.failed -> "Citra tidak tersedia"
+            control.sharp && control.pose==control.drawn -> "Citra siap"
+            else -> "Menyesuaikan tampilan"
+        }
+    }.onSizeChanged {control.size=it}
+        .pointerInput(control,atlas){
+            detectTapGestures(onLongPress={p->control.hit(p.x,p.y)?.let(pinPress.value)},
+                onDoubleTap={p->control.hit(p.x,p.y)?.let { at->
+                    control.fly(control.pose.fit(at,control.pose.level+1.7),450)
+                }},onTap={p->
+                    val point=control.hit(p.x,p.y)?:return@detectTapGestures
+                    val eye=control.drawn?:return@detectTapGestures
+                    val pick=if(eye.level<2.2||!names.value)null else atlas.areas.minByOrNull {distance(it.center,point)}
+                        ?.takeIf {distance(it.center,point)<eye.metres(control.short)*scale*24}
+                    if(pick!=null)control.fly(control.destination(pick.center),920)
+                    else if(eye.level<1.35 && distance(point,Geo(-2.8,118.0))<eye.metres(control.short)*scale*28)
+                        control.fly(indonesiaCamera(),780)
+                    else control.fly(eye.fit(point,eye.level),345)
+                })
+        }.orbitMotion(control,explore),contentDescription="Globe interaktif") {
+        val frame=image
+        val subject=frame?.pose?:OrbitCamera()
+        val r=subject.radius(size.minDimension.toDouble()).toFloat()
+        drawRect(Brush.verticalGradient(listOf(Color(0xff071620),Color(0xff030a13))))
+        if(r<size.maxDimension){
+            for(i in 1..142) {
+                val x=(i*3179%701)/701f*size.width
+                val y=(i*i*1427%1301)/1301f*size.height
+                drawCircle(Color.White.copy(alpha=.14f+(i%5)*.048f),(.35f+i%3*.19f)*density,Offset(x,y))
+            }
+            drawCircle(Brush.radialGradient(.0f to Color.Transparent,.90f to Color.Transparent,
+                .916f to Color(0x654ccaff),1f to Color.Transparent,radius=r*1.095f),r*1.095f)
+        }
+        val moving=player?.head?.value?.at
+        val visible=moving!=null && OrbitProjection(subject,size.minDimension.toDouble()).locate(moving,cursor)
+        val follow=visible && player?.following==true
+        var shift=Offset.Zero
+        if(frame!=null) {
+            val pad=frame.pad
+            if(follow && pad>0 && abs(cursor[0])<=pad && abs(cursor[1])<=pad) {
+                shift=Offset(-cursor[0].toFloat(),-cursor[1].toFloat())
+            }
+            withTransform({
+                translate(shift.x-pad,shift.y-pad)
+            }) {
+                drawImage(frame.picture,dstSize=IntSize(size.width.roundToInt()+2*pad,size.height.roundToInt()+2*pad),
+                    filterQuality=FilterQuality.Low)
+            }
+        }
+        if(visible) {
+            val marker=center+shift+Offset(cursor[0].toFloat(),cursor[1].toFloat())
+            drawCircle(Color(0xa5252030),11*density,marker)
+            drawCircle(Color.White,9*density,marker)
+            drawCircle(Color(0xff0960ba),6.5f*density,marker)
+            drawCircle(Color.White,2.1f*density,marker)
+        }
+        if(subject.level>=3.8 && !follow) {
+            val line=1.35f*density
+            for(i in 0..3) {
+                val dx=cos(i*PI/2).toFloat()*density
+                val dy=sin(i*PI/2).toFloat()*density
+                val from=center+Offset(4*dx,4*dy)
+                val to=center+Offset(11*dx,11*dy)
+                drawLine(Color.Black.copy(.55f),from,to,line*2.4f)
+                drawLine(Color.White,from,to,line)
+            }
+        }
+    }
+}

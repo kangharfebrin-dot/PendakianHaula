@@ -213,7 +213,7 @@ internal fun iconTone(v: ImageVector): TrailTone? = when (v.name.substringAfterL
     else -> null
 }
 
-private fun metricTone(key: String): TrailTone? = when (key) {
+internal fun metricTone(key: String): TrailTone? = when (key) {
     "Naik","Tertinggi","Tanjakan","Menanjak","Naik tersisa","Sudah naik","Lereng lokal","Lereng" -> TrailTone.Climb
     "Turun","Terendah","Turunan","Air","Menurun","Turun tersisa","Akurasi","Kecepatan","Disaring" -> TrailTone.Water
     "Waktu","Durasi","Bergerak","Jeda","Waktu aktif","ETA","Tiba","Kembali","Mulai balik","Terbenam","Terbit" -> TrailTone.Time
@@ -275,7 +275,7 @@ fun Action(
         }
     Button(
         click,
-        mod.heightIn(min = 50.dp),
+        mod.heightIn(min = if (LocalLibrary.current.profile.field.gloves) 60.dp else 50.dp),
         enabled,
         shape = small,
         colors = ButtonDefaults.buttonColors(containerColor = bg, contentColor = fg),
@@ -490,6 +490,20 @@ fun CheckRow(label: String, on: Boolean, desc: String = "", change: (Boolean) ->
         Column(Modifier.weight(1f)) {
             Txt(label, 13, if (on) accent else ink, FontWeight.SemiBold)
             if (desc.isNotEmpty()) Sub(desc)
+        }
+    }
+}
+
+@Composable
+internal fun InlineChoices(labels: List<String>, selected:Int, change:(Int)->Unit) {
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+        labels.forEachIndexed {i,label->
+            val active=selected==i
+            Box(Modifier.weight(1f).clip(round).background(if (active) accent else soft)
+                .clickable {change(i)}.heightIn(min=48.dp).padding(horizontal=4.dp,vertical=7.dp),
+                contentAlignment=Alignment.Center) {
+                Txt(label,12,if (active) MaterialTheme.colorScheme.onPrimary else ink,bold,align=TextAlign.Center)
+            }
         }
     }
 }

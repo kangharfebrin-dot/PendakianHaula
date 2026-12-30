@@ -47,11 +47,12 @@ internal fun PeakRadar(at: Geo) {
             Cap("Puncak pilihan")
             Item(active.peak.name, headingText(active.bearing) + "  •  " + meters(active.peak.at.ele),
                 I.Terrain, km(active.range)) { v.push(Screen.PEAK, active.peak.key) }
+            SkylinePanel(at,matches.take(12),active)
             Action("Tampilkan di peta", I.Map,alt = true) {
                 v.push(Screen.MAP, extra = active.peak.name, at = active.peak.at)
             }
         }
-        Sub("Utara di atas. Garis menunjukkan arah HP bila tersedia. Titik dipilih berdasarkan koordinat, tanpa pemeriksaan pandangan atau akses.")
+        Sub("Utara di atas. Garis menunjukkan arah HP bila tersedia. Titik dipilih berdasarkan koordinat. Analisis punggungan tidak menilai akses, vegetasi atau cuaca.")
     }
     Panel {
         Field("Cari puncak sekitar",q) { q = it; limit = 12 }

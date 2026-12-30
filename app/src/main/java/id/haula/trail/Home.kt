@@ -38,6 +38,14 @@ fun Home() {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Brand()
+            Spacer(Modifier.weight(1f))
+            Row(Modifier.clip(pill).background(soft).clickable { v.push(Screen.FINDER) }
+                .heightIn(min=44.dp).padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically,
+                horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                Ic(I.Search,accent,18)
+                Txt("Cari fitur",12,accent,bold,lines=1)
+            }
+            Spacer(Modifier.width(7.dp))
             Glyph(I.Settings, "Pengaturan", card) { v.push(Screen.SETTINGS) }
         }
         Box(Modifier.fillMaxWidth().heightIn(min = 247.dp).clip(jumbo).background(Deep)) {
@@ -123,10 +131,38 @@ fun Home() {
                     }
                 }
         }
+        HomeShortcuts()
         Panel {
             Item("Darurat", "Koordinat, identitas dan senter SOS", I.HealthAndSafety) { v.push(Screen.SAFETY) }
             Item("Alat lapangan", "Kompas, puncak, matahari dan sensor", I.Explore) { v.push(Screen.FIELD, at = v.mapCenter) }
+            if ("E01" !in data.profile.shortcuts) Item("Jelajahi Bumi","Globe, citra gunung dan jalur GPX",I.Public) {v.push(Screen.EARTH_VIEW)}
             CareSummary()
+        }
+        val pending=data.plans.filter { !it.template && it.contactAt>0L && !it.contactDone }.sortedBy { it.contactAt }
+        if (pending.isNotEmpty()) {
+            Section("Memberi kabar")
+            pending.take(3).forEach { plan->
+                Panel {
+                    Item(plan.name,"Buka kartu untuk kontak",I.ContactPhone) { v.push(Screen.PLAN,plan.id) }
+                    ContactStatus(plan)
+                }
+            }
+        }
+        if (current!=null) {
+            val live by db.live.collectAsStateWithLifecycle()
+            Panel {
+                Item(if (recorder) "Perjalanan sekarang" else "Periksa sebelum melanjutkan",
+                    if (recorder) live.status+" • "+km(current.length)+" • "+clock(current.activeTime)
+                    else "Lihat titik tersimpan dan salinan jejak",I.Navigation) { v.root(Screen.TRACK) }
+                if (recorder && (live.offRoute || live.insight.recovering))
+                    Item("Periksa arah","Posisi terakhir dan GPX",I.Explore) { v.push(Screen.ORIENT) }
+            }
+        } else h.maxByOrNull { it.end }?.takeIf { now()-it.end in 0..172800000L && (it.journal.isBlank() || it.rating==0) }?.let { last->
+            Panel {
+                Item("Setelah pendakian",last.name+" • lengkapi jurnal dan periksa stok",I.AutoStories) {
+                    v.push(Screen.JOURNAL,last.id)
+                }
+            }
         }
         if (current == null && next != null && pack != null) {
             Section("Persiapan terdekat", "Checklist") { v.push(Screen.PACK, next.id) }
@@ -180,7 +216,7 @@ fun PeaksPage() {
     val data = lib
     var text by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableIntStateOf(0) }
-    var mode by rememberSaveable { mutableIntStateOf(0) }
+    var mode by rememberSaveable { mutableIntStateOf(if (v.dest.tool=="B05") 2 else 0) }
     val visited =
         remember(data.hikes) { data.history.filter { it.reached }.map { it.peakKey }.toSet() }
     val peaks =
@@ -203,7 +239,8 @@ fun PeaksPage() {
                 return@Column
             }
             if (mode == 2) {
-                FindCoordinates()
+                Column(Modifier.fillMaxWidth().weight(1f).imePadding().verticalScroll(rememberScrollState())
+                    .padding(bottom=20.dp),verticalArrangement=gap) { FindCoordinates() }
                 return@Column
             }
             Field("Cari gunung, wilayah atau jalur", text) { text = it }
@@ -270,6 +307,7 @@ fun PeakPage(key: String) {
         }
         Action("Rencanakan pendakian", I.Add) { v.push(Screen.EDIT_PLAN, extra = "peak:" + p.key) }
         Action("Lihat di peta", I.Map, alt = true) { v.push(Screen.MAP, extra = p.name, at = p.at) }
+        Action("Lihat di Bumi",I.Public,alt=true) {v.push(Screen.EARTH_VIEW,extra="dekat",at=p.at)}
         Action("Tinjau medan 3D", I.Terrain, alt = true) {
             v.push(Screen.TERRAIN, extra = p.name, at = p.at)
         }

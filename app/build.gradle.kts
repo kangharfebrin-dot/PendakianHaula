@@ -35,8 +35,8 @@ android {
         applicationId = "id.haula.trail"
         minSdk = 28
         targetSdk = 36
-        versionCode = 12
-        versionName = "3.4.0"
+        versionCode = 15
+        versionName = "4.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
     }
@@ -75,7 +75,7 @@ ksp { arg("room.schemaLocation", file("schemas").absolutePath) }
 
 if (providers.gradleProperty("fullMapTest").orNull == "true") {
     tasks.withType<Test>().configureEach {
-        inputs.files("src/compact/assets/indonesia.map", "src/main/assets/terrain.bin", "../mapdata/indonesia.map", "../mapdata/terrain-v1.bin", "../mapdata/trail-terrain.bin", "../mapdata/trail-mask.bin", "../scripts/detail.tsv")
+        inputs.files("src/main/assets/earth.bin", "../scripts/earth-scenes.json", "../mapdata/skadi", "../scripts/skadi.sha256", "src/main/assets/corridors.bin", "src/compact/assets/indonesia.map", "src/main/assets/terrain.bin", "../mapdata/indonesia.map", "../mapdata/terrain-v1.bin", "../mapdata/trail-terrain.bin", "../mapdata/trail-mask.bin", "../scripts/detail.tsv")
     }
 }
 
@@ -108,10 +108,13 @@ val verifyOfflineAssets by tasks.registering {
             name to digest
         }
         val terrain = common.resolve("terrain.bin")
-        check(nationalMap.length() + terrain.length() < 94_000_000L) {
+        val corridors = common.resolve("corridors.bin")
+        check(nationalMap.length() + terrain.length() + corridors.length() < 94_000_000L) {
             "Peta dan medan terlalu besar untuk APK 100 MB."
         }
-        for (file in listOf(nationalMap, terrain)) {
+        val atlas = common.resolve("earth.bin")
+        check(atlas.length() in 1_000_000L..2_500_000L) { "Atlas Bumi tidak lengkap atau melebihi anggaran ukuran." }
+        for (file in listOf(nationalMap, terrain, corridors, atlas)) {
             val sha = MessageDigest.getInstance("SHA-256")
             file.inputStream().use { input ->
                 val buffer = ByteArray(1024 * 1024)

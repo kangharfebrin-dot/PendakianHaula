@@ -137,6 +137,7 @@ fun RouteEditor(d: Destination) {
     val peaks by db.peaks.collectAsStateWithLifecycle()
     var sketch by remember { mutableStateOf(v.draft) }
     var editing by rememberSaveable { mutableIntStateOf(-1) }
+    var lens by rememberSaveable { mutableStateOf(false) }
     var name by rememberSaveable { mutableStateOf(false) }
     var profile by rememberSaveable { mutableStateOf(false) }
     var map by remember { mutableStateOf<HaulaMap?>(null) }
@@ -164,13 +165,27 @@ fun RouteEditor(d: Destination) {
     }
     BackHandler { leave() }
     val points = sketch.points
+    var snap by rememberSaveable { mutableStateOf(false) }
+    val useNetwork = name && snap && points.size in 2..24
+    val preview by produceState<Result<List<Geo>>?>(null,useNetwork,points) {
+        value = null
+        if (useNetwork) value = runCatching {
+            val graph = db.ctx.assets.walkGraph(points,true)
+            withContext(Dispatchers.Default) {
+                graph.trace(points) { ensureActive() } ?: error("Tidak ada sambungan")
+            }
+        }
+    }
+    val projected = preview?.getOrNull().takeIf { useNetwork }
+    LaunchedEffect(projected) { if (projected!=null) map?.fit(projected) }
     fun save(title: String) {
+        val path = if (useNetwork) projected ?: return else points
         v.runTask("Menyimpan sketsa") {
             val anchors = withContext(Dispatchers.IO) {
-                points.map { p -> estimatedPoint(p) { ensureActive(); db.terrain?.elevation(it) } }
+                path.map { p -> estimatedPoint(p) { ensureActive(); db.terrain?.elevation(it) } }
             }
             val trail = Trail(title, anchors,
-                note = "Sketsa manual. Garis lurus antartitik belum diverifikasi di lapangan.")
+                note = if (useNetwork) "Sketsa pada setapak peta. Periksa akses dan kondisi lapangan." else "Sketsa manual. Garis lurus antartitik belum diverifikasi di lapangan.")
             db.save(trail)
             update(Sketch())
             v.replace(Screen.ROUTE, trail.id)
@@ -206,10 +221,21 @@ fun RouteEditor(d: Destination) {
             Column(modifier.background(card).verticalScroll(rememberScrollState()).padding(15.dp),
                 verticalArrangement = gap) {
                 Field("Nama sketsa", title) { title = it }
-                Sub("Garis lurus antartitik. Sketsa disimpan sebagai jalur baru.")
+                if (points.size<=24) SwitchRow("Ikuti setapak peta",snap,
+                    "Cari sambungan hingga 18 m dari tiap titik. Hasil menjadi jalur baru.") { snap=it }
+                else Sub("Maksimal 24 titik untuk pencarian setapak.")
+                when {
+                    !useNetwork -> Sub("Garis lurus antartitik. Sketsa disimpan sebagai jalur baru.")
+                    preview==null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                    projected==null -> Note("Setapak tidak tersambung atau area terlalu luas. Coba titik lebih dekat. Tidak ada garis pengganti.",true)
+                    else -> {
+                        val length=remember(projected){projected.stats().distance}
+                        Sub("${projected.size} titik • ${trailDistance(length)} mengikuti peta. Periksa arah, aturan akses dan kondisi.")
+                    }
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = gap) {
                     Action("Batal", mod = Modifier.weight(1f), alt = true) { name = false }
-                    Action("Simpan", I.Check, Modifier.weight(1.25f), enabled = title.isNotBlank() && points.size >= 2) {
+                    Action("Simpan", I.Check, Modifier.weight(1.25f), enabled = title.isNotBlank() && points.size >= 2 && (!useNetwork || projected!=null)) {
                         save(title.trim())
                     }
                 }
@@ -219,15 +245,34 @@ fun RouteEditor(d: Destination) {
     val drawMap: @Composable (Modifier) -> Unit = { modifier ->
         Box(modifier) {
             MapSurface(
-                Scene(data.profile, reference = points, ruler = true, dark = card.luminance() < .45f,
-                    secondary = source?.points.orEmpty(), target = points.getOrNull(editing),
+                Scene(data.profile, reference = projected ?: points, ruler = projected==null, dark = card.luminance() < .45f,
+                    secondary = if (projected!=null) points else source?.points.orEmpty(), target = points.getOrNull(editing),
                     peaks = if (data.profile.showPeaks) peaks else emptyList(),
                     pins = if (data.profile.showPins) data.pins + source?.pins.orEmpty() else emptyList()),
                 Modifier.fillMaxSize(), origin, zoom, fit = points, fitInitially = false,
-                tap = ::add, hold = ::add,
+                tap = ::add, hold = { p ->
+                    val limit=map?.touchRadius(p) ?: 0.0
+                    val hit=points.indices.minByOrNull { distance(points[it],p) }
+                    if (!name && editing<0 && hit!=null && distance(points[hit],p)<=limit) {
+                        editing=hit
+                        map?.move(points[hit])
+                    } else add(p)
+                },
                 ready = { map = it },
             )
-            Box(Modifier.align(Alignment.Center)) { RulerTarget() }
+            val editingPoint=editing in points.indices
+            Box(Modifier.align(Alignment.Center)) {
+                RulerTarget()
+            }
+            DisposableEffect(map,editingPoint,lens) {
+                val view = map
+                view?.magnify = editingPoint && lens
+                onDispose { view?.magnify = false }
+            }
+            if (editingPoint) Box(Modifier.align(Alignment.TopStart).padding(10.dp)) {
+                Glyph(I.Search,if (lens) "Matikan pembesar" else "Pembesar titik",
+                    if (lens) accent else card,if (lens) MaterialTheme.colorScheme.onPrimary else accent) { lens=!lens }
+            }
             if (!name && editing<0 && points.isNotEmpty()) Box(Modifier.align(Alignment.TopStart).padding(10.dp)) {
                 Glyph(I.Edit,"Sunting titik sketsa",card) {
                     val at = map?.centerPoint ?: origin

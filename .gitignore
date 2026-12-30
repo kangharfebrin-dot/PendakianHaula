@@ -16,6 +16,8 @@ out/
 *.hgt
 *.iml
 app/src/main/assets/terrain.bin
+app/src/main/assets/corridors.bin
+app/src/main/assets/corridors.bin.tmp
 app/src/main/assets/peaks.tsv
 app/src/main/assets/spots.tsv
 app/src/main/assets/indonesia.map

@@ -97,3 +97,58 @@ internal fun AlongRoutePanel(trail: Trail) {
         if (limit < results.size) Link("Lihat lainnya • ${results.size - limit} lokasi") { limit += 12 }
     }
 }
+
+private data class WaterReview(val sources:Int,val gaps:List<WaterSpan>,val legs:Int,val notes:List<Pin>,val omitted:Int)
+
+@Composable
+internal fun WaterPanel(trail: Trail) {
+    val v=hub
+    val db=repo
+    val personal=lib.pins
+    var open by rememberSaveable(trail.id) { mutableStateOf(v.dest.tool=="N02") }
+    Panel {
+        SwitchRow("Jarak antarpenanda air",open,"Cari ruas panjang tanpa penanda air pada jalur.") { open=it }
+        if (!open) return@Panel
+        val state by produceState<Result<WaterReview>?>(null,trail,personal) {
+            value=withContext(Dispatchers.Default) {
+                runCatching {
+                    val route=RouteIndex(trail.points) { ensureActive() }
+                    val water=waterMarks(personal+trail.pins+db.places.all)
+                    val hits=nearRoute(trail.points,water.available,50.0,repeated=true) { ensureActive() }
+                    val skipped=if (water.omitted.isEmpty()) emptyList() else
+                        nearRoute(trail.points,water.omitted,50.0) { ensureActive() }
+                    val notes=(hits+skipped).sortedBy { it.along }.map {it.pin}
+                        .filter { it.visits.isNotEmpty() }.distinctBy { it.id }
+                    WaterReview(hits.size,waterGaps(route,hits),route.segments,notes,skipped.size)
+                }
+            }
+        }
+        val review=state?.getOrNull()
+        if (review==null) {
+            if (state==null) LinearProgressIndicator(Modifier.fillMaxWidth())
+            else Sub("Data di sekitar jalur belum dapat dibaca.",color=warn)
+            return@Panel
+        }
+        Sub("${review.sources} perpotongan dengan radius 50 m dari penanda air pribadi, GPX dan peta. Awal dan akhir segmen ikut menjadi batas hitung.")
+        if (review.legs>1) Sub("Tiap segmen dihitung terpisah. Jarak celah tidak diketahui.",color=warn)
+        Note("Penanda hanya menunjukkan lokasi di peta. Akses, ketersediaan dan mutu air belum diketahui. Periksa ke pengelola.",true)
+        if (review.omitted>0) Sub("${review.omitted} titik kering atau tertutup dikeluarkan dari hitungan.",color=warn)
+        var limit by rememberSaveable { mutableIntStateOf(6) }
+        review.notes.take(limit).forEach { pin->
+            pin.lastVisit()?.let { visit->
+                Item(pin.name,"${visit.status} • ${dateText(visit.date)}",I.WaterDrop) {
+                    if (personal.any {it.id==pin.id}) v.push(Screen.PIN,pin.id)
+                    else v.push(Screen.MAP,trail.id,pin.name,pin.at)
+                }
+            }
+        }
+        if (review.notes.size>limit) Link("Lihat pengecekan lainnya") {limit+=10}
+        Cap("Ruas terpanjang")
+        review.gaps.take(5).forEach { gap ->
+            Item(trailDistance(gap.meters),"Segmen ${gap.start.segment+1} • "+
+                km(gap.start.along)+" – "+km(gap.end.along)+" dari awal",I.WaterDrop) {
+                v.push(Screen.EXPLORE,trail.id,extra=gap.start.index.toString())
+            }
+        }
+    }
+}

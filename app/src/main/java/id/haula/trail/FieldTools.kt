@@ -37,6 +37,7 @@ fun daylight(at: Geo, date: LocalDate, zone: ZoneId = ZoneId.systemDefault(), ze
 }
 
 fun remainingBattery(h: Hike, battery: Int): String {
+    if (h.powerReset) return "Estimasi daya ditahan sejak pengisian."
     val drop = h.startBattery - battery
     if (drop < 2 || h.activeTime < 600000 || battery !in 1..100)
         return "Estimasi daya menunggu 10 menit aktif dan penurunan 2%."
@@ -238,7 +239,7 @@ object MslAltitude {
     }
 }
 
-private fun Context.ensureAlertChannel(): NotificationManager =
+internal fun Context.ensureAlertChannel(): NotificationManager =
     getSystemService(NotificationManager::class.java).also { nm ->
         nm.createNotificationChannel(
             NotificationChannel("warning", "Peringatan jalur", NotificationManager.IMPORTANCE_HIGH)
@@ -328,11 +329,12 @@ suspend fun handleBootRecovery(ctx: Context): Boolean {
 
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        if (intent?.action != "TURN_ALARM") return
+        val contact=intent?.action==CONTACT_DUE
+        if (!contact && intent?.action != "TURN_ALARM") return
         val pending = goAsync()
         CoroutineScope(Dispatchers.Main.immediate).launch {
             try {
-                handleTurnAlarm(context.applicationContext)
+                if (contact) checkContact(context.applicationContext) else handleTurnAlarm(context.applicationContext)
             } finally {
                 pending?.finish()
             }
@@ -348,6 +350,7 @@ class BootReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.Main.immediate).launch {
             try {
                 handleBootRecovery(context.applicationContext)
+                checkContact(context.applicationContext)
             } finally {
                 pending?.finish()
             }

@@ -281,6 +281,7 @@ fun Diagnostics() {
                         }
                     else live = false
                 }
+                if (!live) CalibrationHistory(lib.profile)
                 if (live) {
                     val report = signal.sky
                     val ttff = signal.firstFixMs
@@ -318,6 +319,7 @@ fun Diagnostics() {
                     }
                 }
             }
+            PerformancePanel()
             Panel {
                 Cap("Sensor di perangkat")
                 listOf(

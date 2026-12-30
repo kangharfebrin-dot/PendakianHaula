@@ -1,4 +1,55 @@
-# Haula 3.4.0 • kode 12
+# Haula 4.1.0 • kode 15
+
+[Panduan dan cakupan](docs/tracking/haula-4.1.0.md) · [Katalog interaktif](docs/tracking/katalog.html) · [Riset dan lisensi](docs/tracking/RISET.md)
+
+**99,743 MB** (99.743.247 byte). Bertambah 2.482.238 byte (2,55%) dari 4.0.0 kode 14 (97.261.009 byte). Tersisa 256.753 byte sebelum batas 100 MB desimal. Identitas paket `id.haula.trail`, sertifikat penandatangan dan daftar izin cocok dengan 4.0.0. Manifest tidak meminta `android.permission.INTERNET`. Tidak diperlukan berkas tambahan untuk menggunakan peta, citra, suara atau medan.
+
+SHA-256 untuk `out/Haula.apk`
+
+`a8d271b6cc7c30a235a493ef6b90719a9606b4aee54e1d67e9746e48d381401a`
+
+**264 dari 264 pengujian komputer lulus** dalam 41 kelompok tanpa uji dilewati. Android Lint mencatat 0 kesalahan dan 30 peringatan.
+
+- Seluruh 167 aset isi aplikasi dari APK 4.0.0 memiliki panjang dan SHA-256 yang sama. Tambahan satu arsip `earth.bin` sebesar 2.400.257 byte. Pengukuran memakai APK bertanda tangan, termasuk data dan kode dalam satu paket.
+- `node scripts/verify-earth.mjs` memeriksa batas geografis dan ukuran 62 gambar JPEG. Pengolahan ulang 70 rekaman sumber untuk 53 area dan pengemasan JPEG dari cache lokal cocok per byte. SHA-256 atlas `ca824a4dcf5f5fec9e6a8bce09e13e57b0db3a699c7b0b74fdbb587157398cc5`.
+- Pemeriksaan arsip peta setelah dekompresi membandingkan 93.786.558 byte. SHA-256 sama dengan acuan, `6cd421d5fb6632b5ab67a3e244d128de8f07709ce7ed1dd02d150e8508935e80`. Pemeriksaan isi jalur mencatat 548.676 garis, 7.577.795 verteks dan 602.554 titik lokasi.
+- Pengujian logika dan layar Android API 34 di komputer memakai data simulasi. Skenario mencakup proyeksi dan rotasi, sentuhan, foto pada 2D dan 3D, relief tanpa foto, jeda GPX, tur lepas dan ikuti, pemeriksaan persiapan, pergantian jalur, favorit dan GPS. Galeri lokal menyimpan 112 pratinjau.
+- Pengujian layar memakai varian debug. APK rilis diperiksa sebagai berkas. Belum ada instalasi, pemutakhiran dengan data pengguna atau pengujian langsung pada Motorola. Kelancaran saat bergerak, GPS di bawah vegetasi, baterai, suhu dan perekaman jangka panjang saat layar mati masih perlu diuji di lapangan.
+
+## Riwayat Haula 4.0.0 • kode 14
+
+[Petunjuk 4.0.0](docs/tracking/haula-4.0.0.md) · [Katalog interaktif](docs/tracking/katalog.html) · [Riset dan lisensi](docs/tracking/RISET.md)
+
+**97,261 MB** (97.261.009 byte). Naik 114.688 byte (0,118%) dari 3.5.0 kode 13 (97.146.321 byte). Sisa ruang terhadap batas 100.000.000 byte sebesar 2.738.991 byte.
+
+**233 dari 233 pengujian komputer lulus** dalam 36 kelompok tanpa uji dilewati. Android Lint mencatat 0 kesalahan dan 32 peringatan.
+
+## Perubahan 4.0.0
+
+- **Navigasi** menampilkan simpang, pemeriksaan GPX dan pilihan mengikuti setapak saat menyimpan sketsa. Pengguna dapat beralih ke GPX jalur keluar tanpa mengubah rencana utama atau membuat rekaman baru.
+- **Medan** mendukung dua tampilan dengan indikator yang sama, kamera terbang, sudut mata, kontur, potongan melintang, simulasi cahaya dan perkiraan penghalang arah puncak.
+- **Rekaman** memisahkan posisi terkini, titik andal dan titik sesuai jalur. Ada pengingat lokal, latihan, QR dengan pilihan isi dan salinan darurat. Aplikasi tidak mengirim pesan atau lokasi otomatis.
+- **Persiapan dan riwayat** menghubungkan alat, regu, stok, berat sisa, jurnal, waktu tiap ruas dan peta frekuensi. Grafik perbandingan memanfaatkan kembali garis yang sama saat beralih antara jarak dan persentase. **Cari fitur** memuat 121 pintasan, termasuk 48 pintasan lama dan 73 kode pengembangan yang dapat membuka alat bersama.
+
+Identitas paket `id.haula.trail`, sertifikat penandatangan dan daftar izin cocok dengan APK 3.5.0. Izin `android.permission.INTERNET` tidak diminta. Tidak ada pustaka atau data peta tambahan yang perlu dipasang.
+
+Tidak ada pemasangan atau pengujian fisik 4.0.0 di Motorola. Perlu pengukuran lapangan untuk GPS di vegetasi rapat, waktu kunci satelit, ketepatan arah dan simpang, getaran, akurasi bayangan, frame rate dan suhu saat memutar dua peta, daya sepanjang hari, pengingat Android saat layar mati, mulai ulang perangkat, serta pemulihan setelah kehabisan daya. Pemindaian QR dengan kamera eksternal dan pembaruan langsung pada HP yang menyimpan arsip pengguna belum diuji.
+
+[Periksa hasil dan bukti rilis](VERIFIKASI.md).
+
+---
+
+# Haula 3.5.0 • kode 13
+
+[Petunjuk per fitur](docs/tracking/peta-gps-3.5.0.md) · [Katalog](RENCANA-FITUR.md) · [Riset dan lisensi](docs/tracking/RISET.md)
+
+**97,146 MB** (97.146.321 byte). Turun 44.990 byte (0,046%) dari 3.4.0 kode 12 (97.191.311 byte).
+
+**192 dari 192 uji komputer lulus** dalam 30 kelompok, tanpa uji yang dilewati. Android Lint mencatat 0 kesalahan dan 32 peringatan. Simulasi komputer memakai data buatan dan peta nasional. Belum ada pemasangan 3.5.0 atau pengujian fisik di Motorola. GPS di bawah vegetasi, penguncian layar, pemulihan setelah boot, kelancaran dan penggunaan daya selama perjalanan masih perlu diukur.
+
+Pencarian 48 pintasan terhubung ke alur yang sudah ada. Perubahan utama mencakup simulasi medan 3D, kerapatan elevasi, jadwal bermalam, dua jejak, zona privasi, pengukuran GPS dan daya. Tidak ada dependensi baru, perubahan skema Room atau izin jaringan. [Hasil dan batas pemeriksaan](VERIFIKASI.md).
+
+# Arsip Haula 3.4.0 • kode 12
 
 [Perubahan per fitur](docs/tracking/peta-gps-3.4.0.md)
 

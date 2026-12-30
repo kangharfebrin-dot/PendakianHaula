@@ -145,6 +145,8 @@ fun Prepare(d: Destination) {
                 plan = p?.id.orEmpty(),
                 trail = if (follow) t?.id.orEmpty() else "",
                 peakKey = p?.peakKey.orEmpty(),
+                escapeTrail=p?.escapeTrail.orEmpty(),
+                plannedMinutes=p?.plannedMinutes ?: 0L,
                 mode = mode,
                 autoPause = auto,
                 packed = kit?.rows?.mapNotNull { it.snapshot() }.orEmpty(),
@@ -278,6 +280,7 @@ fun Prepare(d: Destination) {
                 v.push(Screen.DEVICE)
             }
         }
+        Departure(p,t.takeIf { follow },kit,turnAt)
         Note(
             "Rekaman tetap berjalan saat layar mati. Tunggu posisi akurat sebelum berjalan. Simpan peta dan alat navigasi cadangan."
         )
@@ -304,12 +307,14 @@ fun Prepare(d: Destination) {
 private fun StopControls(h: Hike, fix: Geo?) {
     val v = hub
     val ctx = LocalContext.current
+    val controls=lib.profile.field
+    val size=if (controls.gloves || controls.rain) 58 else 50
     Row(
         Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (size>50) 5.dp else 10.dp),
     ) {
-        Glyph(I.AddLocationAlt, "Tandai lokasi", soft, accent, 50) {
+        Glyph(I.AddLocationAlt, "Tandai lokasi", soft, accent, size) {
             if (fix != null) v.push(Screen.PIN, at = fix)
             else v.message = "Tunggu posisi GPS yang akurat"
         }
@@ -319,9 +324,15 @@ private fun StopControls(h: Hike, fix: Geo?) {
             Modifier.weight(1f),
             orange = true,
         ) {
-            ctx.trackAction(if (h.paused) "RESUME" else "PAUSE")
+            val command=if (h.paused) "RESUME" else "PAUSE"
+            if (controls.rain) {
+                val label=if (h.paused) "Lanjutkan" else "Jeda"
+                v.ask("$label rekaman?", "Mode hujan aktif. Konfirmasi perubahan rekaman.",label) {
+                    if (v.db.data.current?.let { it.id==h.id && it.paused==h.paused }==true) ctx.trackAction(command)
+                }
+            } else ctx.trackAction(command)
         }
-        Glyph(I.Stop, "Akhiri rekaman", bad.copy(.12f), bad, 50) {
+        Glyph(I.Stop, "Akhiri rekaman", bad.copy(.12f), bad, size) {
             v.ask("Simpan dan akhiri?", h.name + " • " + km(h.length), "Akhiri") {
                 v.touchLocked = false
                 ctx.trackAction("FINISH")
@@ -336,7 +347,7 @@ private fun StopControls(h: Hike, fix: Geo?) {
 }
 
 @Composable
-private fun Timing(h: Hike, live: Live) {
+private fun Timing(h: Hike, live: Live, horizontal: Boolean=false) {
     var t by remember(h.last) { mutableLongStateOf(h.activeTime) }
     LaunchedEffect(h.last, h.paused, live.autoStopped) {
         while (!h.paused && !live.autoStopped) {
@@ -350,8 +361,8 @@ private fun Timing(h: Hike, live: Live) {
             live.fix?.estimated == true -> "Elevasi DEM"
             else -> "Elevasi GPS"
         }
-    val order = dashboardOrder(lib.profile.dashboard)
-    Metrics(*order.map { index ->
+    val layout = lib.profile.layoutFor(h.mode)
+    DashboardValues(layout.order.map { index ->
         val label = if (index==2) eleTitle else dashboardLabels[index]
         label to when (index) {
             0 -> km(h.length)
@@ -365,7 +376,7 @@ private fun Timing(h: Hike, live: Live) {
             8 -> if (live.battery<0) "—" else "${live.battery}%"
             else -> live.progress?.takeIf { live.fix!=null }?.let { km(it.total-it.covered) } ?: "—"
         }
-    }.toTypedArray())
+    },layout.format,horizontal)
 }
 
 @Composable
@@ -381,20 +392,44 @@ fun Dashboard(h: Hike) {
     var heading by rememberSaveable { mutableStateOf(false) }
     val safe = currentRecordedPosition(live) && !h.paused
     val gps = live.fix.takeIf { safe }
-    var tab by rememberSaveable { mutableIntStateOf(data.profile.trackingScreen) }
+    var tab by rememberSaveable { mutableIntStateOf(when(v.dest.tool) {
+        "B03","B04" -> 2
+        "P08","H11","H12","H14","H15","H16","H17","H18","H31","H42","H53" -> 1
+        "P03" -> 0
+        else -> data.profile.trackingScreen
+    }) }
     var follow by rememberSaveable { mutableStateOf(true) }
     val trackCamera = rememberMapCamera()
+    var activeMap by remember { mutableStateOf<HaulaMap?>(null) }
+    val controls=data.profile.field
+    val critical=controls.critical && live.battery in 0..data.profile.lowBattery
+    var rainArmed by rememberSaveable(h.id,controls.rain) { mutableStateOf(controls.rain) }
+    LaunchedEffect(rainArmed) {
+        if (rainArmed) { v.touchLocked=true;rainArmed=false }
+    }
     var guides by rememberSaveable { mutableStateOf(true) }
     var rings by rememberSaveable { mutableStateOf(false) }
-    val t = data.trail(h.trail)
+    val t = data.trail(h.navigationId)
     var layers by remember { mutableStateOf(false) }
     val track = if (back.isNotEmpty()) back else t?.points.orEmpty()
+    val candidates=remember(data.hikes,h.trail) {data.history.filter {it.trail==h.trail && it.trail.isNotBlank() && it.returnCount==0 && !it.usingExit}}
+    var partner by rememberSaveable(h.id,controls.partner) {
+        mutableStateOf(if (controls.partner) candidates.firstOrNull()?.id.orEmpty() else "")
+    }
+    val peer=candidates.find {it.id==partner}.takeIf {back.isEmpty() && !h.usingExit}
+    val comparison=partnerMark(peer?.id.orEmpty(),live,h)
     val pin = data.pins.firstOrNull { it.id == h.targetPin }
     val stops by rememberStops(t)
     val match = live.progress.takeIf { safe }
-    val upcoming = if (match != null && back.isEmpty() && !live.offRoute) nextStop(stops,track,match) else null
+    val ahead = remember(stops,track,match,live.offRoute,back.isEmpty()) {
+        if (match != null && back.isEmpty() && !live.offRoute) upcomingStops(stops,track,match) else emptyList()
+    }
+    val upcoming = ahead.firstOrNull()
+    val fork=live.fork.takeIf { safe && !live.offRoute && match!=null && data.profile.field.forks }
+    val focus=if (match==null || live.offRoute || match.alternative!=null) null else
+        listOfNotNull(fork?.along,upcoming?.along).minOrNull()?.minus(match.covered)
     val pos = pin?.at ?: if (live.offRoute) match?.closestPoint else match?.next
-    val routeLabel = if (back.isEmpty()) "GPX" else "jejak pulang"
+    val routeLabel = if (back.isNotEmpty()) "jejak pulang" else if (h.usingExit) "jalur keluar" else "GPX"
     val clipboard = LocalClipboardManager.current
     val warning = !safe || live.offRoute
     val stale = !safe && live.fix != null
@@ -403,11 +438,12 @@ fun Dashboard(h: Hike) {
     DisposableEffect(Unit) {
         onDispose { if (db.data.current == null) v.touchLocked = false }
     }
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val short = maxWidth >= 600.dp && maxHeight < 420.dp
     Column(Modifier.fillMaxSize()) {
         if (!expanded) Column(
-            Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.padding(horizontal = 14.dp, vertical = if (short) 3.dp else 9.dp),
+            verticalArrangement = Arrangement.spacedBy(if (short) 3.dp else 8.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = tight) {
                 Box(Modifier.size(10.dp).background(if (warning) Clay else accent, CircleShape))
@@ -439,7 +475,7 @@ fun Dashboard(h: Hike) {
         }
         if (tab == 0) {
             Box(Modifier.fillMaxWidth().weight(1f)) {
-                val profile = data.profile
+                val profile = if (critical) data.profile.copy(showRelief=false,showContours=false,showPlaces=false,gradient=false) else data.profile
                 val scene =
                     Scene(
                         profile,
@@ -448,6 +484,7 @@ fun Dashboard(h: Hike) {
                         pins = rememberedMapPins(data.pins,t?.pins.orEmpty(),profile,pin?.id),
                         peaks = if (profile.showPeaks) peaks else emptyList(),
                         position = live.fix,
+                        companion=comparison.first?.at,
                         lastKnown = stale,
                         accuracy = live.accuracy.takeIf { safe },
                         target = pin?.at,
@@ -464,7 +501,10 @@ fun Dashboard(h: Hike) {
                     heading = heading,
                     onTurn = { heading = false },
                     camera = trackCamera,
+                    advance = match?.next.takeIf { data.profile.field.lead && !live.offRoute && match?.alternative==null && live.insight.usable },
+                    focusMeters = focus.takeIf { data.profile.field.autoZoom && live.insight.usable },
                     onPan = { follow = false },
+                    ready = { activeMap=it },
                 )
                 Column(Modifier.align(Alignment.CenterStart).padding(12.dp),verticalArrangement=tight) {
                     DirectionButtons(heading) { heading = it }
@@ -474,12 +514,18 @@ fun Dashboard(h: Hike) {
                         Glyph(I.HealthAndSafety,"Darurat",card) { v.push(Screen.SAFETY) }
                     }
                 }
-                Box(Modifier.align(Alignment.BottomEnd).padding(12.dp)) {
+                QuickTools(activeMap,Modifier.align(Alignment.BottomCenter).padding(bottom=32.dp),onMove={follow=false})
+                if (peer!=null && !critical && safe && !live.offRoute) Box(Modifier.align(Alignment.TopStart).padding(start=6.dp,top=65.dp)) {
+                    Tag(comparison.second,white,Color(0xff75219b))
+                }
+                if (critical) Box(Modifier.align(Alignment.TopStart).padding(5.dp)) { Tag("Hemat",Deep,Lime) }
+                Box(Modifier.align(if (controls.hand==1) Alignment.BottomStart else Alignment.BottomEnd).padding(12.dp)) {
                     Glyph(
                         I.MyLocation,
                         "Ikuti posisi",
                         if (follow) Pine else card,
                         if (follow) white else accent,
+                        sz=controls.touchSize,
                     ) {
                         follow = true
                     }
@@ -490,6 +536,17 @@ fun Dashboard(h: Hike) {
                     Box(Modifier.align(Alignment.TopCenter).padding(12.dp)) {
                         Tag("Di luar $routeLabel • " + meters(match?.offset), white, bad)
                     }
+                else if (fork!=null && match!=null && follow) {
+                    Box(Modifier.align(Alignment.TopCenter).padding(top=8.dp)) {
+                        JunctionCard(fork,fork.along-match.covered) {
+                            v.push(Screen.MAP,if (back.isEmpty()) h.navigationId else h.id,"fork",fork.at)
+                        }
+                    }
+                } else if (safe && (live.insight.recovering || match?.alternative!=null)) {
+                    Box(Modifier.align(Alignment.TopCenter).padding(10.dp)) {
+                        Tag(if (live.insight.recovering) live.insight.label(true) else "Dua kemungkinan posisi",white,Deep)
+                    }
+                }
             }
         } else
             Column(
@@ -530,6 +587,12 @@ fun Dashboard(h: Hike) {
                                     "Baterai berkurang ${h.startBattery-live.battery} poin sejak mulai."
                                 )
                             Sub("Target GPS ${live.interval}s • " + remainingBattery(h, live.battery))
+                    SkySelector(h)
+                    if (h.powerLog.isNotEmpty()) {
+                        var showPower by rememberSaveable(h.id) { mutableStateOf(false) }
+                        SwitchRow("Daya menurut sinyal GPS",showPower) { showPower=it }
+                        if (showPower) EnergyPanel(h)
+                    }
                     TurnControl(h.turnAt) { at ->
                         db.updateHike(h.id) {
                             val updated = it.copy(turnAt = at, alerts = it.alerts - "turn")
@@ -537,8 +600,29 @@ fun Dashboard(h: Hike) {
                             updated
                         }
                     }
+                    if (candidates.isNotEmpty() && back.isEmpty() && !h.usingExit) {
+                        Pick("Rekan virtual",peer?.name ?: "Nonaktif",listOf("Nonaktif")+candidates.map {it.name+" • "+dateText(it.started,"d MMM yy")}) {
+                            partner=candidates.getOrNull(it-1)?.id.orEmpty()
+                        }
+                        if (peer!=null) Sub("Cincin ungu • "+comparison.second+". Selisih jarak sejak titik pertama pada waktu berjalan yang sama termasuk jeda. Bukan posisi orang lain.")
+                    }
+                    ExitControl(h)
                     LatestReport(h)
-                    DashboardPicker()
+                    InsightPanel(h,live,safe)
+                    PowerDestination(h,live,track,match)
+                    LiveCheck(h,live)
+                    SupplyLedger(h)
+                    if (match!=null && ahead.isNotEmpty() && !h.paused) {
+                        Cap("Di depan • sepanjang jalur")
+                        for (point in ahead) {
+                            val left=point.along-match.covered
+                            Item(point.pin.name,eta(h,left),if (point.pin.type=="Sumber air") I.WaterDrop else I.Place,trailDistance(left)) {
+                                v.push(Screen.MAP,h.navigationId,point.pin.name,point.pin.at)
+                            }
+                        }
+                        Sub("Perkiraan dari laju bergerak. Pos ditampilkan sampai batas segmen GPX.")
+                    }
+                    DashboardPicker(h.mode)
                     BackByDaylight(h,live.points,safe)
                     Link("Pengingat perjalanan") { v.push(Screen.ALERTS) }
                     ElevationChart(live.points, speed = true)
@@ -617,7 +701,7 @@ fun Dashboard(h: Hike) {
                     }
                 if (pin != null) {
                     TargetAlert(h,pin)
-                    Link("Lepas tujuan") { db.updateHike(h.id) { it.copy(targetPin = "",pinRadius=0) } }
+                    Link("Lepas tujuan") { db.updateHike(h.id) { it.copy(targetPin = "",pinRadius=0,repeatPin=false,pinExited=false) } }
                 }
                 if (gps != null) Link("Tandai sinyal seluler di sini") {
                     v.push(Screen.PIN,id="Sinyal seluler",extra="Sinyal seluler",at=gps)
@@ -631,35 +715,42 @@ fun Dashboard(h: Hike) {
             }
         if (!expanded) Surface(color = card) {
             Column(
-                Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                Modifier.padding(horizontal = 16.dp, vertical = if (short) 5.dp else 12.dp),
+                verticalArrangement = Arrangement.spacedBy(if (short) 4.dp else 10.dp),
             ) {
-                if (pin != null && gps != null)
-                    Sub(pin.name + " • " + meters(distance(gps, pin.at)) + " garis lurus")
-                if (match != null) {
-                    if (upcoming != null && safe && !h.paused) {
-                        val left = upcoming.along - match.covered
-                        Txt("${upcoming.pin.name} • ${meters(left)} • ${eta(h,left)}",13,accent,bold,lines=2)
-                    }
-                    Sub(
-                        (if (back.isEmpty()) "GPX" else "Kembali") +
-                            " • ${num(match.percent,0)}% • sisa " +
-                            km(match.total - match.covered) +
-                            " • selisih " +
-                            meters(match.offset)
-                    )
-                    Gauge(match.covered, match.total, if (live.offRoute) bad else accent)
-                    if (match.alternative!=null && !live.offRoute) {
-                        Txt("Jalur bertumpuk • ${km(match.covered)}  →  pilih ${km(match.alternative)}",
-                            13, accent,bold,Modifier.fillMaxWidth().clickable { ctx.trackAction("OTHER_PASS") }.padding(vertical=7.dp))
+                if (match!=null || (pin!=null && gps!=null)) Column(
+                    if (short) Modifier.heightIn(max=46.dp).verticalScroll(rememberScrollState()) else Modifier,
+                    verticalArrangement = Arrangement.spacedBy(if (short) 3.dp else 10.dp)
+                ) {
+                    if (pin != null && gps != null)
+                        Sub(pin.name + " • " + meters(distance(gps, pin.at)) + " garis lurus")
+                    if (match != null) {
+                        if (upcoming != null && safe && !h.paused) {
+                            val left = upcoming.along - match.covered
+                            Txt("${upcoming.pin.name} • ${meters(left)} • ${eta(h,left)}",13,accent,bold,lines=2)
+                        }
+                        Sub(
+                            (if (back.isEmpty()) "GPX" else "Kembali") +
+                                " • ${num(match.percent,0)}% • sisa " +
+                                km(match.total - match.covered) +
+                                " • selisih " +
+                                meters(match.offset)
+                        )
+                        Gauge(match.covered, match.total, if (live.offRoute) bad else accent)
+                        if (match.alternative!=null && !live.offRoute) {
+                            Txt("Jalur bertumpuk • ${km(match.covered)}  →  pilih ${km(match.alternative)}",
+                                13, accent,bold,Modifier.fillMaxWidth().clickable { ctx.trackAction("OTHER_PASS") }.padding(vertical=7.dp))
+                        }
                     }
                 }
-                Timing(h, if (safe) live else live.copy(fix = null, speed = 0.0, barometric = false))
+                val numbers=if (safe) live else live.copy(fix = null, speed = 0.0, barometric = false)
+                if (!short) Timing(h,numbers)
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = gap,
                 ) {
+                    if (short) Box(Modifier.weight(1.2f)) { Timing(h,numbers,true) }
                     Box(Modifier.weight(1f)) { StopControls(h, gps.takeIf { safe && !h.paused }) }
                     Glyph(
                         I.Undo,

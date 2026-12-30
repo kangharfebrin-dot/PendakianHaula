@@ -131,16 +131,22 @@ fun RoutePage(id: String) {
             Title(t.name, Modifier.weight(1f))
             Glyph(I.Edit, "Ganti nama") { rename = true }
         }
+        if (valid && v.dest.tool=="B17") PrivateExport(t.points)
         RouteOverview(t, fit, other)
         if (valid) {
             Action("Ikuti jalur", I.Navigation, orange = true) {
                 if (data.current != null) v.root(Screen.TRACK) else v.push(Screen.PREP, extra = id)
             }
+            if (v.dest.tool=="N02") WaterPanel(t)
             AlongRoutePanel(t)
+            RouteReview(t)
             SurveyPanel(t)
+            SegmentForecast(t)
+            if (v.dest.tool!="N02") WaterPanel(t)
             Action("Buat rencana dari jalur", I.EventNote, alt = true) {
                 v.push(Screen.EDIT_PLAN, extra = "trail:$id")
             }
+            OrbitLink("Jalur di Bumi",t.id,t.points)
             Action("Jalur di medan 3D", I.Terrain, alt = true) {
                 v.push(Screen.TERRAIN, id = t.id, extra = t.name)
             }
@@ -204,12 +210,12 @@ fun RoutePage(id: String) {
                     db.save(r)
                     v.replace(Screen.ROUTE, r.id)
                 }
-            if (valid) PrivateExport(t.points)
+            if (valid && v.dest.tool!="B17") PrivateExport(t.points)
             Item("Ekspor GPX", "Termasuk waypoint", I.FileDownload) {
                 v.export(t.name + ".gpx") { Gpx.write(t, it) }
             }
         }
-        if (data.current?.trail != id)
+        if (data.current?.trail != id && data.current?.escapeTrail != id)
             Link("Hapus jalur", bad) {
                 v.ask(
                     "Hapus jalur?",
@@ -218,8 +224,8 @@ fun RoutePage(id: String) {
                     db.change { l ->
                         l.copy(
                             trails = l.trails.filterNot { it.id == id },
-                            plans = l.plans.map { if (it.trail == id) it.copy(trail = "") else it },
-                            hikes = l.hikes.map { if (it.trail == id) it.copy(trail = "") else it },
+                            plans = l.plans.map { it.copy(trail=it.trail.takeUnless { key-> key==id }.orEmpty(),escapeTrail=it.escapeTrail.takeUnless { key-> key==id }.orEmpty()) },
+                            hikes = l.hikes.map { it.copy(trail=it.trail.takeUnless { key-> key==id }.orEmpty(),escapeTrail=it.escapeTrail.takeUnless { key-> key==id }.orEmpty(),usingExit=it.usingExit && it.escapeTrail!=id) },
                         )
                     }
                     v.back()
@@ -246,6 +252,7 @@ fun PinEditor(d: Destination) {
     }
     var photo by rememberSaveable { mutableStateOf(pin?.photo.orEmpty()) }
     var group by rememberSaveable { mutableStateOf(pin?.group.orEmpty()) }
+    var visits by draftState { pin?.visits.orEmpty() }
     val current = lib.current
     Page(if (pin == null) "Tandai lokasi" else "Titik saya") {
         Panel {
@@ -260,10 +267,18 @@ fun PinEditor(d: Destination) {
             }
             Field("Nama titik", name) { name = it }
             Pick("Jenis", type, pinTypes) { type = pinTypes[it] }
-            Sub("Plus Code • " + plusCode(point))
+            Item("Plus Code • " + plusCode(point),"Salin kode lokasi",I.ContentCopy) {
+                clipboard.setText(AnnotatedString(plusCode(point)))
+                v.message = "Plus Code disalin"
+            }
             Field("Gunung atau kelompok",group,hint="Misalnya Lawu") { group=it.take(60) }
-            if (type=="Sinyal seluler") Sub("Tandai hanya jika kamu memeriksa sendiri. Cakupan bisa berubah.")
+            if (type=="Sinyal seluler") {
+                val stamp=point.time.takeIf { it>0 } ?: pin?.added
+                if (stamp!=null) Sub("Dicatat • "+dateText(stamp,"d MMM yyyy HH:mm z"))
+                Sub("Tandai hanya jika kamu memeriksa sendiri. Cakupan bisa berubah.")
+            }
             Field("Catatan", note, multi = true) { note = it }
+            VisitEditor(type,visits) { visits=it }
             PhotoPicker(photo) { photo = it }
         }
         fun save(): Pin {
@@ -277,7 +292,7 @@ fun PinEditor(d: Destination) {
                             ),
                             hike = current?.id.orEmpty(),
                         ))
-                    .copy(name = name.ifBlank { type }, note = note, type = type, photo = photo,group=group.trim())
+                    .copy(name = name.ifBlank { type }, note = note, type = type, photo = photo,group=group.trim(),visits=visits)
             db.save(saved)
             return saved
         }
@@ -289,7 +304,7 @@ fun PinEditor(d: Destination) {
         if (current != null)
             Action("Jadikan arah tujuan", I.Explore, alt = true) {
                 val saved = save()
-                db.updateHike(current.id) { it.copy(targetPin = saved.id,pinRadius=0,alerts=it.alerts-("target:"+saved.id)) }
+                db.updateHike(current.id) { it.copy(targetPin = saved.id,pinRadius=0,repeatPin=false,pinExited=false,alerts=it.alerts-("target:"+saved.id)) }
                 v.root(Screen.TRACK)
             }
         if (pin != null) {
@@ -298,7 +313,7 @@ fun PinEditor(d: Destination) {
             }
             Link("Hapus titik", bad) {
                 v.ask("Hapus penanda?", pin.name) {
-                    db.change { l -> l.copy(pins = l.pins.filterNot { it.id == pin.id },hikes=l.hikes.map { if (it.targetPin==pin.id) it.copy(targetPin="",pinRadius=0) else it }) }
+                    db.change { l -> l.copy(pins = l.pins.filterNot { it.id == pin.id },hikes=l.hikes.map { if (it.targetPin==pin.id) it.copy(targetPin="",pinRadius=0,repeatPin=false,pinExited=false) else it }) }
                     v.back()
                 }
             }
@@ -329,7 +344,8 @@ fun PinLibrary() {
             )
         pins.forEach { p ->
             Panel {
-                Item(p.name, listOf(p.group,p.type,coords(p.at)).filter { it.isNotBlank() }.joinToString(" • "), I.Place, meters(p.at.ele)) {
+                val observed=if (p.type=="Sinyal seluler") dateText(p.at.time.takeIf { it>0 } ?: p.added,"d MMM yyyy HH:mm z") else ""
+                Item(p.name, listOf(p.group,p.type,observed,coords(p.at)).filter { it.isNotBlank() }.joinToString(" • "), I.Place, meters(p.at.ele)) {
                     v.push(Screen.PIN, p.id)
                 }
             }

@@ -6,7 +6,8 @@ foreach ($line in Get-Content -LiteralPath "scripts/trail.sha256") {
     $expected[$name]=$hash
 }
 $files=@(
-    @('mapdata/trail-packed.map','app/src/compact/assets/indonesia.map'),
+    @('mapdata/trail-small.map','app/src/compact/assets/indonesia.map'),
+    @('mapdata/corridors.bin','app/src/main/assets/corridors.bin'),
     @('mapdata/terrain-compact.bin','app/src/main/assets/terrain.bin')
 )
 foreach ($pair in $files) {

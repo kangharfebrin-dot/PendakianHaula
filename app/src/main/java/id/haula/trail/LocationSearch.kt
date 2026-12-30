@@ -72,9 +72,7 @@ internal fun watchPosition(active: Boolean, test: ReceiverCheck? = null): Positi
             override fun onSatelliteStatusChanged(s: GnssStatus) {
                 if (!listening || !enabled) return
                 lastReport = SystemClock.elapsedRealtime()
-                sky = skyReport(List(s.satelliteCount) {
-                    Satellite(s.getConstellationType(it), s.getSvid(it), s.usedInFix(it))
-                })
+                sky = s.distinctSky()
             }
             override fun onStopped() { clearSky() }
         }

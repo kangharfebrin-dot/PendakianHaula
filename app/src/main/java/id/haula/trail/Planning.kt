@@ -167,7 +167,7 @@ fun PlanEditor(d: Destination) {
                     data.trail(p.trail)?.name ?: "Tanpa GPX",
                     listOf("Tanpa GPX") + routes.map { it.name },
                 ) {
-                    p = p.copy(trail = routes.getOrNull(it - 1)?.id.orEmpty())
+                    p = p.primary(routes.getOrNull(it - 1)?.id.orEmpty())
                 }
             else Sub("Belum ada GPX. Kamu bisa mengimpor jalur di detail rencana.")
         }
@@ -187,6 +187,9 @@ fun PlanEditor(d: Destination) {
             Field("Prakiraan cuaca dari pengecekanmu", p.weather) { p = p.copy(weather = it) }
             Field("Jadwal, pos dan batas waktu kembali", p.schedule, multi = true) {
                 p = p.copy(schedule = it)
+            }
+            Field("Target waktu aktif (menit)", p.plannedMinutes.input(),number=true,hint="Opsional, termasuk istirahat aktif") {
+                if (it.isBlank() || it.toLongOrNull()?.let { n->n in 0L..525600L }==true) p=p.copy(plannedMinutes=it.toLongOrNull() ?: 0)
             }
             Field("Kontak darurat", p.emergency, hint = data.profile.emergency) {
                 p = p.copy(emergency = it)
@@ -275,6 +278,8 @@ fun PlanPage(id: String, checksFirst: Boolean = false) {
                     v.push(Screen.EDIT_PLAN, extra = "copy:$id")
                 }
         }
+        if (!p.template && v.dest.tool in listOf("N03","S07")) ContactPanel(p,trail)
+        if (!p.template && !p.closed && v.dest.tool=="E07") Departure(p,trail,kit)
         if (checksFirst) checks()
         Panel(click = { v.push(Screen.PACK, id) }) {
             Item(
@@ -301,6 +306,8 @@ fun PlanPage(id: String, checksFirst: Boolean = false) {
                 ) {
                     v.push(Screen.ROUTE, trail.id)
                 }
+            if(trail!=null && trail.points.size>1)
+                OrbitLink("Tinjau di Bumi",trail.id,trail.points,true)
             if (data.trails.isNotEmpty()) {
                 val routes = data.trails.filter { it.points.size >= 2 }
                 Pick(
@@ -308,9 +315,10 @@ fun PlanPage(id: String, checksFirst: Boolean = false) {
                     trail?.name ?: "Tanpa jalur",
                     listOf("Tanpa jalur") + routes.map { it.name },
                 ) {
-                    db.save(p.copy(trail = routes.getOrNull(it - 1)?.id.orEmpty()))
+                    db.save(p.primary(routes.getOrNull(it - 1)?.id.orEmpty()))
                 }
             }
+            ExitPicker(p) {db.save(it)}
             Line()
             Item("Logistik & menu", "${p.meals.size} catatan", I.Restaurant) {
                 v.push(Screen.FOOD, id)
@@ -325,6 +333,7 @@ fun PlanPage(id: String, checksFirst: Boolean = false) {
             }
         }
         if (!checksFirst) checks()
+        if (!p.template && !p.closed && v.dest.tool!="E07") Departure(p,trail,kit)
         if (
             p.schedule.isNotBlank() ||
                 p.weather.isNotBlank() ||
@@ -346,6 +355,7 @@ fun PlanPage(id: String, checksFirst: Boolean = false) {
                 )
             }
         }
+        if (!p.template && v.dest.tool !in listOf("N03","S07")) ContactPanel(p,trail)
         SourcePanel(p)
         RuleEditor(p)
         if (!p.template)

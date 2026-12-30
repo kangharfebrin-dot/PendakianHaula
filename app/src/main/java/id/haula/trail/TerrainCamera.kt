@@ -55,6 +55,42 @@ internal data class TerrainRaster(val width: Int, val height: Int, val preview: 
     }
 }
 
+/** Adjust only presentation. Never thin a GPX, alter the DEM or lower the
+ * recording rate. Hysteresis prevents one GC pause changing every frame. */
+internal class RenderBudget {
+    var level = 0
+        private set
+    private var slow = 0
+    private var fast = 0
+
+    fun observe(nanos: Long) {
+        if (nanos <= 0L) return
+        slow = if (nanos > 36_000_000L) slow+1 else 0
+        fast = if (nanos < 21_000_000L) fast+1 else 0
+        if (slow >= 3 || fast >= 12) {
+            level = (level + if (slow >= 3) 1 else -1).coerceIn(0,2)
+            slow = 0
+            fast = 0
+        }
+    }
+
+    fun choose(w: Int,h: Int,preview: Boolean,zoom: Float,heapMb: Long,freeMb: Long,
+               lowRam: Boolean,saving: Boolean): TerrainRaster {
+        val lean = lowRam || heapMb < 192 || freeMb < 48
+        val normal = TerrainRaster.fit(w,h,preview,zoom,!lowRam && heapMb>=256 && freeMb>=72)
+        val tier = if (preview) maxOf(level, if (lean) 2 else if (saving) 1 else 0) else 0
+        val scale = when {
+            preview -> when (tier) { 2 -> .68; 1 -> .84; else -> 1.0 }
+            lean -> min(1.0, sqrt((if (freeMb < 24) 520_000.0 else 1_240_000.0) /
+                (normal.width.toDouble()*normal.height)))
+            else -> 1.0
+        }
+        if (scale == 1.0) return normal
+        return TerrainRaster(max(1,(normal.width*scale).roundToInt()),
+            max(1,(normal.height*scale).roundToInt()),preview)
+    }
+}
+
 internal fun contourInterval(radius: Double, zoom: Float, detailed: Boolean): Int {
     val visible = radius / zoom
     return when {

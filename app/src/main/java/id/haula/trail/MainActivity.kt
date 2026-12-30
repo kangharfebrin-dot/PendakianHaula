@@ -12,7 +12,10 @@ import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.activity.viewModels
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.*
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -66,7 +69,7 @@ enum class Screen {
     ABOUT,
     PREP,
     EDIT_ROUTE,
-    TERRAIN,
+    TERRAIN, FINDER, FIELD_OPTIONS, ORIENT, DRILL, EARTH_VIEW,
 }
 
 data class Destination(
@@ -76,10 +79,13 @@ data class Destination(
     val at: Geo? = null,
     val key: String = uid(),
     val proposal: Plan? = null,
+    val routeCursor: Double? = null,
+    val tool: String = "",
 )
 
 class Hub(app: Application) : AndroidViewModel(app) {
     val db = app.store
+    internal var meter by mutableStateOf<RenderMeter?>(null)
     var expandedMap by mutableStateOf(false)
     var touchLocked by mutableStateOf(false)
     val stack = mutableStateListOf(Destination(Screen.HOME))
@@ -92,6 +98,17 @@ class Hub(app: Application) : AndroidViewModel(app) {
     internal var draft = Sketch()
     var mapCenter = Geo(-2.8, 118.0)
     var mapZoom = 4
+    internal val views=MapVisitHistory()
+    internal var nationalCamera:MapPlane?=null
+    private val tabEntries=mutableMapOf<Screen,Destination>()
+    internal fun switchTab(s:Screen) {
+        if (stack.size==1 && dest.page in tabs) tabEntries[dest.page]=dest
+        val page=tabEntries.getOrPut(s){ Destination(s) }
+        stack.clear()
+        stack.add(page)
+    }
+    internal fun tabKeys()=tabEntries.values.map { it.key }
+    internal fun clearVisits() { views.clear(); nationalCamera=null; tabEntries.clear() }
     var exportWriter: ((OutputStream) -> Unit)? = null
     var importedFor = ""
     internal var duplicate by mutableStateOf<DuplicateRoute?>(null)
@@ -99,7 +116,7 @@ class Hub(app: Application) : AndroidViewModel(app) {
     internal fun finishImport(t: Trail, planId: String, existing: Boolean = false) {
         duplicate = null
         if (!existing) db.save(t)
-        db.data.plan(planId)?.let { db.save(it.copy(trail = t.id)) }
+        db.data.plan(planId)?.let { db.save(it.primary(t.id)) }
         push(Screen.ROUTE, t.id)
         message = if (existing) "Jalur lama dipilih" else "GPX disimpan di perangkat"
     }
@@ -112,12 +129,13 @@ class Hub(app: Application) : AndroidViewModel(app) {
     lateinit var makeFile: (String) -> Unit
     lateinit var locationPermission: () -> Unit
 
-    fun push(s: Screen, id: String = "", extra: String = "", at: Geo? = null) {
-        stack.add(Destination(s, id, extra, at))
+    fun push(s: Screen, id: String = "", extra: String = "", at: Geo? = null, routeCursor: Double? = null) {
+        stack.add(Destination(s, id, extra, at, routeCursor = routeCursor))
     }
 
     fun root(s: Screen) {
         stack.clear()
+        tabEntries.remove(s)
         stack.add(Destination(s))
     }
 
@@ -186,11 +204,15 @@ val repo
     @Composable get() = hub.db
 
 class MainActivity : ComponentActivity() {
-    private val vm: Hub by viewModels()
+    // Use the same Application as the recording service and notification receivers.
+    private val vm: Hub by viewModels {
+        androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory(application)
+    }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.action == "TRACK") vm.root(Screen.TRACK)
+        if (intent.action==CONTACT_DUE) vm.root(Screen.HOME)
     }
 
     override fun onCreate(b: Bundle?) {
@@ -202,7 +224,7 @@ class MainActivity : ComponentActivity() {
             val ready by vm.db.ready.collectAsStateWithLifecycle()
             val error by vm.db.error.collectAsStateWithLifecycle()
             val dark =
-                when (state.profile.theme) {
+                state.profile.field.red || when (state.profile.theme) {
                     1 -> false
                     2, 3 -> true
                     else -> isSystemInDarkTheme()
@@ -217,7 +239,7 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalHub provides vm, LocalLibrary provides state) {
                     FilesAndPermissions()
                     Box(
-                        Modifier.fillMaxSize()
+                        Modifier.fillMaxSize().redDisplay(state.profile.field.red)
                             .background(MaterialTheme.colorScheme.background)
                             .safeDrawingPadding()
                     ) {
@@ -337,16 +359,27 @@ private fun FilesAndPermissions() {
     }
 }
 
-private val tabs = listOf(Screen.HOME, Screen.MAP, Screen.TRACK, Screen.GEAR, Screen.ME)
+internal val tabTones = linkedMapOf(
+    Screen.HOME to TrailTone.Travel, Screen.MAP to TrailTone.Water, Screen.TRACK to TrailTone.Safety,
+    Screen.GEAR to TrailTone.Climb, Screen.ME to TrailTone.Time,
+)
+private val tabs = tabTones.keys
 
 @Composable
 fun Shell() {
     val vm = hub
     val d = vm.dest
+    val meter = vm.meter
+    LaunchedEffect(meter,meter?.until) {
+        if (meter != null && meter.running) {
+            delay((meter.until - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0))
+            meter.stop()
+        }
+    }
     val snack = remember { SnackbarHostState() }
     val saved = rememberSaveableStateHolder()
     val tracked = remember { mutableSetOf<String>() }
-    val entries = vm.stack.map { it.key }
+    val entries = vm.stack.map { it.key } + vm.tabKeys()
     LaunchedEffect(entries) {
         val gone = tracked - entries.toSet()
         gone.forEach { saved.removeState(it) }
@@ -369,43 +402,41 @@ fun Shell() {
             if (inTab && !vm.expandedMap && !vm.touchLocked)
                 Surface(color = card, shadowElevation = 6.dp) {
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
+                        Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 6.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         val labels = listOf("Beranda", "Peta", "Rekam", "Peralatan", "Saya")
                         val icons = listOf(I.Home, I.Map, I.Navigation, I.Backpack, I.Person)
                         tabs.forEachIndexed { index, screen ->
                             val on = d.page == screen
-                            val center = index == 2
+                            val active = screen == Screen.TRACK && lib.current != null
+                            val tone = tabTones.getValue(screen)
+                            val dark = card.luminance() < .4f
+                            val color = tone.text(dark)
+                            val background by androidx.compose.animation.animateColorAsState(
+                                if (on) tone.base(dark) else card,
+                                androidx.compose.animation.core.tween(155), label = "Menu aktif",
+                            )
                             Column(
-                                Modifier.weight(1f)
-                                    .clip(small)
-                                    .clickable { if (!on) vm.root(screen) }
-                                    .padding(vertical = 4.dp),
+                                Modifier.weight(1f).padding(horizontal = 1.dp).clip(small)
+                                    .background(background)
+                                    .selectable(selected = on, role = Role.Tab) { if (!on) vm.switchTab(screen) }
+                                    .heightIn(min = 58.dp).padding(vertical = 5.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
                             ) {
-                                Box(
-                                    Modifier.size(if (center) 44.dp else 28.dp)
-                                        .background(
-                                            if (center) Clay else Color.Transparent,
-                                            CircleShape,
-                                        ),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Ic(
-                                        if (center && lib.current != null) I.MyLocation
-                                        else icons[index],
-                                        if (center) Deep else if (on) accent else muted,
-                                        if (center) 25 else 23,
-                                    )
+                                val scale by androidx.compose.animation.core.animateFloatAsState(
+                                    if (on) 1.08f else 1f, androidx.compose.animation.core.tween(180), label="Ikon pilihan")
+                                Box(Modifier.graphicsLayer { scaleX=scale;scaleY=scale }.size(38.dp,28.dp)
+                                    .background(if (on || active) color else Color.Transparent, pill),
+                                    contentAlignment = Alignment.Center) {
+                                    Ic(if (active) I.MyLocation else icons[index],
+                                        if (on || active) tone.base(dark) else muted, if (on) 21 else 23)
                                 }
-                                Txt(
-                                    if (center && lib.current != null) "Aktif" else labels[index],
-                                    10,
-                                    if (on) accent else muted,
+                                Txt(if (active) "Aktif" else labels[index], 10,
+                                    if (on || active) color else muted,
                                     if (on) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                )
+                                    align = TextAlign.Center)
                             }
                         }
                     }

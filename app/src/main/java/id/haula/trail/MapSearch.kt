@@ -16,6 +16,8 @@ fun FindCoordinates() {
     val v = hub
     var value by rememberSaveable { mutableStateOf("") }
     val point = remember(value) { parseCoordinates(value) }
+    val cell = remember(value) { codeCell(value) }
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     Field("Lintang, bujur", value, hint = "-7.62738, 111.19432") { value = it }
     Sub("Masukkan derajat desimal atau Plus Code lengkap, misalnya 6PH57VP3+PR.")
     if (point == null && value.isNotBlank()) {
@@ -23,12 +25,22 @@ fun FindCoordinates() {
     }
     if (point != null) {
         Panel {
-            Item(coords(point), "Plus Code • " + plusCode(point), I.Place)
+            val code = if (cell != null) value.trim().uppercase() else plusCode(point)
+            Item(coords(point), "Plus Code • $code", I.Place)
+            if (cell != null) {
+                val c = cell.corners
+                fun span(i: Int) = distance(c[0],c[i]).let { if (it < 1) "<1 m" else num(it,1)+" m" }
+                Sub("Luas sel sekitar ${span(1)} × ${span(3)}. Titik berada di tengah sel.")
+            }
+            Link("Salin Plus Code") {
+                clipboard.setText(androidx.compose.ui.text.AnnotatedString(code))
+                v.message = "Plus Code disalin"
+            }
             if (point.lat !in -11.71..7.1 || point.lon !in 92.66..141.13) {
                 Note("Di luar cakupan peta detail Indonesia.", true)
             }
             Action("Lihat di peta", I.Map) {
-                v.push(Screen.MAP, extra = coords(point), at = point)
+                v.push(Screen.MAP, extra = if (cell!=null) code else coords(point), at = point)
             }
             Action("Buat penanda", I.AddLocationAlt, alt = true) {
                 v.push(Screen.PIN, at = point)

@@ -1,5 +1,25 @@
 # Sumber dan batas penggunaan Haula
 
+## Haula 4.1.0 • Atlas Bumi
+
+NASA Earth Observatory, Blue Marble Next Generation, Agustus 2004. Contains modified Copernicus Sentinel data 2023–2025. Baca [kredit dan syarat penggunaan](docs/tracking/RISET.md) dan [daftar 53 area serta tanggal sumber](docs/tracking/haula-4.1.0.md). Citra disiapkan dari data publik. File GPX pengguna dan titik pribadi tidak digunakan dalam proses tersebut.
+
+## Haula 4.0.0 • Cakupan peta dan perbandingan
+
+[Catatan sumber dan lisensi 4.0.0](docs/tracking/RISET.md) memuat tautan riset simpang, analisis medan, pengelolaan tas dan alarm. Semua data geografis, nama sumber, atribusi, suara dan lisensi bawaan 3.5.0 tetap dipertahankan. Kode baru menghitung informasi dari data lokal dan riwayat pengguna.
+
+## Haula 3.5.0 • Medan, GPS dan rujukan aplikasi
+
+[Lihat riset beserta lisensi dan usulan berikutnya](docs/tracking/RISET.md) dan [cara memakai fitur](docs/tracking/peta-gps-3.5.0.md). Referensi GitHub dibaca secara publik. Tidak ada pustaka atau kode sumber baru dari pihak lain yang dimasukkan dalam aplikasi.
+
+- **Data koridor** berasal dari [Terrain Tiles di AWS Open Data](https://registry.opendata.aws/terrain-tiles/). [Joerd](https://github.com/tilezen/joerd) menjelaskan format Skadi dan [atribusi Tilezen](https://github.com/tilezen/joerd/blob/master/docs/attribution.md) mencantumkan sumber. Terrain Tiles © Mapzen / Tilezen. SRTM data courtesy of the U.S. Geological Survey. Sumber dasar juga mencakup GMTED2010 dari USGS dan ETOPO1 dari NOAA. Model ini tidak menjamin ketinggian permukaan jalan atau bebas dari pengaruh vegetasi.
+- **Penyiapan** memakai 35 berkas HGT terkompresi dengan [hash masukan](scripts/skadi.sha256), 53 lokasi pertama dalam [daftar prioritas publik](scripts/detail.tsv) dan penanda jalur pada peta bawaan. [Pembuat koridor](scripts/corridors.mjs) mengambil simpul kisi asli. Tidak ada lokasi pribadi dalam permintaan data. APK memuat blok terpilih dan sama sekali tidak mengambil ubin saat berjalan.
+- **Peta dasar** mempertahankan atribusi © OpenStreetMap contributors dan ketentuan ODbL pada bagian sebelumnya. Kompresi terpisah per blok tidak mengubah aliran Mapsforge setelah dibuka. Data medan tambahan dan peralihan di tepi hanya untuk tampilan dan pembacaan medan. Perekam dan data yang sudah ada tetap menggunakan sumber awalnya.
+- **Pembesar titik** memakai ulang bingkai peta yang sedang tampil dengan skala 2× dan bidikan tengah. Tidak memerlukan salinan bitmap atau unduhan ubin baru.
+- **Lokasi** mengikuti arti perkiraan akurasi mendatar pada [Android Location](https://developer.android.com/reference/android/location/Location). Keberhasilan mendapat posisi dan sebaran titik diam merupakan dua ukuran berbeda.
+- **Kelancaran** memakai [FrameMetrics](https://developer.android.com/reference/android/view/FrameMetrics) dan [pelaporan jendela](https://developer.android.com/reference/android/view/Window.OnFrameMetricsAvailableListener). P95 mengacu pada waktu menggambar, sedangkan jumlah laporan yang terlewat dihitung tersendiri.
+- **Daya** memakai tingkat baterai dan bila didukung penghitung muatan dari [BatteryManager](https://developer.android.com/reference/android/os/BatteryManager). Pencatatan mengukur penggunaan seluruh HP. Tidak dapat memisahkan biaya sensor GPS dari layar dan aplikasi lain.
+
 ## Peta, kamera, GPS dan medan 3.4.0
 
 Tinjauan baca-saja. Perilaku baru dikembangkan dalam Kotlin Haula. Tidak ada paket baru, layanan daring, kode eksternal yang disalin ke aplikasi, citra satelit atau data elevasi tambahan. [Rincian menurut fitur](docs/tracking/peta-gps-3.4.0.md).

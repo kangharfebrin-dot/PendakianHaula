@@ -34,7 +34,11 @@ data class Pin(
     val added: Long = now(),
     val hike: String = "",
     val group: String = "",
+    val visits: List<SiteVisit> = emptyList(),
 )
+
+@Serializable
+data class SiteVisit(val date: String, val status: String, val note: String = "")
 
 val pinTypes =
     listOf(
@@ -129,7 +133,14 @@ data class Choice(
     val zone: String = "",
     val packedState: String = "",
     val unit: String = "",
+    val side: Int = 0,
 )
+
+@Serializable
+data class PartnerLoad(val name:String,val freeGrams:Double)
+
+@Serializable
+data class DailyNeed(val liters:Double=0.0,val food:Double=0.0,val fuel:Double=0.0)
 
 @Serializable
 data class Cost(
@@ -190,6 +201,13 @@ data class Plan(
     val reminders: List<String> = emptyList(),
     val manager: String = "",
     val localRule: LocalRule? = null,
+    val contactAt:Long=0,
+    val contactAlerted:Boolean=false,
+    val contactDone:Boolean=false,
+    val escapeTrail:String="",
+    val plannedMinutes:Long=0,
+    val team:List<PartnerLoad> = emptyList(),
+    val daily:Map<Int,DailyNeed> = emptyMap(),
 ) {
     val lastDate
         get() = runCatching {
@@ -210,6 +228,7 @@ data class Plan(
             name = title,
             id = uid(),
             template = asTemplate,
+            contactAt=0,contactAlerted=false,contactDone=false,
             date = today(),
             choices = choices.mapValues { it.value.copy(packed = false, confirmed = false) },
             prep = emptySet(),
@@ -272,17 +291,38 @@ data class Hike(
     val alerts: Map<String, Long> = emptyMap(),
     val progressHint: Double? = null,
     val pinRadius: Int = 0,
+    val repeatPin: Boolean = false,
+    val pinExited: Boolean = false,
     val visitTimes: Map<String,List<Long>> = emptyMap(),
     val shoeId: String = "",
     val shoeName: String = "",
+    val nextShoe: String = "",
+    val nextShoeName: String = "",
+    val swapMeters: Double = 0.0,
     val report: ProgressReport? = null,
+    val skyChanges: List<SkyChange> = emptyList(),
+    val powerLog: Map<Int,DrawLog> = emptyMap(),
+    val reliable: Geo? = null,
+    val onCourse: Geo? = null,
+    val acceptedCount:Int?=null,
+    val powerReset:Boolean=false,
+    val escapeTrail:String="",
+    val usingExit:Boolean=false,
+    val plannedMinutes:Long=0,
+    val feedback:Map<String,String> = emptyMap(),
+    val forgotten:List<String> = emptyList(),
 ) {
+    val navigationId get() = if (usingExit && escapeTrail.isNotBlank()) escapeTrail else trail
+
     val done
         get() = end > 0
 
     val load
         get() = packed.filterNot { it.worn }.sumOf { it.grams }
 }
+
+@Serializable
+data class DashboardLayout(val order: List<Int> = listOf(0,1,2), val format: Int = 0)
 
 @Serializable
 data class Profile(
@@ -317,11 +357,17 @@ data class Profile(
     val localRules: Map<String, LocalRule> = emptyMap(),
     val highlightPaths: Boolean = true,
     val dashboard: List<Int> = listOf(0,1,2),
+    val dashboards: Map<Int,DashboardLayout> = emptyMap(),
     val shoeChecks: Map<String,Int> = emptyMap(),
     val reportMinutes: Int = 0,
     val reportMeters: Int = 0,
     val reportVibration: Boolean = false,
     val mapGroup: String = "",
+    val fieldChecks: Map<Int,FieldReading> = emptyMap(),
+    val cameraFloor: Int = 0,
+    val densityProbe: Boolean = false,
+    val field: FieldSetup = FieldSetup(),
+    val shortcuts: List<String> = emptyList(),
 )
 
 @Serializable

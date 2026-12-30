@@ -13,7 +13,7 @@ $password = Join-Path $keys 'haula.pass'
 $inputApk = 'app\build\outputs\apk\release\app-release-unsigned.apk'
 $apk = Join-Path $target 'Haula.apk'
 $staged = Join-Path $target 'Haula.staging.apk'
-$maxBytes = 97289615
+$maxBytes = 100000000
 $expected = @{}
 foreach ($line in (Get-Content -LiteralPath 'scripts/trail.sha256')) {
     $digest,$name = $line -split '  ',2
@@ -27,10 +27,10 @@ if (-not $SkipBuild) {
 if (-not (Test-Path $inputApk)) {throw 'APK release belum dibuat'}
 $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path $inputApk).Path)
 try {
-    foreach ($asset in 'indonesia.map','peaks.tsv','spots.tsv','terrain.bin','overview.dat') {
+    foreach ($asset in 'indonesia.map','peaks.tsv','spots.tsv','terrain.bin','corridors.bin','overview.dat','earth.bin') {
         $entry = $zip.GetEntry("assets/$asset")
         if (-not $entry -or $entry.Length -lt 1000) {throw "Aset tidak lengkap: $asset"}
-        if ($asset -in 'indonesia.map','terrain.bin' -and $entry.Length -ne $entry.CompressedLength) {throw "Aset terkompresi: $asset"}
+        if ($asset -in 'indonesia.map','terrain.bin','corridors.bin','earth.bin' -and $entry.Length -ne $entry.CompressedLength) {throw "Aset terkompresi: $asset"}
         if ($expected.ContainsKey($asset)) {
             $stream = $entry.Open()
             try { $digest = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream)) }
@@ -86,14 +86,14 @@ if ($LASTEXITCODE -ne 0) {throw 'Verifikasi tanda tangan gagal'}
 & (Join-Path $tools 'zipalign.exe') -c -P 16 4 $staged
 if ($LASTEXITCODE -ne 0) {throw 'Alignment APK tidak valid'}
 $pkg = & (Join-Path $tools 'aapt.exe') dump badging $staged | Select-Object -First 1
-if ($pkg -notmatch "name='id\.haula\.trail' versionCode='12' versionName='3\.4\.0'") {
-    throw 'Identitas paket atau versi APK tidak sesuai dengan rilis Haula 3.4.0'
+if ($pkg -notmatch "name='id\.haula\.trail' versionCode='15' versionName='4\.1\.0'") {
+    throw 'Identitas paket atau versi APK tidak sesuai dengan rilis Haula 4.1.0'
 }
 $permissions = & (Join-Path $tools 'aapt.exe') dump permissions $staged
 if ($LASTEXITCODE -ne 0 -or $permissions -match "android.permission.INTERNET") {throw 'Manifest offline gagal diperiksa'}
 $permissions
 if ((Get-Item -LiteralPath $staged).Length -ge $maxBytes) {
-    throw 'APK harus lebih kecil dari 3.3.0 kode 11 (97.289.615 byte). APK sebelumnya tetap tersedia.'
+    throw 'APK harus di bawah 100 MB (100.000.000 byte). APK sebelumnya tetap tersedia.'
 }
 if (Test-Path -LiteralPath $apk) {
     function Get-HaulaUpdateCertificate([string]$File) {

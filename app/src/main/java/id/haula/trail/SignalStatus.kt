@@ -13,6 +13,10 @@ internal data class SkyReport(val groups: List<SatelliteGroup>) {
     val used = groups.sumOf { it.used }
 }
 
+internal fun GnssStatus.distinctSky()=skyReport(List(satelliteCount) { i->
+    Satellite(getConstellationType(i),getSvid(i),usedInFix(i))
+})
+
 internal fun skyReport(signals: List<Satellite>): SkyReport {
     // One satellite can be reported on multiple carrier frequencies.
     val groups = signals.groupBy { it.constellation }.map { (system, rows) ->
@@ -31,6 +35,11 @@ internal fun skyReport(signals: List<Satellite>): SkyReport {
     }
     return SkyReport(groups.sortedWith(compareByDescending<SatelliteGroup> { it.used }.thenBy { it.system }))
 }
+
+/** Keep the last point as stale context, never as live directions. */
+internal fun Live.withoutGuidance(statusText:String,next:FixInsight=FixInsight(recovering=true)) =
+    copy(status=statusText,insight=next,progress=null,offRoute=false,fork=null,speed=0.0,
+        accuracy=null,acceptedAt=null,autoStopped=false)
 
 /** An old marker is still useful for orientation, but must not steer the compass. */
 internal fun Live.fixRemainingMs(elapsed: Long): Long {

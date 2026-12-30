@@ -21,7 +21,11 @@ internal fun plusCode(at: Geo): String {
     }
 }
 
-internal fun parsePlusCode(raw: String): Geo? {
+internal data class CodeCell(val center: Geo,val corners: List<Geo>)
+
+internal fun parsePlusCode(raw: String): Geo? = codeCell(raw)?.center
+
+internal fun codeCell(raw: String): CodeCell? {
     val code = raw.trim().uppercase()
     if (code.length !in 11..16 || code[8] != '+') return null
     var lat = -90.0
@@ -45,7 +49,9 @@ internal fun parsePlusCode(raw: String): Geo? {
             lon += digit%4*width
         }
     }
-    return Geo(lat+height/2,lon+width/2).takeIf { it.valid() }
+    val center=Geo(lat+height/2,lon+width/2).takeIf { it.valid() } ?: return null
+    return CodeCell(center,listOf(Geo(lat,lon),Geo(lat,lon+width),
+        Geo(lat+height,lon+width),Geo(lat+height,lon)))
 }
 
 internal fun objectHeight(range: Double, eyeHeight: Double, angle: Double): Double? {

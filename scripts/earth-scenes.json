@@ -1,0 +1,1376 @@
+[
+ {
+  "id": 1,
+  "lat": -8.411727,
+  "lon": 116.458105,
+  "name": "Gunung Rinjani",
+  "sizeM": 11520,
+  "sha": "7dd3aa820caebd26180fbe91b375b3eda37930ead140be247f4bf00857f9e921",
+  "gap": 0,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2A_50LMR_20240705_0_L2A",
+    "root": "50/L/MR/2024/7/S2A_50LMR_20240705_0_L2A/",
+    "crs": 32750,
+    "west": 399960,
+    "north": 9100000,
+    "margin": 29856,
+    "score": 6.81
+   },
+   {
+    "id": "S2A_50LMR_20240715_0_L2A",
+    "root": "50/L/MR/2024/7/S2A_50LMR_20240715_0_L2A/",
+    "crs": 32750,
+    "west": 399960,
+    "north": 9100000,
+    "margin": 29856,
+    "score": 4.95
+   }
+  ]
+ },
+ {
+  "id": 2,
+  "lat": -7.197287,
+  "lon": 109.93223,
+  "name": "Gunung Prau",
+  "sizeM": 11520,
+  "sha": "8ac613b0cd73e7b35ff7b8738e664793a3ddcdb1bcc82c2655c18f8db97c5d6f",
+  "gap": 0,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2A_49MCN_20240714_0_L2A",
+    "root": "49/M/CN/2024/7/S2A_49MCN_20240714_0_L2A/",
+    "crs": 32749,
+    "west": 300000,
+    "north": 9300040,
+    "margin": 14064,
+    "score": 9.9
+   }
+  ]
+ },
+ {
+  "id": 3,
+  "lat": -7.454243,
+  "lon": 110.439688,
+  "name": "Gunung Merbabu",
+  "sizeM": 11520,
+  "sha": "dd86b20aa03ff75c29bc6121b1330b7feb658ad9eac27742f2f7313526eb480e",
+  "gap": 0,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2B_49MDM_20240815_0_L2A",
+    "root": "49/M/DM/2024/8/S2B_49MDM_20240815_0_L2A/",
+    "crs": 32749,
+    "west": 399960,
+    "north": 9200020,
+    "margin": 24023,
+    "score": 1.66
+   }
+  ]
+ },
+ {
+  "id": 4,
+  "lat": -7.627383,
+  "lon": 111.194316,
+  "name": "Gunung Lawu",
+  "sizeM": 11520,
+  "sha": "afe7b82e431cae0382fc2a38044bc66771b8b59afca3d8f039d25e2d08241f4e",
+  "gap": 0.03,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2B_49MEM_20240716_1_L2A",
+    "root": "49/M/EM/2024/7/S2B_49MEM_20240716_1_L2A/",
+    "crs": 32749,
+    "west": 499980,
+    "north": 9200020,
+    "margin": 21452,
+    "score": 7.26
+   },
+   {
+    "id": "S2B_49MEM_20240815_0_L2A",
+    "root": "49/M/EM/2024/8/S2B_49MEM_20240815_0_L2A/",
+    "crs": 32749,
+    "west": 499980,
+    "north": 9200020,
+    "margin": 21452,
+    "score": 7.06
+   }
+  ]
+ },
+ {
+  "id": 5,
+  "lat": -8.107843,
+  "lon": 112.92248,
+  "name": "Gunung Semeru",
+  "sizeM": 11520,
+  "sha": "fe7f428da9d5891a3b8c61c7e305a3eab0a6cf5c1454f19896fb79d0fee5d1b8",
+  "gap": 0,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2B_49MGM_20230729_0_L2A",
+    "root": "49/M/GM/2023/7/S2B_49MGM_20230729_0_L2A/",
+    "crs": 32749,
+    "west": 699960,
+    "north": 9200020,
+    "margin": 11878,
+    "score": 7.69
+   },
+   {
+    "id": "S2B_49MGM_20240812_0_L2A",
+    "root": "49/M/GM/2024/8/S2B_49MGM_20240812_0_L2A/",
+    "crs": 32749,
+    "west": 699960,
+    "north": 9200020,
+    "margin": 11878,
+    "score": 0.22
+   }
+  ]
+ },
+ {
+  "id": 6,
+  "lat": -6.892875,
+  "lon": 108.406822,
+  "name": "Gunung Ciremai",
+  "sizeM": 11520,
+  "sha": "377359e19fe8b7d625089f8af61fa6da3f9b9c26d63072c4cdb6d24d547e6288",
+  "gap": 0,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2A_49MBN_20230720_0_L2A",
+    "root": "49/M/BN/2023/7/S2A_49MBN_20230720_0_L2A/",
+    "crs": 32749,
+    "west": 199980,
+    "north": 9300040,
+    "margin": 13440,
+    "score": 1.95
+   }
+  ]
+ },
+ {
+  "id": 7,
+  "lat": -1.697182,
+  "lon": 101.264653,
+  "name": "Gunung Kerinci",
+  "sizeM": 11520,
+  "sha": "47c0cca9a5cefa91ed034c91748ceb9800652a617b54db4f63517c4c30e0d20e",
+  "gap": 0,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2B_47MQU_20250527_0_L2A",
+    "root": "47/M/QU/2025/5/S2B_47MQU_20250527_0_L2A/",
+    "crs": 32747,
+    "west": 699960,
+    "north": 9900040,
+    "margin": 22022,
+    "score": 12.25
+   },
+   {
+    "id": "S2B_47MQU_20250626_0_L2A",
+    "root": "47/M/QU/2025/6/S2B_47MQU_20250626_0_L2A/",
+    "crs": 32747,
+    "west": 699960,
+    "north": 9900040,
+    "margin": 22022,
+    "score": 33.19
+   }
+  ]
+ },
+ {
+  "id": 8,
+  "lat": -6.787841,
+  "lon": 106.981717,
+  "name": "Gunung Gede",
+  "sizeM": 11520,
+  "sha": "603dedaebf3f12a18ce0840e65aacc0ce3b636415ec2868be3ba09cddaa520ad",
+  "gap": 0,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2B_48MYT_20230718_0_L2A",
+    "root": "48/M/YT/2023/7/S2B_48MYT_20230718_0_L2A/",
+    "crs": 32748,
+    "west": 699960,
+    "north": 9300040,
+    "margin": 19062,
+    "score": 2.18
+   },
+   {
+    "id": "S2B_48MYT_20240821_0_L2A",
+    "root": "48/M/YT/2024/8/S2B_48MYT_20240821_0_L2A/",
+    "crs": 32748,
+    "west": 699960,
+    "north": 9300040,
+    "margin": 19062,
+    "score": 3.32
+   }
+  ]
+ },
+ {
+  "id": 9,
+  "lat": -6.769813,
+  "lon": 106.96403,
+  "name": "Gunung Pangrango",
+  "sizeM": 11520,
+  "sha": "80b1426449d624f2da5f3e71156b1c80660c9eb6c86c78259beb2bea56ad8e9a",
+  "gap": 0.38,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2B_48MYT_20230718_0_L2A",
+    "root": "48/M/YT/2023/7/S2B_48MYT_20230718_0_L2A/",
+    "crs": 32748,
+    "west": 699960,
+    "north": 9300040,
+    "margin": 17115,
+    "score": 2.18
+   },
+   {
+    "id": "S2A_48MYT_20230901_0_L2A",
+    "root": "48/M/YT/2023/9/S2A_48MYT_20230901_0_L2A/",
+    "crs": 32748,
+    "west": 699960,
+    "north": 9300040,
+    "margin": 17115,
+    "score": 2.2
+   }
+  ]
+ },
+ {
+  "id": 10,
+  "lat": -7.24147,
+  "lon": 109.21497,
+  "name": "Gunung Slamet",
+  "sizeM": 11520,
+  "sha": "287252b3b214df09f82e15c0c22356e2a5c84ab914eef616bfaf796c9697ffc0",
+  "gap": 0,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2B_49MBN_20230903_0_L2A",
+    "root": "49/M/BN/2023/9/S2B_49MBN_20230903_0_L2A/",
+    "crs": 32749,
+    "west": 199980,
+    "north": 9300040,
+    "margin": 6866,
+    "score": 10.46
+   },
+   {
+    "id": "S2B_49MBN_20240818_0_L2A",
+    "root": "49/M/BN/2024/8/S2B_49MBN_20240818_0_L2A/",
+    "crs": 32749,
+    "west": 199980,
+    "north": 9300040,
+    "margin": 6866,
+    "score": 1.11
+   }
+  ]
+ },
+ {
+  "id": 11,
+  "lat": -7.381894,
+  "lon": 110.075818,
+  "name": "Gunung Sumbing",
+  "sizeM": 11520,
+  "sha": "6a2dcd2836d7621a057fed19b3e0728dd8a2e12b675e9d925570a58961f0a955",
+  "gap": 0,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2A_49MCM_20230809_0_L2A",
+    "root": "49/M/CM/2023/8/S2A_49MCM_20230809_0_L2A/",
+    "crs": 32749,
+    "west": 300000,
+    "north": 9200020,
+    "margin": 11795,
+    "score": 22.95
+   },
+   {
+    "id": "S2B_49MCM_20240818_0_L2A",
+    "root": "49/M/CM/2024/8/S2B_49MCM_20240818_0_L2A/",
+    "crs": 32749,
+    "west": 300000,
+    "north": 9200020,
+    "margin": 11795,
+    "score": 11.05
+   }
+  ]
+ },
+ {
+  "id": 12,
+  "lat": -7.301139,
+  "lon": 109.996699,
+  "name": "Gunung Sindoro",
+  "sizeM": 11520,
+  "sha": "8663f37d4409930d7b12b844c2f42efae6c43b3eafda46db49c7a59458816285",
+  "gap": 0.23,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2A_49MCM_20230720_0_L2A",
+    "root": "49/M/CM/2023/7/S2A_49MCM_20230720_0_L2A/",
+    "crs": 32749,
+    "west": 300000,
+    "north": 9200020,
+    "margin": 7182,
+    "score": 10.83
+   }
+  ]
+ },
+ {
+  "id": 13,
+  "lat": -7.325305,
+  "lon": 107.736413,
+  "name": "Papandayan",
+  "sizeM": 11520,
+  "sha": "b2863357f2f24652f3e4ded022916a2122c5c56c0891bf21a377b89ab09469a0",
+  "gap": 0,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2B_48MYS_20240917_0_L2A",
+    "root": "48/M/YS/2024/9/S2B_48MYS_20240917_0_L2A/",
+    "crs": 32748,
+    "west": 699960,
+    "north": 9200020,
+    "margin": 7622,
+    "score": 27.03
+   }
+  ]
+ },
+ {
+  "id": 14,
+  "lat": -7.94207,
+  "lon": 112.952976,
+  "name": "Gunung Bromo",
+  "sizeM": 11520,
+  "sha": "c51e85f42719a1086c9ba5e18a35d4cc9e19152c08fdb172df8819fd2caeee09",
+  "gap": 0,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2B_49MGM_20240812_0_L2A",
+    "root": "49/M/GM/2024/8/S2B_49MGM_20240812_0_L2A/",
+    "crs": 32749,
+    "west": 699960,
+    "north": 9200020,
+    "margin": 15327,
+    "score": 0.22
+   }
+  ]
+ },
+ {
+  "id": 15,
+  "lat": -7.541288,
+  "lon": 110.4462,
+  "name": "Gunung Merapi",
+  "sizeM": 11520,
+  "sha": "293c9483c90faf3a05d4152e6788ada3e60625bd6145c73bab29d02e70f7869c",
+  "gap": 0.25,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2A_49MDM_20240721_0_L2A",
+    "root": "49/M/DM/2024/7/S2A_49MDM_20240721_0_L2A/",
+    "crs": 32749,
+    "west": 399960,
+    "north": 9200020,
+    "margin": 33645,
+    "score": 0.07
+   }
+  ]
+ },
+ {
+  "id": 16,
+  "lat": -7.964402,
+  "lon": 113.566332,
+  "name": "Gunung Argopuro",
+  "sizeM": 11520,
+  "sha": "03d00154c21dc86e50d0ca7ade37c75ca8058a8f46a187c366165297ea1c3e6f",
+  "gap": 0,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2B_49MGM_20231027_0_L2A",
+    "root": "49/M/GM/2023/10/S2B_49MGM_20231027_0_L2A/",
+    "crs": 32749,
+    "west": 699960,
+    "north": 9200020,
+    "margin": 26836,
+    "score": 0.01
+   }
+  ]
+ },
+ {
+  "id": 17,
+  "lat": -7.765444,
+  "lon": 112.590647,
+  "name": "Gunung Arjuno",
+  "sizeM": 11520,
+  "sha": "bc0183b9854aceca6f3e473aeff2f0447af0626ef8b142b9125e672253a7530b",
+  "gap": 0.25,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2A_49MFM_20240820_0_L2A",
+    "root": "49/M/FM/2024/8/S2A_49MFM_20240820_0_L2A/",
+    "crs": 32749,
+    "west": 600000,
+    "north": 9200020,
+    "margin": 34391,
+    "score": 13.78
+   },
+   {
+    "id": "S2B_49MFM_20240815_0_L2A",
+    "root": "49/M/FM/2024/8/S2B_49MFM_20240815_0_L2A/",
+    "crs": 32749,
+    "west": 600000,
+    "north": 9200020,
+    "margin": 34391,
+    "score": 13.44
+   }
+  ]
+ },
+ {
+  "id": 18,
+  "lat": -7.732601,
+  "lon": 112.574701,
+  "name": "Gunung Welirang",
+  "sizeM": 11520,
+  "sha": "e78d9096af9c657c819dd08debaa638885dfa1798e72274cdfeb63eed5220670",
+  "gap": 0,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2C_49MFM_20250606_0_L2A",
+    "root": "49/M/FM/2025/6/S2C_49MFM_20250606_0_L2A/",
+    "crs": 32749,
+    "west": 600000,
+    "north": 9200020,
+    "margin": 36136,
+    "score": 9.39
+   },
+   {
+    "id": "S2B_49MFM_20240815_0_L2A",
+    "root": "49/M/FM/2024/8/S2B_49MFM_20240815_0_L2A/",
+    "crs": 32749,
+    "west": 600000,
+    "north": 9200020,
+    "margin": 36136,
+    "score": 13.44
+   }
+  ]
+ },
+ {
+  "id": 19,
+  "lat": -8.119637,
+  "lon": 114.055026,
+  "name": "Gunung Raung",
+  "sizeM": 11520,
+  "sha": "bde275352595de2d34474eba4b3b916522c0973a80ff2add163f12c1a91933b9",
+  "gap": 0.68,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2A_49MHM_20240817_0_L2A",
+    "root": "49/M/HM/2024/8/S2A_49MHM_20240817_0_L2A/",
+    "crs": 32749,
+    "west": 799980,
+    "north": 9200020,
+    "margin": 10987,
+    "score": 2.42
+   }
+  ]
+ },
+ {
+  "id": 20,
+  "lat": -8.057933,
+  "lon": 114.243098,
+  "name": "Gunung Ijen",
+  "sizeM": 11520,
+  "sha": "a245f25a90f4ab20fb7e599af7661dcedb2e5bd1334381f1634e0810fb75b936",
+  "gap": 0.07,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2A_49MHM_20240817_0_L2A",
+    "root": "49/M/HM/2024/8/S2A_49MHM_20240817_0_L2A/",
+    "crs": 32749,
+    "west": 799980,
+    "north": 9200020,
+    "margin": 17658,
+    "score": 2.42
+   }
+  ]
+ },
+ {
+  "id": 21,
+  "lat": -8.239415,
+  "lon": 115.37796,
+  "name": "Gunung Batur",
+  "sizeM": 11520,
+  "sha": "e6cf5f5aeb32e6c9ea52a497356aa42765acf9a7250918bc1912cac4aab2a98c",
+  "gap": 0.52,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2A_50LLR_20240913_0_L2A",
+    "root": "50/L/LR/2024/9/S2A_50LLR_20240913_0_L2A/",
+    "crs": 32750,
+    "west": 300000,
+    "north": 9100000,
+    "margin": 11128,
+    "score": 3.23
+   }
+  ]
+ },
+ {
+  "id": 22,
+  "lat": -8.341492,
+  "lon": 115.503265,
+  "name": "Gunung Agung",
+  "sizeM": 11520,
+  "sha": "43c1ab7f813415560204c166048d1d76b557ae414bb65affd11bd9a65d4d002d",
+  "gap": 0,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2A_50LLR_20240814_0_L2A",
+    "root": "50/L/LR/2024/8/S2A_50LLR_20240814_0_L2A/",
+    "crs": 32750,
+    "west": 300000,
+    "north": 9100000,
+    "margin": 22362,
+    "score": 11.6
+   },
+   {
+    "id": "S2A_50LLR_20240913_0_L2A",
+    "root": "50/L/LR/2024/9/S2A_50LLR_20240913_0_L2A/",
+    "crs": 32750,
+    "west": 300000,
+    "north": 9100000,
+    "margin": 22362,
+    "score": 3.23
+   }
+  ]
+ },
+ {
+  "id": 23,
+  "lat": -8.246691,
+  "lon": 117.958473,
+  "name": "Gunung Tambora",
+  "sizeM": 11520,
+  "sha": "4764ad1826abf6b1d1ae4773c6d58b24380becca1ead1545032094ea7f822347",
+  "gap": 0,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2B_50LPR_20240717_0_L2A",
+    "root": "50/L/PR/2024/7/S2B_50LPR_20240717_0_L2A/",
+    "crs": 32750,
+    "west": 600000,
+    "north": 9100000,
+    "margin": 5563,
+    "score": 14.08
+   },
+   {
+    "id": "S2B_50LNR_20240826_0_L2A",
+    "root": "50/L/NR/2024/8/S2B_50LNR_20240826_0_L2A/",
+    "crs": 32750,
+    "west": 499980,
+    "north": 9100000,
+    "margin": 4216,
+    "score": 36.85
+   },
+   {
+    "id": "S2A_50LNR_20230807_0_L2A",
+    "root": "50/L/NR/2023/8/S2A_50LNR_20230807_0_L2A/",
+    "crs": 32750,
+    "west": 499980,
+    "north": 9100000,
+    "margin": 4216,
+    "score": 35.47
+   }
+  ]
+ },
+ {
+  "id": 24,
+  "lat": -3.384886,
+  "lon": 120.024245,
+  "name": "Buntu Rantemario",
+  "sizeM": 11520,
+  "sha": "f6772f8526790cbdae742aa41303f807e7d252b80961203c3c32b0fe1943e155",
+  "gap": 0.17,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2A_50MRB_20230608_0_L2A",
+    "root": "50/M/RB/2023/6/S2A_50MRB_20230608_0_L2A/",
+    "crs": 32750,
+    "west": 799980,
+    "north": 9700000,
+    "margin": 35139,
+    "score": 14.34
+   },
+   {
+    "id": "S2B_50MRB_20240925_0_L2A",
+    "root": "50/M/RB/2024/9/S2B_50MRB_20240925_0_L2A/",
+    "crs": 32750,
+    "west": 799980,
+    "north": 9700000,
+    "margin": 35139,
+    "score": 27.04
+   }
+  ]
+ },
+ {
+  "id": 25,
+  "lat": -6.774039,
+  "lon": 107.555699,
+  "name": "Gunung Burangrang",
+  "sizeM": 11520,
+  "sha": "6353578da62bb05e87c3e93427b4ce7244a00391a740b97e9dc74dbb7b3afe91",
+  "gap": 0,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2B_48MYT_20240831_0_L2A",
+    "root": "48/M/YT/2024/8/S2B_48MYT_20240831_0_L2A/",
+    "crs": 32748,
+    "west": 699960,
+    "north": 9300040,
+    "margin": 27255,
+    "score": 6.78
+   }
+  ]
+ },
+ {
+  "id": 26,
+  "lat": -7.322514,
+  "lon": 107.859866,
+  "name": "Gunung Cikuray",
+  "sizeM": 11520,
+  "sha": "5d1c50ab217e1f62418e3355565a862c9e2a5498b22893e7acf9e0e518ab32a1",
+  "gap": 0.44,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2A_48MZS_20240813_0_L2A",
+    "root": "48/M/ZS/2024/8/S2A_48MZS_20240813_0_L2A/",
+    "crs": 32748,
+    "west": 799980,
+    "north": 9200020,
+    "margin": 10427,
+    "score": 29.96
+   }
+  ]
+ },
+ {
+  "id": 27,
+  "lat": -6.713607,
+  "lon": 106.73854,
+  "name": "Gunung Salak",
+  "sizeM": 11520,
+  "sha": "27b691a050c3b14185a846d7d7d057f29a36fbc4477d5f6fc4de61501c3c602e",
+  "gap": 0,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2B_48MXT_20250826_0_L2A",
+    "root": "48/M/XT/2025/8/S2B_48MXT_20250826_0_L2A/",
+    "crs": 32748,
+    "west": 600000,
+    "north": 9300040,
+    "margin": 17632,
+    "score": 0.74
+   }
+  ]
+ },
+ {
+  "id": 28,
+  "lat": -7.256152,
+  "lon": 108.076092,
+  "name": "Gunung Galunggung",
+  "sizeM": 11520,
+  "sha": "f7f0c4d73647ab16bcd62a4a26de62098fd5ae4300385c587e44dc7cc609fe1a",
+  "gap": 0,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2B_48MZT_20240818_0_L2A",
+    "root": "48/M/ZT/2024/8/S2B_48MZT_20240818_0_L2A/",
+    "crs": 32748,
+    "west": 799980,
+    "north": 9300040,
+    "margin": 6541,
+    "score": 0.73
+   }
+  ]
+ },
+ {
+  "id": 29,
+  "lat": -7.185619,
+  "lon": 110.34709,
+  "name": "Gunung Ungaran",
+  "sizeM": 11520,
+  "sha": "4d9e95d0e16774b6e159947eaa61579ea2f782ee7d54315e07de5491c747a87a",
+  "gap": 0.09,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2B_49MDN_20240716_0_L2A",
+    "root": "49/M/DN/2024/7/S2B_49MDN_20240716_0_L2A/",
+    "crs": 32749,
+    "west": 399960,
+    "north": 9300040,
+    "margin": 15440,
+    "score": 2.97
+   }
+  ]
+ },
+ {
+  "id": 30,
+  "lat": -6.616248,
+  "lon": 110.890301,
+  "name": "Gunung Muria",
+  "sizeM": 11520,
+  "sha": "80ed04f5d1c4d7a3f5a5262c1c7e4c10722b80deb4e32e3697396247663e9b3a",
+  "gap": 0,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2B_49MDN_20240716_0_L2A",
+    "root": "49/M/DN/2024/7/S2B_49MDN_20240716_0_L2A/",
+    "crs": 32749,
+    "west": 399960,
+    "north": 9300040,
+    "margin": 21886,
+    "score": 2.97
+   }
+  ]
+ },
+ {
+  "id": 31,
+  "lat": -7.36111,
+  "lon": 110.399957,
+  "name": "Gunung Telomoyo",
+  "sizeM": 11520,
+  "sha": "bd7229736c9ee7069aeefb3ffbf39bf861fa1e1be6e2f5f55bca237285305c31",
+  "gap": 0.17,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2B_49MDM_20240815_0_L2A",
+    "root": "49/M/DM/2024/8/S2B_49MDM_20240815_0_L2A/",
+    "crs": 32749,
+    "west": 399960,
+    "north": 9200020,
+    "margin": 13733,
+    "score": 1.66
+   }
+  ]
+ },
+ {
+  "id": 32,
+  "lat": -7.61566,
+  "lon": 112.620056,
+  "name": "Gunung Penanggungan",
+  "sizeM": 11520,
+  "sha": "74f6ad3568a5e987c9a1e8436f3f4e524c6f14caf2ea40bfdc1d5cf12ab365cf",
+  "gap": 0,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2B_49MFM_20240716_0_L2A",
+    "root": "49/M/FM/2024/7/S2B_49MFM_20240716_0_L2A/",
+    "crs": 32749,
+    "west": 600000,
+    "north": 9200020,
+    "margin": 31084,
+    "score": 7.89
+   }
+  ]
+ },
+ {
+  "id": 33,
+  "lat": -6.753313,
+  "lon": 107.607921,
+  "name": "Tangkuban Parahu",
+  "sizeM": 11520,
+  "sha": "c84e47f635c7d48d2bad5e2d718e4ae07358290b257d8ed1cea2e9fb6453d507",
+  "gap": 0,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2B_48MYT_20240831_0_L2A",
+    "root": "48/M/YT/2024/8/S2B_48MYT_20240831_0_L2A/",
+    "crs": 32748,
+    "west": 699960,
+    "north": 9300040,
+    "margin": 21466,
+    "score": 6.78
+   }
+  ]
+ },
+ {
+  "id": 34,
+  "lat": 0.683633,
+  "lon": 99.542812,
+  "name": "Gunung Sorikmarapi",
+  "sizeM": 11520,
+  "sha": "ce528df0b069ea2dd326f10c69130c95ac0eaa2d2403412d8356fdc21359b054",
+  "gap": 0,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2B_47NNA_20240711_0_L2A",
+    "root": "47/N/NA/2024/7/S2B_47NNA_20240711_0_L2A/",
+    "crs": 32647,
+    "west": 499980,
+    "north": 100020,
+    "margin": 24454,
+    "score": 19.03
+   }
+  ]
+ },
+ {
+  "id": 35,
+  "lat": -0.391113,
+  "lon": 100.457144,
+  "name": "Gunung Marapi",
+  "sizeM": 11520,
+  "sha": "f828e98beaa7a47a33c251188ee6af0ef921bf00abf30e3b0e31c2025ca0cf3b",
+  "gap": 0.14,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2B_47MPV_20251004_0_L2A",
+    "root": "47/M/PV/2025/10/S2B_47MPV_20251004_0_L2A/",
+    "crs": 32747,
+    "west": 600000,
+    "north": 10000000,
+    "margin": 43243,
+    "score": 31.31
+   },
+   {
+    "id": "S2B_47MPV_20250527_0_L2A",
+    "root": "47/M/PV/2025/5/S2B_47MPV_20250527_0_L2A/",
+    "crs": 32747,
+    "west": 600000,
+    "north": 10000000,
+    "margin": 43243,
+    "score": 31.14
+   },
+   {
+    "id": "S2A_47MPV_20240527_0_L2A",
+    "root": "47/M/PV/2024/5/S2A_47MPV_20240527_0_L2A/",
+    "crs": 32747,
+    "west": 600000,
+    "north": 10000000,
+    "margin": 43243,
+    "score": 24.37
+   }
+  ]
+ },
+ {
+  "id": 36,
+  "lat": -0.979025,
+  "lon": 100.679955,
+  "name": "Gunung Talang",
+  "sizeM": 11520,
+  "sha": "743e30e880b166285173f9c3814d0458e3748a91d5284249e25a997982355a43",
+  "gap": 0.18,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2A_47MPU_20240726_0_L2A",
+    "root": "47/M/PU/2024/7/S2A_47MPU_20240726_0_L2A/",
+    "crs": 32747,
+    "west": 600000,
+    "north": 9900040,
+    "margin": 8298,
+    "score": 30.65
+   },
+   {
+    "id": "S2B_47MPU_20241019_0_L2A",
+    "root": "47/M/PU/2024/10/S2B_47MPU_20241019_0_L2A/",
+    "crs": 32747,
+    "west": 600000,
+    "north": 9900040,
+    "margin": 8298,
+    "score": 9.93
+   }
+  ]
+ },
+ {
+  "id": 37,
+  "lat": -0.393694,
+  "lon": 100.333114,
+  "name": "Gunung Singgalang",
+  "sizeM": 11520,
+  "sha": "a52ca9c6c247b829d341b2b945c697d79f9a0a4544ff3beaf95483110070232a",
+  "gap": 0.22,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2B_47MPV_20251004_0_L2A",
+    "root": "47/M/PV/2025/10/S2B_47MPV_20251004_0_L2A/",
+    "crs": 32747,
+    "west": 600000,
+    "north": 10000000,
+    "margin": 43526,
+    "score": 31.31
+   },
+   {
+    "id": "S2B_47MPV_20230727_0_L2A",
+    "root": "47/M/PV/2023/7/S2B_47MPV_20230727_0_L2A/",
+    "crs": 32747,
+    "west": 600000,
+    "north": 10000000,
+    "margin": 43526,
+    "score": 28.95
+   }
+  ]
+ },
+ {
+  "id": 38,
+  "lat": 3.239352,
+  "lon": 98.504759,
+  "name": "Gunung Sibayak",
+  "sizeM": 11520,
+  "sha": "993cb8f9af0760883619d08e18e10abdeb9a69ea9244e8ae1457a8b65f141032",
+  "gap": 0.23,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2A_47NMD_20230715_0_L2A",
+    "root": "47/N/MD/2023/7/S2A_47NMD_20230715_0_L2A/",
+    "crs": 32647,
+    "west": 399960,
+    "north": 400020,
+    "margin": 41957,
+    "score": 8.7
+   }
+  ]
+ },
+ {
+  "id": 39,
+  "lat": 3.170953,
+  "lon": 98.392048,
+  "name": "Gunung Sinabung",
+  "sizeM": 11520,
+  "sha": "8ed3a0566847b0f79e12d131d5e9d3dbd9050040be44a8a39ad55dc027f565e9",
+  "gap": 0.01,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2B_47NMD_20241022_0_L2A",
+    "root": "47/N/MD/2024/10/S2B_47NMD_20241022_0_L2A/",
+    "crs": 32647,
+    "west": 399960,
+    "north": 400020,
+    "margin": 32491,
+    "score": 8.16
+   }
+  ]
+ },
+ {
+  "id": 40,
+  "lat": 3.741454,
+  "lon": 97.155133,
+  "name": "Gunung Leuser",
+  "sizeM": 11520,
+  "sha": "502c8b6809c7866b5c3c0cde11bd68e06c55c1db201e215febc22ea1229f0ddb",
+  "gap": 0,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2A_47NKE_20240702_0_L2A",
+    "root": "47/N/KE/2024/7/S2A_47NKE_20240702_0_L2A/",
+    "crs": 32647,
+    "west": 199980,
+    "north": 500040,
+    "margin": 14668,
+    "score": 19.35
+   },
+   {
+    "id": "S2B_47NKE_20240607_0_L2A",
+    "root": "47/N/KE/2024/6/S2B_47NKE_20240607_0_L2A/",
+    "crs": 32647,
+    "west": 199980,
+    "north": 500040,
+    "margin": 14668,
+    "score": 33.48
+   }
+  ]
+ },
+ {
+  "id": 41,
+  "lat": -4.015507,
+  "lon": 103.127988,
+  "name": "Gunung Dempo",
+  "sizeM": 11520,
+  "sha": "36ccb448fe0fcdc4c303670ec4090bce0232c2ecad5a47beca732c5aa968243e",
+  "gap": 0.03,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2A_48MTA_20231007_0_L2A",
+    "root": "48/M/TA/2023/10/S2A_48MTA_20231007_0_L2A/",
+    "crs": 32748,
+    "west": 199980,
+    "north": 9600040,
+    "margin": 17616,
+    "score": 14.24
+   }
+  ]
+ },
+ {
+  "id": 42,
+  "lat": -6.811101,
+  "lon": 107.726376,
+  "name": "Gunung Bukittunggul",
+  "sizeM": 11520,
+  "sha": "60ade778302b09a6fe885f2063889c257896b64ac65445c41d4b5b8b1ce2d02a",
+  "gap": 0,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2B_48MYT_20240821_0_L2A",
+    "root": "48/M/YT/2024/8/S2B_48MYT_20240821_0_L2A/",
+    "crs": 32748,
+    "west": 699960,
+    "north": 9300040,
+    "margin": 8398,
+    "score": 3.32
+   }
+  ]
+ },
+ {
+  "id": 43,
+  "lat": 2.91772,
+  "lon": 98.429637,
+  "name": "Gunung Sibuatan",
+  "sizeM": 11520,
+  "sha": "fddccf8302b04b2d59c0b914fa37e3074cfdb6bfe766665f84f707a71244238d",
+  "gap": 0,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2B_47NMD_20241022_0_L2A",
+    "root": "47/N/MD/2024/10/S2B_47NMD_20241022_0_L2A/",
+    "crs": 32647,
+    "west": 399960,
+    "north": 400020,
+    "margin": 32294,
+    "score": 8.16
+   }
+  ]
+ },
+ {
+  "id": 44,
+  "lat": -7.955393,
+  "lon": 112.465157,
+  "name": "Gunung Buthak",
+  "sizeM": 11520,
+  "sha": "cb1fad59e71d3be78effcfb5ab3c9947c3f0d521ec11cf7b5221faa2f929964d",
+  "gap": 0,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2B_49MFM_20240716_0_L2A",
+    "root": "49/M/FM/2024/7/S2B_49MFM_20240716_0_L2A/",
+    "crs": 32749,
+    "west": 600000,
+    "north": 9200020,
+    "margin": 30127,
+    "score": 7.89
+   },
+   {
+    "id": "S2B_49MFM_20240914_0_L2A",
+    "root": "49/M/FM/2024/9/S2B_49MFM_20240914_0_L2A/",
+    "crs": 32749,
+    "west": 600000,
+    "north": 9200020,
+    "margin": 30127,
+    "score": 12.64
+   },
+   {
+    "id": "S2A_49MFM_20240721_0_L2A",
+    "root": "49/M/FM/2024/7/S2A_49MFM_20240721_0_L2A/",
+    "crs": 32749,
+    "west": 600000,
+    "north": 9200020,
+    "margin": 30127,
+    "score": 13.39
+   }
+  ]
+ },
+ {
+  "id": 45,
+  "lat": 1.453039,
+  "lon": 125.03121,
+  "name": "Gunung Klabat",
+  "sizeM": 11520,
+  "sha": "cb54283d20ac79ce4ee126aea4ef76f0c7eccb0ef3ca6fbb8c58a6d29584e95b",
+  "gap": 0,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2A_51NYB_20241024_0_L2A",
+    "root": "51/N/YB/2024/10/S2A_51NYB_20241024_0_L2A/",
+    "crs": 32651,
+    "west": 699960,
+    "north": 200040,
+    "margin": 26038,
+    "score": 0.39
+   },
+   {
+    "id": "S2A_51NYB_20240904_0_L2A",
+    "root": "51/N/YB/2024/9/S2A_51NYB_20240904_0_L2A/",
+    "crs": 32651,
+    "west": 699960,
+    "north": 200040,
+    "margin": 26038,
+    "score": 8.12
+   }
+  ]
+ },
+ {
+  "id": 46,
+  "lat": 2.777526,
+  "lon": 125.406063,
+  "name": "Gunung Karangetang",
+  "sizeM": 11520,
+  "sha": "f393e47da540f5fbe58c5008e0558c580460c35c85b6bd861fbc93d61570465d",
+  "gap": 0.62,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2A_51NYD_20250802_0_L2A",
+    "root": "51/N/YD/2025/8/S2A_51NYD_20250802_0_L2A/",
+    "crs": 32651,
+    "west": 699960,
+    "north": 400020,
+    "margin": 17054,
+    "score": 10.77
+   },
+   {
+    "id": "S2A_51NYD_20241024_0_L2A",
+    "root": "51/N/YD/2024/10/S2A_51NYD_20241024_0_L2A/",
+    "crs": 32651,
+    "west": 699960,
+    "north": 400020,
+    "margin": 17054,
+    "score": 10.03
+   }
+  ]
+ },
+ {
+  "id": 47,
+  "lat": -3.173176,
+  "lon": 129.454508,
+  "name": "Gunung Binaiya",
+  "sizeM": 11520,
+  "sha": "bbdf7f03c269915f32b0407caca470fd092f64b751e27769bdf6ca886f92a224",
+  "gap": 0.8,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2A_52MEB_20230924_0_L2A",
+    "root": "52/M/EB/2023/9/S2A_52MEB_20230924_0_L2A/",
+    "crs": 32752,
+    "west": 499980,
+    "north": 9700000,
+    "margin": 50518,
+    "score": 19.08
+   },
+   {
+    "id": "S2A_52MEB_20231024_0_L2A",
+    "root": "52/M/EB/2023/10/S2A_52MEB_20231024_0_L2A/",
+    "crs": 32752,
+    "west": 499980,
+    "north": 9700000,
+    "margin": 50518,
+    "score": 19.61
+   },
+   {
+    "id": "S2B_52MEB_20250501_0_L2A",
+    "root": "52/M/EB/2025/5/S2B_52MEB_20250501_0_L2A/",
+    "crs": 32752,
+    "west": 499980,
+    "north": 9700000,
+    "margin": 50518,
+    "score": 31.31
+   }
+  ]
+ },
+ {
+  "id": 48,
+  "lat": -0.659543,
+  "lon": 112.688311,
+  "name": "Bukit Raya",
+  "sizeM": 11520,
+  "sha": "a5959194c47336fd7a5a309c0d059eed72f4f03e97629aee1bd704d4aff722f7",
+  "gap": 0.12,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2A_49MFV_20241019_0_L2A",
+    "root": "49/M/FV/2024/10/S2A_49MFV_20241019_0_L2A/",
+    "crs": 32749,
+    "west": 600000,
+    "north": 10000000,
+    "margin": 21918,
+    "score": 44.29
+   },
+   {
+    "id": "S2C_49MFV_20250507_0_L2A",
+    "root": "49/M/FV/2025/5/S2C_49MFV_20250507_0_L2A/",
+    "crs": 32749,
+    "west": 600000,
+    "north": 10000000,
+    "margin": 21918,
+    "score": 7.77
+   }
+  ]
+ },
+ {
+  "id": 49,
+  "lat": -9.560518,
+  "lon": 124.227562,
+  "name": "Mutis",
+  "sizeM": 11520,
+  "sha": "3192497fb263ab59af4f58b94cf7961278bea7a15892d6c69c1ba1b42f9b2a69",
+  "gap": 0,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2A_51LXK_20240815_0_L2A",
+    "root": "51/L/XK/2024/8/S2A_51LXK_20240815_0_L2A/",
+    "crs": 32751,
+    "west": 600000,
+    "north": 9000040,
+    "margin": 34721,
+    "score": 1.62
+   }
+  ]
+ },
+ {
+  "id": 50,
+  "lat": -8.764314,
+  "lon": 121.812327,
+  "name": "Keli Mutu",
+  "sizeM": 11520,
+  "sha": "defa58a673094f393e1c428660617f7d19dc09507796ab5497aaf1b1aabd882d",
+  "gap": 0,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2A_51LUL_20240828_0_L2A",
+    "root": "51/L/UL/2024/8/S2A_51LUL_20240828_0_L2A/",
+    "crs": 32751,
+    "west": 300000,
+    "north": 9100000,
+    "margin": 40434,
+    "score": 3.51
+   }
+  ]
+ },
+ {
+  "id": 51,
+  "lat": -4.262042,
+  "lon": 138.681665,
+  "name": "Trikora",
+  "sizeM": 11520,
+  "sha": "7aea3db89a2dbb9ef9bb8bee041e19521291d312b731bc73dd7ef5302c33a37e",
+  "gap": 0,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2B_54MTA_20230808_0_L2A",
+    "root": "54/M/TA/2023/8/S2B_54MTA_20230808_0_L2A/",
+    "crs": 32754,
+    "west": 199980,
+    "north": 9600040,
+    "margin": 38280,
+    "score": 40.51
+   },
+   {
+    "id": "S2A_54MTA_20240827_0_L2A",
+    "root": "54/M/TA/2024/8/S2A_54MTA_20240827_0_L2A/",
+    "crs": 32754,
+    "west": 199980,
+    "north": 9600040,
+    "margin": 38280,
+    "score": 45.1
+   }
+  ]
+ },
+ {
+  "id": 52,
+  "lat": -4.70844,
+  "lon": 140.289271,
+  "name": "Mandala",
+  "sizeM": 11520,
+  "sha": "7cbb1003831af39cdcd6ac760e50e4adcdcf3c8030039b2e4dd8566599c0dc45",
+  "gap": 0.56,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2B_54MVV_20230719_0_L2A",
+    "root": "54/M/VV/2023/7/S2B_54MVV_20230719_0_L2A/",
+    "crs": 32754,
+    "west": 399960,
+    "north": 9500020,
+    "margin": 20495,
+    "score": 69.23
+   },
+   {
+    "id": "S2B_54MVV_20250529_0_L2A",
+    "root": "54/M/VV/2025/5/S2B_54MVV_20250529_0_L2A/",
+    "crs": 32754,
+    "west": 399960,
+    "north": 9500020,
+    "margin": 20495,
+    "score": 43.13
+   }
+  ]
+ },
+ {
+  "id": 53,
+  "lat": -4.078605,
+  "lon": 137.158612,
+  "name": "Puncak Jaya",
+  "sizeM": 11520,
+  "sha": "a8b0bac7443ab053d3dc2246ab8b2bbaa31b0fa335bef54a1a61dc40e6f38506",
+  "gap": 0.03,
+  "blank": 0,
+  "scenes": [
+   {
+    "id": "S2A_53MQR_20231025_0_L2A",
+    "root": "53/M/QR/2023/10/S2A_53MQR_20231025_0_L2A/",
+    "crs": 32753,
+    "west": 699960,
+    "north": 9600040,
+    "margin": 39691,
+    "score": 20.17
+   },
+   {
+    "id": "S2A_53MQR_20230806_0_L2A",
+    "root": "53/M/QR/2023/8/S2A_53MQR_20230806_0_L2A/",
+    "crs": 32753,
+    "west": 699960,
+    "north": 9600040,
+    "margin": 39691,
+    "score": 47.37
+   }
+  ]
+ }
+]

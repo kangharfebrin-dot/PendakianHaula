@@ -162,6 +162,11 @@ fun SafetyPage() {
                 Link("Edit identitas darurat") { edit = true }
             }
         }
+        EmergencyCard(at)
+        Panel {
+            Item("Mode tersesat","Acuan terakhir, kompas dan jejak",I.Explore) { v.push(Screen.ORIENT) }
+            Item("Latihan kondisi darurat","Coba tiga situasi tanpa menjalankan GPS",I.School) { v.push(Screen.DRILL) }
+        }
         TorchPanel()
         if (at != null) SunPanel(at)
     }

@@ -34,6 +34,38 @@ class HikingDetailTest {
             assertNull(parsePlusCode(s))
     }
 
+    @Test fun codeCellCornersRetainPreciseExtensionsAndRotateWithTheMap() {
+        val code=plusCode(origin)
+        val cell=codeCell(code)!!
+        assertEquals(parsePlusCode(code),cell.center)
+        assertEquals(.000125,cell.corners[1].lon-cell.corners[0].lon,1e-9)
+        assertEquals(.000125,cell.corners[3].lat-cell.corners[0].lat,1e-9)
+        val next=codeCell(code+"M")!!
+        assertEquals(.000125/4,next.corners[1].lon-next.corners[0].lon,1e-9)
+        assertEquals(.000125/5,next.corners[3].lat-next.corners[0].lat,1e-9)
+        assertNull(codeCell(code+"U"))
+        assertTrue(Scene().sameLayers(Scene(codeBox=cell.corners)))
+    }
+
+    @Test fun middleZoneHidesChordsAndCannotRecoverOriginalTextOrMetadata() {
+        val path=listOf(0,230,420,880,980,1260,1600,1920).map { point(it) }
+        val z=point(650)
+        val result=trimmedTrail(path,100,listOf(z))!!
+        assertEquals(2,result.points.count { it.start })
+        assertEquals(6,result.points.size)
+        assertEquals("Jalur",result.name)
+        val bytes=java.io.ByteArrayOutputStream()
+        Gpx.write(result,bytes)
+        val again=Gpx.read(bytes.toByteArray().inputStream(),"Copy") { null }
+        assertEquals(2,again.points.count { it.start })
+        assertTrue(again.pins.isEmpty())
+        assertTrue(again.points.all { it.time==0L && distance(it,z)>100 })
+        assertNull(trimmedTrail(path,100,listOf(z.copy(lat=Double.NaN))))
+        assertNull(trimmedTrail(path,100,List(5){z}))
+        assertNull(trimmedTrail(path,500,listOf(point(880),point(1450))))
+        assertEquals(8,path.count { it.time!=0L })
+    }
+
     @Test fun editMiddleAnchorsUndoAndBranch() {
         val s = Sketch().add(point(0)).add(point(100)).add(point(200))
         val m = s.move(1,point(150)).insert(1,point(120))
@@ -103,5 +135,46 @@ class HikingDetailTest {
         assertArrayEquals(byteArrayOf(-1,0,1,2,3,-1,-1),quality.bands)
         assertEquals(2,quality.gaps)
         assertEquals(40.0,quality.lengths.sum(),.01)
+    }
+
+    @Test fun overnightStagesResetRestsAndPreserveDistanceAndReturnPasses() {
+        val route=RouteIndex(trail.points + trail.points.reversed().drop(1).map { it.copy(start=false) })
+        val pace=WalkPace(1.0,0,10)
+        val days=WalkDays(route,doubleArrayOf(28.0,10.0,10.0,-2.0,Double.NaN,0.0),360,pace)
+        assertEquals(3,days.stages.size)
+        assertEquals(3L,days.days)
+        assertEquals(route.distance,days.stages.sumOf { it.distance },.01)
+        assertEquals(route.totals.up,days.stages.sumOf { it.ascent },.01)
+        assertEquals(420L,days.eta(route.point(10.0)))
+        assertEquals(360+1440L,days.stages[1].departure)
+        assertTrue(days.eta(route.point(11.0))>1440)
+        assertTrue(days.eta(route.point(29.0))>2880)
+        assertEquals(10L,days.pauses)
+        assertEquals(days.finish,days.eta(route.point(route.last)))
+        assertEquals(360L+pace.total(route.distance,route.totals.up),
+            WalkDays(route,doubleArrayOf(),360,pace).finish)
+        val long=RouteIndex(listOf(point(0),point(15000),point(16000)))
+        val overnight=WalkDays(long,doubleArrayOf(1.0),360,WalkPace(.5,0,0))
+        assertTrue(overnight.stages[1].departure>overnight.stages[0].end)
+        assertEquals(3L,overnight.days)
+    }
+
+    @Test fun waterAndUpcomingMarkersDoNotInventConnectionsOrUnknownSources() {
+        val path=trail.points.mapIndexed { i,p -> if (i==10) p.copy(start=true) else p }
+        val route=RouteIndex(path)
+        val stops=listOf(2,4,6,7,11,14).map { i ->
+            Milestone(Pin("P"+i,path[i],if (i==6) "Sumber air" else "Pos"),
+                route.point(i.toDouble()).along,i,if (i<10) 0 else 1)
+        }
+        val gaps=waterGaps(route,stops)
+        assertEquals(3,gaps.size)
+        assertTrue(gaps.all { it.start.segment==it.end.segment })
+        assertEquals(900.0,gaps.first().meters,.01)
+        assertEquals(route.distance,gaps.sumOf { it.meters },.01)
+        assertEquals(2,waterGaps(route,stops.map{it.copy(offset=60.0)}).size)
+        fun start(i:Int)=Match(0.0,i*100.0,route.distance,path[i],i,path[i])
+        assertEquals(stops.take(3),upcomingStops(stops,path,start(0)))
+        assertEquals(listOf(stops[3]),upcomingStops(stops,path,start(6)))
+        assertTrue(upcomingStops(stops,path,start(8)).isEmpty())
     }
 }

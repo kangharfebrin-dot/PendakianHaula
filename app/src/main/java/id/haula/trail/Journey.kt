@@ -82,7 +82,7 @@ private fun ReplaySlider(route: RouteIndex, player: RoutePlayer) {
     val fraction = if (byDistance) current.along / route.distance else current.index / max(1.0, route.last)
     Slider(fraction.toFloat().coerceIn(0f, 1f), {
         val f = it.toDouble().coerceIn(0.0, 1.0)
-        player.seek(if (byDistance) route.at(f * route.distance) else route.point(f * route.last))
+        player.seek(if (byDistance) route.at(f * route.distance) else route.point(f * route.last),center=true)
     }, enabled = route.last > 0)
 }
 

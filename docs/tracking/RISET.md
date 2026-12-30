@@ -1,6 +1,70 @@
 # Riset fitur pendakian Haula
 
-[Katalog interaktif](katalog.html) · [Rencana dan kriteria uji](../../RENCANA-FITUR.md) · [Fitur tersedia pada 3.2.0](../../FITUR.md)
+[Katalog interaktif](katalog.html) · [Rencana dan kriteria uji](../../RENCANA-FITUR.md) · [Fitur tersedia pada 4.1.0](../../FITUR.md)
+
+## Haula 4.1.0 • Citra dan navigasi
+
+**NASA Earth Observatory.** Blue Marble Next Generation untuk Agustus 2004 menggunakan [komposit dasar](https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-map/) dan [versi dengan topografi dan batimetri](https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-topography-bathymetry/). Kredit MODIS kepada Reto Stöckli dan tim NASA. Haula memperkecil, memotong dan memadukan lapisan tersebut untuk tampilan pribadi. [Pedoman penggunaan NASA](https://www.nasa.gov/nasa-brand-center/images-and-media/) berlaku. Tidak ada logo atau pernyataan dukungan NASA.
+
+**Contains modified Copernicus Sentinel data 2023–2025.** Sumber [Sentinel-2 L2A melalui AWS](https://registry.opendata.aws/sentinel-2-l2a-cogs/) dengan katalog Earth Search. Komposit warna tampak dipilih menggunakan klasifikasi piksel, diproyeksikan ulang, digabung lintas tanggal bila perlu dan dikompresi. Tampilan mengangkat warna gelap. Citra bisa memuat awan dan perubahan musiman. [Ketentuan Copernicus](https://dataspace.copernicus.eu/terms-and-conditions) dan [pemberitahuan hukum Sentinel](https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice) menjelaskan ketentuan penggunaan dan atribusi. Tanggal pada daftar mengacu pada identitas rekaman sumber. Satu rekaman bisa digunakan di lebih dari satu gunung.
+
+**Navigasi.** [Panduan Google Earth](https://support.google.com/earth/answer/148186?hl=en) dipakai sebagai contoh gerakan dan orientasi. Pembacaan repositori dibatasi pada referensi konsep [Cesium](https://github.com/CesiumGS/cesium) untuk globe dan pemilihan permukaan (Apache 2.0), [WorldWind Android](https://github.com/NASAWorldWind/WorldWindAndroid) untuk visualisasi geografis (NASA Open Source Agreement 1.3) dan [MapLibre Native](https://github.com/maplibre/maplibre-native) untuk lapisan dan kamera (BSD 2-Clause). Kode globe, proyeksi, pengolah gambar geografis dan pengendali Haula ditulis di proyek ini. Tidak ada kode, ubin Google, API Google atau pustaka dari referensi ini yang ditambahkan. Lisensi lama untuk sumber peta dan perangkat lunak tetap berlaku.
+
+## Rujukan Haula 4.0.0
+
+[Katalog dan batas penggunaan 4.0.0](haula-4.0.0.md) menjelaskan penerapan di Haula. Rujukan proyek lain dibaca untuk memahami alur dan batas teknis. Implementasi Kotlin ditulis di proyek Haula. Tidak ada sumber, paket, aset atau layanan dari proyek-proyek ini yang ditambahkan atau dijalankan.
+
+| Rujukan | Lisensi yang diperiksa pada repositori | Keputusan untuk Haula |
+| --- | --- | --- |
+| [BRouter](https://github.com/abrensch/brouter/blob/master/README.md) | [MIT](https://github.com/abrensch/brouter/blob/master/LICENSE) | Hitung koneksi lokal dari setapak yang sudah tersedia. Batasi ukuran pencarian dan hentikan bila graf tidak lengkap. |
+| [Kettenblatt](https://github.com/nils-fl/kettenblatt/blob/main/README.md) | [Apache 2.0](https://github.com/nils-fl/kettenblatt/blob/main/LICENSE) | Tampilkan simpang di depan sepanjang GPX dan berikan pola getar berbeda di lapangan. Peta dan analisis memakai data lokal. |
+| [gpxsolar](https://github.com/nico579/gpxsolar/blob/main/README.md) | [GPL versi 3](https://github.com/nico579/gpxsolar/blob/main/LICENSE) | Telaah hubungan posisi matahari dengan halangan medan di lintasan. Haula hanya memakai elevasi bawaan tanpa mengambil model vegetasi. |
+| [ZenPak](https://github.com/zenpakapp/zenpak/blob/main/README.md) | [GPL versi 2](https://github.com/zenpakapp/zenpak/blob/main/LICENSE) | Hubungkan inventaris dengan beberapa perjalanan dan hitung ulang beban setelah penggantian barang. |
+
+Untuk perilaku kamera, acuan interaksinya adalah [tampilan peta saat navigasi OsmAnd](https://osmand.net/docs/user/navigation/guidance/map-during-navigation/). Untuk perhitungan sudut matahari, lihat [persamaan geometri surya NOAA](https://gml.noaa.gov/grad/solcalc/solareqns.PDF). Penjadwalan pemberitahuan mengikuti [panduan alarm Android](https://developer.android.com/develop/background-work/services/alarms/schedule). Ketepatan waktu bergantung pada pengaturan Android yang ada. Pembacaan QR merujuk [parameter blok koreksi kesalahan](https://www.thonky.com/qr-code-tutorial/error-correction-table) dan [tabel format](https://www.thonky.com/qr-code-tutorial/format-version-tables). Hasil kode QR diuji dengan pembacaan balik lokal dan pemeriksaan blok koreksi.
+
+## Riset tambahan untuk Haula 3.5.0
+
+Saya membandingkan alur di dokumentasi publik, isi README dan berkas lisensi. Semua implementasi di Haula ditulis di proyek ini. Tidak ada kode dari repositori berikut yang disalin, dijalankan, dipasang atau ditautkan sebagai dependensi baru. Referensi aplikasi komersial hanya digunakan untuk memahami interaksi pengguna.
+
+### Hal yang paling membantu saat mendaki
+
+| Kebutuhan | Sumber perilaku | Hasil di Haula |
+| --- | --- | --- |
+| Tahu kapan dan kepada siapa harus memberi kabar | [Parks Canada, persiapan mendaki](https://parks.canada.ca/voyage-travel/experiences/sports/randonnee-hiking/preparer-prepare) dan [panduan rencana perjalanan NPS](https://home.nps.gov/articles/gtgtripplan.htm/index.htm) | Kartu untuk kontak berisi tanggal, akses, jumlah orang, batas kabar, dan tindakan yang disepakati. Jadwal harus dipilih sendiri. Pratinjau sebelum membuat berkas teks, tanpa pengiriman otomatis. |
+| Memecah perjalanan panjang | [OnPath](https://github.com/happychriss/OnPath) dan [GPX Route Planner](https://github.com/patricklmarie/GPX-Route-Planner) | Pembagian hari memakai urutan titik GPX. Orang yang kembali melewati pos yang sama bisa memilih lintasan berbeda. Waktu, kenaikan dan jeda dihitung per tahap. |
+| Mengantisipasi titik yang akan dilewati | [Garmin Up Ahead](https://support.garmin.com/en-US/?faq=lQMibRoY2I5Y4pP8EXgxv7) dan [Trailmap](https://github.com/maxbennedich/trailmap) | Tiga penanda GPX berikutnya dibatasi pada segmen yang sama selama posisi cocok. Di detail jalur, periksa ruas panjang tanpa penanda air. Jarak dihitung sepanjang jalur dan tidak membuktikan akses atau kelayakan air. |
+| Memeriksa GPS saat kondisi sulit | [GPSTest](https://github.com/barbeau/gpstest) dan [CairnGPS](https://github.com/MatthieuTinnes/CairnGPS) | Uji diam satu menit, perbandingan tutupan, nilai acuan opsional, dan peredam kamera yang dapat dibatalkan. Kualitas penerimaan di hutan tetap perlu pengukuran. |
+| Memilih ukuran angka saat berjalan | [Profil rekaman Locus Map](https://docs.locusmap.app/doku.php/manual%3Auser_guide%3Atracks%3Arecording%3Asettings) dan [OpenTracks](https://github.com/OpenTracksApp/OpenTracks) | Pilihan angka dan tampilan Ringkas, Besar, Fokus disimpan per mode rekam. Hanya tampilan berubah. |
+| Menghubungkan peta dengan profil dan kondisi lereng | [Where?](https://github.com/henrik242/where), [Chikei](https://github.com/wanderwildwood/chikei), [PeakNav](https://github.com/Upabjojr/PeakNavApp) | Profil dan kamera 3D mengikuti indeks yang sama. Kerapatan sumber terlihat dan pemilihan tetap bekerja pada perjalanan pulang. Tidak menggunakan citra atau data luar wilayah dari proyek lain. |
+| Menghapus lokasi yang tidak ingin dibagikan | [Visibilitas peta Strava](https://support.strava.com/en-us/articles/15402012-how-do-i-edit-my-map-visibility-on-strava) dan [gpx.studio](https://github.com/gpxstudio/gpx.studio) | Salinan GPX membuang metadata, titik dan potensi garis pelintas zona. Area tambahan hanya hidup selama dialog. Tidak mengunggah berkas. |
+| Mempelajari dua rekaman sekaligus | [Footprints](https://github.com/JulianFreu/footprints) | Dua penanda bergerak berdasarkan waktu relatif. Jeda, posisi terakhir, perbedaan durasi dan jarak tidak diseragamkan. |
+
+### Pemeriksaan lisensi
+
+| Proyek | Catatan dari repositori |
+| --- | --- |
+| [OnPath](https://github.com/happychriss/OnPath/blob/HEAD/LICENSE), [GPSTest](https://github.com/barbeau/gpstest/blob/HEAD/LICENSE), [OpenTracks](https://github.com/OpenTracksApp/OpenTracks/blob/HEAD/LICENSE), [Organic Maps](https://github.com/organicmaps/organicmaps/blob/HEAD/LICENSE) | Apache 2.0 pada berkas yang dibaca. Data peta dan komponen lain memiliki ketentuan masing-masing. |
+| [gpx.studio](https://github.com/gpxstudio/gpx.studio/blob/HEAD/LICENSE), [Footprints](https://github.com/JulianFreu/footprints/blob/HEAD/LICENSE), [Trail Sense](https://github.com/kylecorry31/Trail-Sense) | MIT untuk proyek atau kode terkait. Konten panduan bertahan hidup Trail Sense memiliki ketentuan terpisah. |
+| [Where?](https://github.com/henrik242/where/blob/HEAD/LICENSE), [Chikei](https://github.com/wanderwildwood/chikei/blob/HEAD/LICENSE), [PeakNav](https://github.com/Upabjojr/PeakNavApp/blob/HEAD/LICENSE), [Oksigenia SOS](https://github.com/OksigeniaSL/oksigenia-sos/blob/HEAD/LICENSE) | Where? menyebut GPL 2 atau sesudahnya. Tiga yang lain menyertakan atau merujuk GPL 3. PeakNav juga menjelaskan nama dan merek. |
+| [CairnGPS](https://github.com/MatthieuTinnes/CairnGPS) dan [LICENSE](https://github.com/MatthieuTinnes/CairnGPS/blob/HEAD/LICENSE) | README menyebut Apache 2.0, sementara LICENSE memuat AGPL 3. Tidak mengandalkan izin penggunaan ulang dari README. |
+| [GPX Route Planner](https://github.com/patricklmarie/GPX-Route-Planner) dan [LICENSE](https://github.com/patricklmarie/GPX-Route-Planner/blob/HEAD/LICENSE) | README menyebut MIT, sedangkan LICENSE memuat GPL 3. Tidak mengandalkan izin penggunaan ulang dari README. |
+| [Trailmap](https://github.com/maxbennedich/trailmap) | LICENSE di akar tidak tersedia saat diperiksa. Gunakan sebagai gambaran fungsi saja. |
+
+### Usulan lanjutan setelah pengukuran lapangan
+
+| Urutan | Fitur dan rujukan | Cara menilai manfaat dan risikonya |
+| --- | --- | --- |
+| 1 | Pemeriksaan terakhir sebelum berangkat dari [NPS](https://www.nps.gov/subjects/healthandsafety/trip-planning-guide.htm) | Satukan status rencana, aturan lokal, kesegaran GPS, daya, tenggat kabar dan titik keluar. Tampilkan hal yang belum diketahui. Jangan menerbitkan jaminan aman. |
+| 2 | Catatan verifikasi mata air dan akses dari penanda [Trail Sense](https://github.com/kylecorry31/Trail-Sense) | Simpan tanggal pengamatan pribadi, status kering atau mengalir dan arah masuk. Perlihatkan umur catatan saat meninjau ruas. Jangan menyimpulkan air siap diminum. |
+| 3 | Pos keluar cadangan seperti pengelolaan titik di [Organic Maps](https://github.com/organicmaps/organicmaps) | Siapkan alternatif mengikuti GPX atau jejak yang sudah ada. Jarak lurus tidak membuktikan lintasan bisa dilewati. Uji pada rute bercabang atau terputus. |
+| 4 | Rentang perkiraan waktu per ruas dari [TrailScope](https://github.com/GSUI5051/TrailScope) dan [Trailmap](https://github.com/maxbennedich/trailmap) | Perlu beberapa lintasan searah yang sebanding dan waktu yang valid. Bandingkan selisih perkiraan dengan waktu tiba aktual sebelum mengganti model sekarang. |
+| 5 | Peta bagian yang sering dilewati dari [Footprints](https://github.com/JulianFreu/footprints) | Hitung lokal untuk rentang tanggal pilihan. Batasi memori dan jangan ikutkan lokasi pribadi dalam gambar ekspor tanpa pilihan pengguna. |
+| 6 | Ringkasan keterlihatan puncak seperti [PeakNav](https://github.com/Upabjojr/PeakNavApp) | Uji garis pandang dari kisi medan. Laporkan bagian tanpa data. Pengaruh vegetasi, kabut, bangunan dan galat elevasi harus tetap terlihat. |
+| 7 | Pengingat lokal untuk memberi kabar, terinspirasi [Oksigenia SOS](https://github.com/OksigeniaSL/oksigenia-sos) | Uji saat layar mati, izin notifikasi ditolak, penghemat daya, dan restart. Aplikasi harus menjelaskan ketika pengingat bisa terlewat. Tidak menjanjikan penyelamatan atau mengirim pesan otomatis. |
+
+Fungsi pelacakan daring bersama, perutean di luar jalur resmi, ramalan cuaca langsung, deteksi jatuh otomatis dan pengiriman SOS tidak ditambahkan. Beberapa memerlukan layanan luar, otorisasi atau pengujian ketepatan yang belum tersedia. Prakiraan cuaca dan status akses aktual tidak bisa disimpulkan dari peta tersimpan.
+
 
 29 Desember 2026 WIB. Riset fitur menggunakan 10 repositori GitHub serta dokumentasi aplikasi dan platform. Riset gerakan peta di bawah mencatat sumber tambahan. Kode dan aset referensi tidak disalin atau dijalankan. Semua gagasan disesuaikan untuk penggunaan pribadi, data lokal, dan satu APK tanpa internet.
 

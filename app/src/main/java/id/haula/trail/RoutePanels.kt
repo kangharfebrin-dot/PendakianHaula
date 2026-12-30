@@ -118,6 +118,7 @@ internal fun ProfilePanel(
         val dir = if (around.length >= 1) num(bearing(around.start.at,around.end.at),0) + "°" else "—"
         Cap("Segmen ${sample.segment+1} dari ${route.segments}")
         Txt(coords(p), 15, ink, bold)
+        DensityNote(p)
         Metrics("Arah jalur" to dir, "Sudah naik" to meters(sample.up.takeIf { route.verticalKnown }), "Sudah turun" to meters(sample.down.takeIf { route.verticalKnown }))
         if (p.time > 0) Sub("Waktu titik • " + dateText(p.time, "d MMM yyyy • HH:mm:ss") + " (jam HP)")
         Sub("Ketuk garis di peta untuk memilih posisi. Lereng dihitung hingga 30 m di tiap sisi. Angka di antara titik GPX adalah perkiraan.")
@@ -129,7 +130,8 @@ internal fun ProfilePanel(
         }
         Item("Medan 3D di titik ini", "Buka di koordinat terpilih", I.Terrain) {
             player.stop()
-            v.push(Screen.TERRAIN, id = sourceId, extra = "Titik jalur", at = player.head.value.at)
+            v.push(Screen.TERRAIN, id = sourceId, extra = "Titik jalur", at = player.head.value.at,
+                routeCursor = player.head.value.index)
         }
     }
 }

@@ -15,8 +15,9 @@ class TerrainScene(
     private val surroundings: Boolean = false,
     check: () -> Unit = {},
 ) {
-    val detailed = terrain.has(12, tileX(center.lon,12).toInt(), tileY(center.lat,12).toInt())
-    internal val n = 4 * ceil(2 * radius / (if (detailed) 34.0 else 100.0) / 4).toInt().coerceIn(26,80)
+    internal val originDensity = terrain.densityAt(center)
+    val detailed = originDensity?.let { it.metres <= 38 } == true
+    internal val n = 4 * ceil(2 * radius / (if (originDensity?.metres == 31) 25.0 else if (detailed) 34.0 else 100.0) / 4).toInt().coerceIn(26,80)
     // Keep the original density inside the focus square. Progressively space
     // samples farther apart out to the horizon, all from the same elevation archive.
     private val rim = if (surroundings) 56 else 0
@@ -25,6 +26,8 @@ class TerrainScene(
     private val count = row * row
     private val samples = FloatArray(count)
     private val light = IntArray(count)
+    private val baseShade = FloatArray(count)
+    private val sunShade = FloatArray(count)
     private val natural = if (surroundings) IntArray(count) else light
     private val scale = 1.0 / (EARTH * RAD)
     private val longitude = scale / cos(center.lat * RAD)
@@ -37,6 +40,58 @@ class TerrainScene(
         (i*cell - radius + if (i < 0) -extra else extra).toFloat()
     }
     private val route: List<FloatArray>
+    private var cachedLight:Triple<SunRay,Boolean,Boolean>?=null
+    private var lighting:IntArray?=null
+
+    // Shade the actual unexaggerated surface. Rotation and flight reuse this palette.
+    private fun relight(sun:SunRay,wide:Boolean,gradient:Boolean,check:()->Unit):IntArray {
+        val key=Triple(sun,wide,gradient)
+        lighting?.takeIf { cachedLight==key }?.let { return it }
+        val sky=sin(sun.elevation*RAD)
+        val east=sin(sun.bearing*RAD)
+        val south=-cos(sun.bearing*RAD)
+        val horizontal=cos(sun.elevation*RAD)
+        val rise=tan(sun.elevation*RAD)
+        val palette=if (wide) landscapeTones else heightTones
+        val lit=IntArray(count)
+        val extent=offset.last()
+        for (y in 0..last) {
+            if (y%4==0) check()
+            for (x in 0..last) {
+                val i=y*row+x
+                val z=samples[i]
+                if (!z.isFinite()) continue
+                fun slope(step:Int,t:Int):Float {
+                    val prev=if (t>0) samples[i-step] else z
+                    val next=if (t<last) samples[i+step] else z
+                    return if (next.isFinite() && prev.isFinite()) (next-prev)/(offset[min(t+1,last)]-offset[max(t-1,0)]) else 0f
+                }
+                val a=slope(1,x)
+                val b=slope(row,y)
+                val cosine=((sky-horizontal*(a*east+b*south))/sqrt(1+a*a+b*b)).coerceIn(0.0,1.0)
+                var dim=if (sky<=0) .33 else .57+.64*cosine
+                if (sky>0 && cosine>0 && rise<1.25) {
+                    var d=cell
+                    while (d<extent && z+rise*d<high+1000) {
+                        val u=offset[x]+d*east
+                        val v=offset[y]+d*south
+                        if (abs(u)>extent || abs(v)>extent) break
+                        if (heightAt(u,v)>z+1.7+d*rise+d*d/(2*EARTH)) { dim=.53;break }
+                        d+=max(cell,d*.22)
+                    }
+                }
+                sunShade[i]=dim.toFloat()
+                lit[i]=when {
+                    gradient -> color(slopeTones,atan(hypot(a,b))/(RAD.toFloat()*10),(.62+.38*dim).toFloat())
+                    z<=0 -> if (sky>0) light[i] else 0xff193447.toInt()
+                    else -> color(palette,z/colorCeiling*palette.lastIndex,dim.toFloat())
+                }
+            }
+        }
+        lighting=lit
+        cachedLight=key
+        return lit
+    }
     val low: Float
     val high: Float
     private val incline = IntArray(count)
@@ -88,6 +143,7 @@ class TerrainScene(
             // A weaker secondary source retains detail on the shaded side of a ridge.
             val sky = (.52f - east*.42f + south*.16f) / length
             val shade = (.42f + .72f*sun + .22f*sky).coerceIn(.53f,1.17f)
+            baseShade[i]=shade
             light[i] = if (z <= 0) 0xff368699.toInt()
                 else color(heightTones, z / colorCeiling * heightTones.lastIndex, shade)
             if (surroundings) natural[i] = if (z <= 0) light[i] else
@@ -212,16 +268,17 @@ class TerrainScene(
         pose: TerrainPose, stretch: Float, raster: TerrainRaster,
         recorded: List<Geo> = emptyList(), fix: Geo? = null, contours: Boolean = true,
         slopeMap: Boolean = false, landscape: Boolean = false, details: TerrainDetails? = null,
-        uiScale: Float = 0f,
+        uiScale: Float = 0f, flight: FlightMarker? = null,
+        sun:SunRay?=null, walking:Boolean=false, drape:EarthDrape?=null,
         check: () -> Unit = {},
     ): Bitmap {
         check()
         val wide = landscape && surroundings
-        val colors = if (slopeMap) incline else if (wide) natural else light
+        val colors = if (sun!=null) relight(sun,wide,slopeMap,check) else if (slopeMap) incline else if (wide) natural else light
         val w = raster.width
         val h = raster.height
         val size = w*h
-        if (size > rgb.size) {
+        if (size > rgb.size || (raster.preview && rgb.size > 1_500_000 && Runtime.getRuntime().let { it.maxMemory()-it.totalMemory()+it.freeMemory() } < (40L shl 20))) {
             rgb = IntArray(size)
             depth = FloatArray(size)
         } else rgb.fill(0,0,size)
@@ -233,16 +290,32 @@ class TerrainScene(
         val span = min(w,h).toFloat()
         val mult = (span*(if (wide) .408 else .344)/radius*pose.zoom).toFloat()
         val inverseDistance = if (wide) (1.0/(2.62*radius)).toFloat() else 0f
-        val mid = (high+low)*.5f
+        // Move the projection origin in ground metres. Both the terrain and
+        // overlay geometry use this transform, including perspective depth.
+        val anchor = flight?.let { surface(listOf(it.pivot)).firstOrNull() }
+        val eye=walking && anchor!=null
+        val focal=span*.81f*sqrt(pose.zoom.coerceIn(.6f,4f))
+        val near=.55f
+        val east = anchor?.get(0) ?: 0f
+        val south = anchor?.get(1) ?: 0f
+        val mid = (anchor?.get(2) ?: ((high+low)*.5f)) + if (eye) 1.7f else 0f
         val cx = w*.5f + span*pose.x
         val cy = h*.5f + span*pose.y
         val width = max(.65f,span/800f)
-        val interval = if (contours) contourInterval(radius,pose.zoom,detailed) else 0
+        val interval = when { !contours->0; eye->if (detailed) 5 else 10; else->contourInterval(radius,pose.zoom,detailed) }
         fun project(i: Int, x: Float, y: Float, z: Float) {
-            val horizontal = x*co-y*si
-            val front = x*si+y*co
+            val horizontal = (x-east)*co-(y-south)*si
+            val front = (x-east)*si+(y-south)*co
             val elev = (z-mid)*stretch
             val toward = front*az+elev*ax
+            if (eye) {
+                val f=if (-toward>=near) focal/(-toward) else 0f
+                rec[i]=f
+                px[i]=cx+horizontal*f
+                py[i]=cy+(front*ax-elev*az)*f
+                pz[i]=f*50
+                return
+            }
             val d = 1f - toward*inverseDistance
             // A near plane keeps points behind the viewer from mirroring into view.
             val f = if (d > .065f) 1f/d else 0f
@@ -251,6 +324,18 @@ class TerrainScene(
             py[i] = cy + (front*ax-elev*az)*mult*f
             pz[i] = toward*mult*f
         }
+        val cutZ=FloatArray(2)
+        val cutColor=IntArray(2)
+        val aerial=drape.takeIf { wide && !slopeMap }
+        val illumination=if(sun==null) baseShade else sunShade
+        val clippedX=FloatArray(2)
+        val clippedY=FloatArray(2)
+        val clippedLight=FloatArray(2)
+        fun surfaceX(i:Int)=if(i<count) offset[i%row] else clippedX[i-count]
+        fun surfaceY(i:Int)=if(i<count) offset[i/row] else clippedY[i-count]
+        fun shade(i:Int)=if(i<count) illumination[i] else clippedLight[i-count]
+        fun altitude(i:Int)=if (i<count) samples[i] else cutZ[i-count]
+        fun tone(i:Int)=if (i<count) colors[i] else cutColor[i-count]
         fun tri(a: Int, b: Int, c: Int, wall: Int = 0) {
             if (wide && (rec[a] == 0f || rec[b] == 0f || rec[c] == 0f)) return
             val x0 = min(px[a],min(px[b],px[c])).toInt().coerceAtLeast(0)
@@ -273,10 +358,10 @@ class TerrainScene(
             val wa = rec[a]
             val wb = rec[b]
             val wc = rec[c]
-            val haze = if (wide && !slopeMap) ((.91f - (wa + wb + wc) / 3f) * .87f).coerceIn(0f,.62f) else 0f
-            val ca = if (wall != 0) wall else colors[a]
-            val cb = if (wall != 0) wall else colors[b]
-            val cc = if (wall != 0) wall else colors[c]
+            val haze = if (eye) 0f else if (wide && !slopeMap) ((.91f - (wa + wb + wc) / 3f) * .87f).coerceIn(0f,.62f) else 0f
+            val ca = if (wall != 0) wall else tone(a)
+            val cb = if (wall != 0) wall else tone(b)
+            val cc = if (wall != 0) wall else tone(c)
             val ra = ca shr 16 and 255
             val ga = ca shr 8 and 255
             val ba = ca and 255
@@ -286,15 +371,34 @@ class TerrainScene(
             val r2 = (cc shr 16 and 255)-ra
             val g2 = (cc shr 8 and 255)-ga
             val b2 = (cc and 255)-ba
-            val ha = if (wall == 0) samples[a] else 0f
-            val h1 = if (wall == 0) samples[b]-ha else 0f
-            val h2 = if (wall == 0) samples[c]-ha else 0f
+            // Reproject the true-colour surface through the same depth buffer
+            // as the GPX. The mesh and altitude always come from the DEM.
+            val patch=if (aerial==null || wall!=0) null else aerial.best(
+                (surfaceX(a)+surfaceX(b)+surfaceX(c))/3f,
+                (surfaceY(a)+surfaceY(b)+surfaceY(c))/3f)
+            val ua=patch?.u(surfaceX(a))?:0f
+            val va=patch?.v(surfaceY(a))?:0f
+            val ub=if(patch!=null) patch.u(surfaceX(b))-ua else 0f
+            val vb=if(patch!=null) patch.v(surfaceY(b))-va else 0f
+            val uc=if(patch!=null) patch.u(surfaceX(c))-ua else 0f
+            val vc=if(patch!=null) patch.v(surfaceY(c))-va else 0f
+            val la=if (patch!=null) shade(a) else 0f
+            val lb=if (patch!=null) shade(b)-la else 0f
+            val lc=if (patch!=null) shade(c)-la else 0f
+            val perspective=eye || patch!=null
+            val ha = if (wall == 0) altitude(a) else 0f
+            val h1 = if (wall == 0) altitude(b)-ha else 0f
+            val h2 = if (wall == 0) altitude(c)-ha else 0f
             // Height gradient in screen space gives the contour a stable
             // antialiased width, even when the slope faces away from us.
             val slope = if (interval == 0 || wall != 0) 0f
                 else hypot(h1*ux+h2*vx,h1*uy+h2*vy)
             // Fade crowded bands instead of abruptly cutting a contour at a triangle edge.
-            val lines = slope > .00001f && slope*width < interval*1.5f
+            val lines = slope > .00001f && (eye || slope*width < interval*1.5f)
+            val qx=if (eye) (wb-wa)*ux+(wc-wa)*vx else 0f
+            val qy=if (eye) (wb-wa)*uy+(wc-wa)*vy else 0f
+            val zx=if (eye) h1*wb*ux+h2*wc*vx else 0f
+            val zy=if (eye) h1*wb*uy+h2*wc*vy else 0f
             val spacing = if (lines) interval/(slope*width) else 0f
             val secondary = ((spacing-2f)*.42f).coerceIn(0f,1f)
             val primary = (spacing*2f-1.32f).coerceIn(0f,1f)
@@ -313,28 +417,109 @@ class TerrainScene(
                     if (z <= depth[pos]) continue
                     depth[pos] = z
                     if (wall != 0) { rgb[pos] = wall; continue }
+                    val denom=if (perspective) ((1-u-v)*wa+u*wb+v*wc).coerceAtLeast(.000001f) else 1f
+                    val fu=if (perspective) u*wb/denom else u
+                    val fv=if (perspective) v*wc/denom else v
                     var dim = 1f
                     if (lines) {
-                        val elevation = if (wide && !raster.preview) ha + (h1*u*wb + h2*v*wc) /
+                        val elevation = if (perspective) ha+h1*fu+h2*fv else if (wide && !raster.preview) ha + (h1*u*wb + h2*v*wc) /
                             ((1f-u-v)*wa + u*wb + v*wc) else ha + h1*u + h2*v
                         val band = (elevation/interval).roundToInt()
                         val major = band%5 == 0
-                        if (elevation > 0 && (major || secondary > 0f)) {
-                            val distance = abs(elevation - band*interval)/slope
+                        // At walking height both depth and the projected height
+                        // gradient change rapidly even inside a single triangle.
+                        val localSlope=if (!eye) slope else {
+                            val dh=elevation-ha
+                            val sx=zx-dh*qx
+                            val sy=zy-dh*qy
+                            (sqrt(sx*sx+sy*sy)/denom).coerceAtLeast(.00001f)
+                        }
+                        val pitch=if (eye) interval/(localSlope*width) else spacing
+                        if (elevation > 0 && (major || pitch>2f)) {
+                            val distance = abs(elevation - band*interval)/localSlope
                             val sizePx = if (major) .94f else .48f
                             val alpha = (.5f + sizePx*width - distance).coerceIn(0f,1f)
-                            dim -= alpha * if (major) .49f*primary else .31f*secondary
+                            val strength=if (!eye) (if (major) primary else secondary) else
+                                (if (major) pitch*2f-1.32f else (pitch-2f)*.42f).coerceIn(0f,1f)
+                            dim -= alpha * strength * if (major) .49f else .31f
                         }
                     }
-                    dim *= 1f-haze
-                    val r = ((ra + r1*u + r2*v)*dim + 193*haze).toInt()
-                    val g = ((ga + g1*u + g2*v)*dim + 217*haze).toInt()
-                    val blue = ((ba + b1*u + b2*v)*dim + 224*haze).toInt()
+                    // Use actual depth for aerial perspective. No synthetic
+                    // texture, object or change to the elevation surface.
+                    val mist=if (eye && !slopeMap) {
+                        val forward=focal/denom
+                        dim*=.75f+.25f*forward/(forward+6f)
+                        .46f*forward/(forward+130f)
+                    } else haze
+                    dim *= 1f-mist
+                    var red=ra + r1*fu + r2*fv
+                    var green=ga + g1*fu + g2*fv
+                    var cyan=ba + b1*fu + b2*fv
+                    if (patch!=null) {
+                        val tx=ua+fu*ub+fv*uc
+                        val ty=va+fu*vb+fv*vc
+                        val image=patch.pixels
+                        val margin=min(min(tx,ty),min(image.w-1-tx,image.h-1-ty))
+                        val fade=(margin/(image.w*.055f)).coerceIn(0f,1f)
+                        val tone=image.sample(tx,ty)
+                        val lux=la+lb*fu+lc*fv
+                        val strength=fade*(if (sun==null) .30f+lux*.84f else .13f+lux*.96f)
+                        red=red*(1-fade)+(tone ushr 16 and 255)*strength
+                        green=green*(1-fade)+(tone ushr 8 and 255)*strength
+                        cyan=cyan*(1-fade)+(tone and 255)*strength
+                    }
+                    val r = (red*dim + 193*mist).toInt().coerceIn(0,255)
+                    val g = (green*dim + 217*mist).toInt().coerceIn(0,255)
+                    val blue = (cyan*dim + 224*mist).toInt().coerceIn(0,255)
                     rgb[pos] = -0x1000000 or (r shl 16) or (g shl 8) or blue
                 }
             }
         }
+        fun forward(x:Float,y:Float,z:Float) =
+            -((x-east)*si+(y-south)*co)*az-(z-mid)*stretch*ax
+        // Cut triangles which straddle the eye plane to avoid missing ground.
+        fun cut(a:Int,b:Int,slot:Int):Int {
+            val xa=offset[a%row]; val ya=offset[a/row]
+            val xb=offset[b%row]; val yb=offset[b/row]
+            val u=forward(xa,ya,samples[a])
+            val v=forward(xb,yb,samples[b])
+            val t=((near+.005f-u)/(v-u)).coerceIn(0f,1f)
+            val z=samples[a]+(samples[b]-samples[a])*t
+            cutZ[slot]=z
+            clippedX[slot]=xa+(xb-xa)*t
+            clippedY[slot]=ya+(yb-ya)*t
+            clippedLight[slot]=illumination[a]+(illumination[b]-illumination[a])*t
+            // Interpolate the clipped vertex too. Copying the front colour
+            // flattens most of the near surface when the camera is low.
+            val left=colors[a]
+            val right=colors[b]
+            fun mix(shift:Int):Int {
+                val l=left ushr shift and 255
+                val r=right ushr shift and 255
+                return (l+(r-l)*t).roundToInt().coerceIn(0,255)
+            }
+            cutColor[slot]=Color.rgb(mix(16),mix(8),mix(0))
+            project(count+slot,xa+(xb-xa)*t,ya+(yb-ya)*t,z)
+            return count+slot
+        }
+        fun clipped(a:Int,b:Int,c:Int) {
+            val u=cut(a,b,0)
+            if (rec[c]>0f) {
+                val v=cut(a,c,1)
+                tri(u,b,c)
+                tri(u,c,v)
+            } else tri(u,b,cut(c,b,1))
+        }
+        fun face(a:Int,b:Int,c:Int) {
+            if (!eye || rec[a]>0f && rec[b]>0f && rec[c]>0f) { tri(a,b,c);return }
+            when {
+                rec[a]==0f && rec[b]>0f -> clipped(a,b,c)
+                rec[b]==0f && rec[c]>0f -> clipped(b,c,a)
+                rec[c]==0f && rec[a]>0f -> clipped(c,a,b)
+            }
+        }
         val stride = when {
+            eye -> 1
             !raster.preview || pose.zoom >= 4 -> 1
             wide && n >= 152 && pose.zoom < 2.1 -> 4
             n >= 220 && pose.zoom < 1.7 -> 4
@@ -369,8 +554,8 @@ class TerrainScene(
                 val j = i+row*stride
                 if (light[i] == 0 || light[i+stride] == 0 || light[j] == 0 || light[j+stride] == 0) continue
                 if ((clip[i] and clip[i+stride] and clip[j] and clip[j+stride]) == 0) {
-                    tri(i,i+stride,j+stride)
-                    tri(i,j+stride,j)
+                    face(i,i+stride,j+stride)
+                    face(i,j+stride,j)
                 }
                 // A side can still extend into the viewport below an invisible summit.
                 if (wide) continue
@@ -393,9 +578,26 @@ class TerrainScene(
         val bias = if (wide) max(3.5f,6f*width) + if (raster.preview) (stride*cell*mult*.45f).toFloat() else 0f
             else max(8f, 1.7f/mult) + if (raster.preview) (stride*cell*.4f).toFloat() else 0f
         fun visible(x: Float,y: Float,z: Float) = x >= 0f && y >= 0f && x <= w-1f && y <= h-1f &&
-            z + bias >= depth[y.roundToInt()*w + x.roundToInt()]
-        fun drawLine(line: List<FloatArray>, color: Int, context: Boolean = false) {
-            if (line.isEmpty()) return
+            z + (if (eye) max(.01f,z*.03f) else bias) >= depth[y.roundToInt()*w + x.roundToInt()]
+        fun drawLine(input: List<FloatArray>, color: Int, context: Boolean = false) {
+            if (input.isEmpty()) return
+            val line=if (!eye || context) input else buildList {
+                var before:FloatArray?=null
+                for (q in input) {
+                    val prev=before
+                    if (q[3]==0f && prev!=null) {
+                        val u=forward(prev[0],prev[1],prev[2])
+                        val v=forward(q[0],q[1],q[2])
+                        if ((u<near)!=(v<near)) {
+                            val t=((near+.01f-u)/(v-u)).coerceIn(0f,1f)
+                            add(floatArrayOf(prev[0]+(q[0]-prev[0])*t,prev[1]+(q[1]-prev[1])*t,
+                                prev[2]+(q[2]-prev[2])*t,0f))
+                        }
+                    }
+                    add(q)
+                    before=q
+                }
+            }
             val path = android.graphics.Path()
             var pen = false
             var lastX = 0f
@@ -479,7 +681,7 @@ class TerrainScene(
             }
             drawLine(recordedPath,0xff00875e.toInt())
         }
-        if (wide && details != null) {
+        if (wide && details != null || interval>0 && !raster.preview && !eye) {
             val occupied = ArrayList<android.graphics.RectF>()
             brush.typeface = android.graphics.Typeface.DEFAULT_BOLD
             val labelScale = if (uiScale > 0f) .50f*uiScale else width
@@ -492,7 +694,7 @@ class TerrainScene(
                     (if (slopeMap) 320 else 178)*uiScale,h.toFloat()))
             }
             brush.style = android.graphics.Paint.Style.FILL
-            for ((title,pt) in details.names) {
+            for ((title,pt) in (if (wide) details?.names.orEmpty() else emptyList())) {
                 project(count,pt[0],pt[1],pt[2])
                 val x = px[count]
                 val y = py[count]
@@ -517,6 +719,36 @@ class TerrainScene(
                 occupied.add(r)
                 if (occupied.size >= (if (uiScale > 0f) 9 else 6)) break
             }
+            if (interval>0 && !raster.preview && !eye) {
+                // Interpolate the contour crossing, not a rounded vertex.
+                brush.textSize=20f*labelScale
+                val used=hashSetOf<Int>()
+                val major=interval*5
+                val pad=6*labelScale
+                outer@for (y in rim+1 until last-rim step 3) for (x in rim+1 until last-rim) {
+                    val i=y*row+x
+                    if (!samples[i].isFinite() || !samples[i+1].isFinite() || samples[i]==samples[i+1]) continue
+                    val band=ceil(min(samples[i],samples[i+1])/major).toInt()*major
+                    if (band<=0 || band in used || band>max(samples[i],samples[i+1])) continue
+                    val f=(band-samples[i])/(samples[i+1]-samples[i])
+                    project(count,offset[x]+f*(offset[x+1]-offset[x]),offset[y],band.toFloat())
+                    val sx=px[count];val sy=py[count]
+                    if (rec[count]<=0 || !visible(sx,sy,pz[count])) continue
+                    val title="$band m"
+                    val half=brush.measureText(title)*.5f
+                    val r=android.graphics.RectF(sx-half-pad,sy-2.3f*pad,sx+half+pad,sy+2.3f*pad)
+                    if (r.left<w*.08 || r.right>w*.85 || r.top<h*.12 || r.bottom>h*.76 ||
+                        occupied.any { android.graphics.RectF.intersects(it,r) }) continue
+                    brush.color=0xdffdf5df.toInt()
+                    out.drawRoundRect(r,pad,pad,brush)
+                    brush.color=0xff473622.toInt()
+                    out.drawText(title,sx-half,sy+pad,brush)
+                    r.inset(-3*pad,-5*pad)
+                    occupied.add(r)
+                    used.add(band)
+                    if (used.size>=5) break@outer
+                }
+            }
         }
         if (fix != null) surface(listOf(fix)).firstOrNull()?.let { pt ->
             project(count,pt[0],pt[1],pt[2])
@@ -526,6 +758,45 @@ class TerrainScene(
             out.drawCircle(px[count],py[count],15f*width,brush)
             brush.color = 0xff1465de.toInt()
             out.drawCircle(px[count],py[count],10f*width,brush)
+        }
+        if (!eye && flight != null) surface(listOf(flight.at)).firstOrNull()?.let { pt ->
+            project(count,pt[0],pt[1],pt[2])
+            val x = px[count]
+            val y = py[count]
+            if (rec[count] <= 0f || x !in 0f..w.toFloat() || y !in 0f..h.toFloat()) return@let
+            val size = max(6f,if (uiScale > 0f) 12f*uiScale else 16f*width)
+            val exposed = visible(x,y,pz[count])
+            // A hollow reticle still identifies the simulated location if a
+            // ridge intervenes. Never paint the track itself through a ridge.
+            brush.style = android.graphics.Paint.Style.STROKE
+            brush.strokeWidth = size*.40f
+            brush.color = 0xe51a253b.toInt()
+            out.drawCircle(x,y,size,brush)
+            brush.strokeWidth = size*.24f
+            brush.color = Color.WHITE
+            out.drawCircle(x,y,size,brush)
+            if (exposed) {
+                brush.style = android.graphics.Paint.Style.FILL
+                brush.color = 0xff6130ba.toInt()
+                out.drawCircle(x,y,size*.89f,brush)
+                brush.color = Color.WHITE
+                val heading = flight.heading
+                if (heading == null) out.drawCircle(x,y,size*.36f,brush)
+                else {
+                    val angle = (heading+pose.angle)*RAD
+                    val turn = atan2(sin(angle),cos(angle)*ax)/RAD
+                    out.save()
+                    out.rotate(turn.toFloat(),x,y)
+                    val arrow = android.graphics.Path()
+                    arrow.moveTo(x,y-.72f*size)
+                    arrow.lineTo(x+.55f*size,y+.53f*size)
+                    arrow.lineTo(x,y+.30f*size)
+                    arrow.lineTo(x-.55f*size,y+.53f*size)
+                    arrow.close()
+                    out.drawPath(arrow,brush)
+                    out.restore()
+                }
+            }
         }
         return result
     }

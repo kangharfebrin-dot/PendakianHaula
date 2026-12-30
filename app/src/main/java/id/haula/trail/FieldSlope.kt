@@ -13,7 +13,7 @@ internal fun groundSlope(east: Double, south: Double, spacing: Double): FieldSlo
 
 internal fun Terrain.slopeAt(at: Geo): FieldSlope? {
     if (!at.valid() || surfaceHeight(at) == null) return null
-    val delta = if (has(12,tileX(at.lon,12).toInt(),tileY(at.lat,12).toInt())) 38.0 else 153.0
+    val delta = densityAt(at)?.metres?.toDouble() ?: return null
     fun height(angle: Double) = projectPoint(at,angle,delta)?.let { surfaceHeight(it) }
     val east = ((height(90.0) ?: return null)-(height(270.0) ?: return null))/(2*delta)
     val south = ((height(180.0) ?: return null)-(height(0.0) ?: return null))/(2*delta)

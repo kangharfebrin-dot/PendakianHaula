@@ -1,6 +1,6 @@
 # Compare two local, signed installers read-only. PowerShell 7 and Android build tools 36.
 param(
-    [string]$Previous = '.local/previous/Haula-3.3.0-code11.apk',
+    [string]$Previous = '.local/previous/Haula-4.0.0-code14.apk',
     [string]$Current = 'out/Haula.apk',
     [switch]$MeasureMap
 )
@@ -15,10 +15,14 @@ $size = (Get-Item -LiteralPath $apk).Length
 $historical = $oldSize -eq 97947166 -and (Get-FileHash -LiteralPath $prev).Hash -eq 'f4b43bcb0bb50fa8b99945ceb46b662e58baccbb402f8f0b2998341d0030fac0'
 $v321 = $oldSize -eq 97625478 -and (Get-FileHash -LiteralPath $prev).Hash -eq '266abe45fcf9c847312cebeb5cc8e995f9d0d9f4a6bdebca945ea681e3483a56'
 $v330 = $oldSize -eq 97289615 -and (Get-FileHash -LiteralPath $prev).Hash -eq '0f315c3ece31ac72900c4b1cc5462834d37f4fbaa17bd0415fee7277c66673f8'
-if (!$historical -and !$v330 -and !$v321 -and ($oldSize -ne 97721886 -or (Get-FileHash -LiteralPath $prev).Hash -ne '8e6a6ad1c031b38657ae6b7f57140ffe32d3325d3fe3a7bbcfef43a2b92ac5b5')) {
-    throw 'Gunakan rilis acuan Haula 3.3.0 kode 11.'
+$v340 = $oldSize -eq 97191311 -and (Get-FileHash -LiteralPath $prev).Hash -eq '95ae0faf41d6546b788ed4d1675715930259ec31bc2ca7894ab0e49c7eacf144'
+$v350 = $oldSize -eq 97146321 -and (Get-FileHash -LiteralPath $prev).Hash -eq '3db31a926fe72b179bf82cf5ee2cde5d17e7be293ff86cc152d72561f485ac69'
+$v400 = $oldSize -eq 97261009 -and (Get-FileHash -LiteralPath $prev).Hash -eq 'bbe288311ff6f46933a27f7106d5e8efd4b8ae88703a833678618bf96de93d0c'
+if (!$v400 -and !$v350 -and !$historical -and !$v340 -and !$v330 -and !$v321 -and ($oldSize -ne 97721886 -or (Get-FileHash -LiteralPath $prev).Hash -ne '8e6a6ad1c031b38657ae6b7f57140ffe32d3325d3fe3a7bbcfef43a2b92ac5b5')) {
+    throw 'Gunakan rilis acuan Haula 4.0.0 kode 14.'
 }
-if ($size -ge $oldSize) { throw 'APK lebih besar atau sama dengan versi acuan.' }
+if ($size -ge 100000000) { throw 'Batas APK adalah kurang dari 100 MB.' }
+if (!$v400 -and !$v350 -and $size -ge $oldSize) { throw 'APK lebih besar atau sama dengan versi acuan.' }
 function Get-HaulaSignerDigest([string]$File) {
     $certificate = & "$tools/apksigner.bat" verify --print-certs $File | Select-String 'certificate SHA-256 digest'
     if ($LASTEXITCODE -ne 0 -or !$certificate) {throw 'Tanda tangan APK tidak dapat diverifikasi.'}
@@ -28,7 +32,7 @@ if ((Get-HaulaSignerDigest $apk) -ne (Get-HaulaSignerDigest $prev)) {throw 'Sert
 & "$tools/zipalign.exe" -c -P 16 4 $apk
 if ($LASTEXITCODE -ne 0) {throw 'Penyelarasan APK gagal.'}
 $pkg = (& "$tools/aapt.exe" dump badging $apk)[0]
-$expectedVersion = if ($v330) { "versionCode='12' versionName='3.4.0'" } elseif ($v321) { "versionCode='11' versionName='3.3.0'" } elseif ($historical) { "versionCode='9' versionName='3.2.0'" } else { "versionCode='10' versionName='3.2.1'" }
+$expectedVersion = if ($v400) { "versionCode='15' versionName='4.1.0'" } elseif ($v350) { "versionCode='14' versionName='4.0.0'" } elseif ($v340) { "versionCode='13' versionName='3.5.0'" } elseif ($v330) { "versionCode='12' versionName='3.4.0'" } elseif ($v321) { "versionCode='11' versionName='3.3.0'" } elseif ($historical) { "versionCode='9' versionName='3.2.0'" } else { "versionCode='10' versionName='3.2.1'" }
 if (!$pkg.Contains("name='id.haula.trail' $expectedVersion")) {throw $pkg}
 $pers = & "$tools/aapt.exe" dump permissions $apk
 $oldPerm = & "$tools/aapt.exe" dump permissions $prev
@@ -47,6 +51,11 @@ try {
  if (!$historical) {
     $previousAssets['assets/indonesia.map'] = '51c17c5d8ffad0ac5c3d6127460ed84538adf3ecfd3af92d94ab593c63371ab7'
  }
+ if ($v350 -or $v400) {
+    $previousAssets['assets/indonesia.map']='688ef862d0bd7052a6cc86edc49e38ea3a7b332fb749e24f90f76166cd193c9f'
+    $corridor=$zip.GetEntry('assets/corridors.bin')
+    if (!$corridor -or $corridor.CompressedLength -ne $corridor.Length) {throw 'Missing or compressed corridors'}
+ }
  $verified=0
  foreach ($entry in $before.Entries | Where-Object {$_.FullName -like 'assets/*' -and $_.Length -gt 0}) {
    $n=$entry.FullName
@@ -57,14 +66,30 @@ try {
    if ($n -in 'assets/indonesia.map','assets/terrain.bin') {
      if((Get-HaulaAssetDigest $entry) -ne $previousAssets[$n]){throw "Unexpected reference $n"}
      if($now.CompressedLength -ne $now.Length){throw 'Asset is not seekable'}
-     $line=Get-Content scripts/trail.sha256|Where-Object {$_.EndsWith($now.Name)}
-     if(!$line -or $hash -ne $line.Split(' ')[0]){throw $n}
+     $expected = if ($v340 -or $v350 -or $v400) {
+        ((Get-Content scripts/trail.sha256 | Where-Object {$_.EndsWith("  "+$now.Name)}) -split '  ')[0]
+     } elseif ($n -eq 'assets/indonesia.map') { '51c17c5d8ffad0ac5c3d6127460ed84538adf3ecfd3af92d94ab593c63371ab7' } else { $previousAssets[$n] }
+     if (!$expected -or $hash -ne $expected){throw $n}
      "$n $($now.Length) OK"
    } elseif ((Get-HaulaAssetDigest $entry) -ne $hash){throw "Asset changed $n"}
    $verified++
  }
- if ($verified -ne 166) {throw 'Incomplete baseline asset set'}
- if ($zip.Entries | Where-Object { $_.FullName -like 'assets/*' -and $_.Length -and !$before.GetEntry($_.FullName) }) {
+ $count = if ($v350 -or $v400) { 167 } else { 166 }
+ if ($verified -ne $count) {throw 'Incomplete baseline asset set'}
+ $extra = if ($v400) { 'assets/earth.bin' } elseif ($v340) { 'assets/corridors.bin' } else { '' }
+ if ($v400) {
+    $atlas=$zip.GetEntry($extra)
+    $expected=((Get-Content scripts/trail.sha256 | Where-Object { $_.EndsWith("  earth.bin") }) -split '  ')[0]
+    if (!$atlas -or $atlas.Length -ne $atlas.CompressedLength -or (Get-HaulaAssetDigest $atlas) -ne $expected) {throw 'Unverified Earth atlas'}
+    "Verified Earth atlas $($atlas.Length) bytes"
+ }
+ if ($v340) {
+    $corridor=$zip.GetEntry($extra)
+    $expected=((Get-Content scripts/trail.sha256 | Where-Object { $_.EndsWith("  corridors.bin") }) -split '  ')[0]
+    if (!$corridor -or $corridor.CompressedLength -ne $corridor.Length -or (Get-HaulaAssetDigest $corridor) -ne $expected) {throw 'Missing or mismatched corridors'}
+    "New terrain corridors $($corridor.Length) bytes, verified"
+ }
+ if ($zip.Entries | Where-Object { $_.FullName -like 'assets/*' -and $_.FullName -ne $extra -and $_.Length -and !$before.GetEntry($_.FullName) }) {
     throw 'Unexpected additional assets'
  }
  $audios=0
@@ -72,12 +97,12 @@ try {
  $audioEntries = $zip.Entries | Where-Object {$_.FullName -like 'res/*.wav'}
  foreach ($wav in (Get-ChildItem app/src/main/res/raw/alert*.wav)) {
    $expected=(Get-FileHash -LiteralPath $wav.FullName).Hash
-   if (!$v330 -and $expected -notin $previousClips){throw 'Different alert audio'}
-   if (!$v330 -and !$v321 -and !($audioEntries | Where-Object {$_.Length -eq $wav.Length -and (Get-HaulaAssetDigest $_) -eq $expected})) {throw $wav.Name}
+   if (!$v400 -and !$v350 -and !$v340 -and !$v330 -and $expected -notin $previousClips){throw 'Different alert audio'}
+   if (!$v400 -and !$v350 -and !$v340 -and !$v330 -and !$v321 -and !($audioEntries | Where-Object {$_.Length -eq $wav.Length -and (Get-HaulaAssetDigest $_) -eq $expected})) {throw $wav.Name}
    $audios++
  }
- if ($v330 -or $v321) {
-   if ($v330) {
+ if ($v400 -or $v350 -or $v340 -or $v330 -or $v321) {
+   if ($v400 -or $v350 -or $v340 -or $v330) {
      $previousClips = @($before.Entries | Where-Object {$_.FullName -like 'res/*.flac'} | ForEach-Object { Get-HaulaAssetDigest $_ })
      $flac = @($zip.Entries | Where-Object {$_.FullName -like 'res/*.flac'})
      if ($flac.Count -ne 9 -or ($flac | Where-Object { $_.Length -ne $_.CompressedLength })) {throw 'FLAC layout'}
@@ -104,7 +129,8 @@ try {
  $dexOldBytes = ($oldDex | Measure-Object CompressedLength -Sum).Sum
  $dexBytes = ($dex | Measure-Object CompressedLength -Sum).Sum
  $mapSaving = $before.GetEntry('assets/indonesia.map').Length - $zip.GetEntry('assets/indonesia.map').Length
- if (!$historical -and ($mapSaving -ne 0 -or (Get-HaulaAssetDigest $before.GetEntry('assets/indonesia.map')) -ne (Get-HaulaAssetDigest $zip.GetEntry('assets/indonesia.map')))) {throw 'National map changed'}
+ if (!$historical -and !$v340 -and ($mapSaving -ne 0 -or (Get-HaulaAssetDigest $before.GetEntry('assets/indonesia.map')) -ne (Get-HaulaAssetDigest $zip.GetEntry('assets/indonesia.map')))) {throw 'National map changed'}
+ if ($v340 -and ($mapSaving -le 0 -or ($dexBytes - $dexOldBytes + $corridor.Length) -ge $mapSaving)) {throw 'Map saving must exceed the new data and DEX'}
  if ($historical -and ($mapSaving -le 0 -or ($dexBytes - $dexOldBytes) -ge $mapSaving)) {throw 'Map saving must exceed growth in DEX'}
  if ((Get-HaulaAssetDigest $before.GetEntry('assets/terrain.bin')) -ne (Get-HaulaAssetDigest $zip.GetEntry('assets/terrain.bin'))) {throw 'Terrain changed'}
  "DEX in APK $dexOldBytes -> $dexBytes ($($dexBytes - $dexOldBytes))"
@@ -118,7 +144,7 @@ try {
 if((Get-FileHash -LiteralPath $apk).Hash -ne ((Get-Content "$apk.sha256" -First 1) -split ' ')[0]){throw 'Mismatch APK'}
 $pkg
 "Certificate and permissions match, INTERNET absent"
-"Before $oldSize, after $size bytes, lower by $([Math]::Round(100*(1-$size/$oldSize),3))%"
+"Before $oldSize, after $size bytes, delta $([Math]::Round(100*($size/$oldSize-1),3))%"
 Get-Content -LiteralPath "$apk.sha256"
 
 if ($MeasureMap) {

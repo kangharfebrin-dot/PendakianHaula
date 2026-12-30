@@ -17,8 +17,8 @@ import kotlinx.coroutines.*
 internal fun SurveyPanel(t:Trail) {
     val ctx=LocalContext.current
     val v=hub
-    var open by rememberSaveable(t.id) { mutableStateOf(false) }
-    var paper by rememberSaveable(t.id) { mutableStateOf(false) }
+    var open by rememberSaveable(t.id) { mutableStateOf(v.dest.tool in setOf("B11","B12","B13","B25")) }
+    var paper by rememberSaveable(t.id) { mutableStateOf(v.dest.tool=="B21") }
     Panel {
         Item("Salin peta ke kertas","Utara di atas, skala dan kunci gerakan",I.Map) { paper=true }
         SwitchRow("Periksa jalur",open,"Jenis jalan, akses dan perpotongan dengan aliran air.") { open=it }

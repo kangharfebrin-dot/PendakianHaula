@@ -15,15 +15,33 @@ import kotlin.math.roundToInt
 internal class TileBackdrop(private val budget: Long = minOf(20L shl 20, Runtime.getRuntime().maxMemory() / 14)) {
     private val recent = LinkedHashMap<Tile, TileBitmap>(32, .75f, true)
     private var bytes = 0L
+    private var limit = budget
+    @Synchronized
+    fun tune(headroom: Long) {
+        limit = when {
+            headroom < (32L shl 20) -> budget / 4
+            headroom < (60L shl 20) -> budget / 2
+            headroom > (80L shl 20) -> budget
+            else -> limit
+        }
+        trim()
+    }
+
+    @Synchronized
+    internal fun usedBytes() = bytes
     private fun weight(tile: Tile) = tile.tileSize * tile.tileSize * 4L
 
     @Synchronized
     fun retain(tile: Tile, image: TileBitmap) {
-        if (recent[tile] === image || weight(tile) > budget) return
+        if (recent[tile] === image || weight(tile) > limit) return
         image.incrementRefCount()
         val old = recent.put(tile, image)
         if (old == null) bytes += weight(tile) else old.decrementRefCount()
-        while (bytes > budget) {
+        trim()
+    }
+
+    private fun trim() {
+        while (bytes > limit) {
             val entry = recent.entries.iterator().next()
             bytes -= weight(entry.key)
             recent.remove(entry.key)?.decrementRefCount()
@@ -59,9 +77,19 @@ internal class TileBackdrop(private val budget: Long = minOf(20L shl 20, Runtime
         var covered = false
         // Reuse a coarser view on re-entry. Mapsforge already handles the
         // deeper parent chain within the current view.
-        tile.parent?.let { parent ->
-            covered = patch(canvas, parent, x, y, s, s, (tile.tileX and 1) * (s/2),
-                (tile.tileY and 1) * (s/2), s/2)
+        // A fast two-finger zoom can skip an entire native level. Limit the
+        // fallback to four levels and draw finer pieces over it when available.
+        var parent=tile.parent
+        for (depth in 1..4) {
+            val ancestor=parent ?: break
+            val step=1 shl depth
+            if (s%step!=0) break
+            val crop=s/step
+            if (patch(canvas,ancestor,x,y,s,s,(tile.tileX%step)*crop,(tile.tileY%step)*crop,crop)) {
+                covered=true
+                break
+            }
+            parent=ancestor.parent
         }
         // During zoom-out, retain all available quadrants at the previous
         // native resolution. Odd tile sizes must not leave a one-pixel seam.

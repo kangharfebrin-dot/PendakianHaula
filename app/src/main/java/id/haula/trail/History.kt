@@ -112,6 +112,10 @@ fun Report(id: String) {
         },
     ) {
         Title(h.name)
+        val insight = v.dest.tool in setOf("P04","P07","B02","B19","F06")
+        if (insight) samples?.let { ReportInsights(h,it,pts,track,pins) }
+        if (v.dest.tool=="B22") ShoePicker(h)
+        if (v.dest.tool=="B17" && pts.size>=2) PrivateExport(pts)
         Sub(dateText(h.started, "EEEE, d MMM yyyy • HH:mm") + " – " + dateText(h.end, "HH:mm"))
         if (samples == null) LinearProgressIndicator(Modifier.fillMaxWidth())
         else if (fit.isNotEmpty()) {
@@ -157,6 +161,7 @@ fun Report(id: String) {
             Metrics("Naik" to meters(h.up), "Turun" to meters(h.down), "Tertinggi" to meters(h.top))
             if (h.plannedMeters > 0)
                 Sub("Rencana ${km(h.plannedMeters)} • Selisih ${km(h.length-h.plannedMeters)}")
+            PlanReview(h)
             if (h.startBattery > 0 && h.endBattery >= 0)
                 Sub("Baterai ${h.startBattery}% → ${h.endBattery}%")
             if (h.load > 0) Sub("Bawaan yang ditandai • " + mass(h.load))
@@ -180,8 +185,9 @@ fun Report(id: String) {
                     raw = it
                 }
             }
-        samples?.let { ReportInsights(h,it,pts,track,pins) }
-        ShoePicker(h)
+        if (samples!=null) SavedCheck(h,pts)
+        if (!insight) samples?.let { ReportInsights(h,it,pts,track,pins) }
+        if (v.dest.tool!="B22") ShoePicker(h)
         Section("Jurnal & evaluasi", if (h.journal.isNotBlank()) "Edit" else "Tulis") {
             v.push(Screen.JOURNAL, id)
         }
@@ -195,6 +201,9 @@ fun Report(id: String) {
             if (h.weather != "") Sub("Cuaca • " + h.weather)
             if (h.surface != "") Sub("Kondisi jalur • " + h.surface)
             if (h.journal != "") Txt(h.journal)
+            if (h.forgotten.isNotEmpty()) Sub("Terlupa • "+h.forgotten.joinToString())
+            if (h.feedback.isNotEmpty()) h.packed.forEach {g-> h.feedback[g.id]?.let {Sub(g.name+" • "+it)} }
+            if (h.consumed.isNotEmpty()) Sub("Berat sesuai sisa tercatat • "+mass(h.leftGrams))
             if (h.next != "") Sub("Untuk selanjutnya • " + h.next)
             if (h.packed.isNotEmpty())
                 Sub("${h.used.size} dari ${h.packed.size} barang ditandai dipakai")
@@ -209,13 +218,14 @@ fun Report(id: String) {
             if (pts.size>=2) {
                 Action("Jelajahi rekaman", I.ShowChart, alt = true) { v.push(Screen.EXPLORE, h.id, "rekaman") }
                 Action("Putar ulang jejak", I.PlayArrow) { v.push(Screen.REPLAY,h.id) }
+                OrbitLink("Jejak di Bumi",h.id,pts)
                 Action("Lihat rekaman 3D",I.Terrain,alt=true) { v.push(Screen.TERRAIN,h.id,"history") }
             }
             Section("Ekspor lokal")
             Action("Simpan GPX", I.FileDownload) {
                 v.export(h.name + ".gpx") { Gpx.write(Trail(h.name, pts, pins), it) }
             }
-            if (pts.size >= 2) PrivateExport(pts)
+            if (v.dest.tool!="B17" && pts.size >= 2) PrivateExport(pts)
             Action("Simpan kartu perjalanan PNG", I.Image, alt = true) {
                 v.export(h.name + ".png") { drawSummary(h, pts, it) }
             }
@@ -290,6 +300,7 @@ fun Journal(id: String) {
                 v.image { h = h.copy(photos = h.photos + it) }
             }
         }
+        GearNotes(h) {h=it}
         if (h.packed.isNotEmpty())
             Panel {
                 Cap("Barang yang dipakai")

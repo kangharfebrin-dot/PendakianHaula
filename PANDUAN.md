@@ -1,5 +1,46 @@
 # Haula • Panduan pendakian pribadi
 
+## Haula 4.1.0 • Peta dan persiapan
+
+[Buka panduan globe dan 53 area citra](docs/tracking/haula-4.1.0.md) · [Katalog 128 pintasan](docs/tracking/katalog.html)
+
+- Pilih **Jelajahi Bumi** dari beranda atau ikon globe dari peta. Ketuk **Merbabu** lalu **Peta 2D** atau **Medan 3D**. Nama sumber dan tahun membantu membedakan citra lama dari pengamatan lapangan.
+- Buka **Detail jalur → Jalur di Bumi → Tur GPX**. Geser globe saat diputar untuk melihat sekitar. Ketuk bidik untuk mengikuti kembali. Pilih **Rute** untuk melihat keseluruhan GPX. Ikon informasi di kartu jalur menampilkan panjang yang berada dalam cakupan citra rinci.
+- Di **Cari fitur**, gunakan E01–E06 untuk peta dan tur, E07 untuk memeriksa persiapan. Ketuk bintang untuk menyematkan alat di beranda. Mengetuk ulang bintang melepas pintasan tanpa menghapus data.
+- Di **Rekam → Statistik**, buka **Pantau kualitas GPS** untuk meninjau tren galat, jumlah bacaan untuk panduan dan jeda panjang. Nilai ini berasal dari perangkat dan tidak membuktikan posisi sebenarnya.
+
+## Haula 4.0.0 • Alur cepat
+
+[Lihat 66 pengembangan dan 7 tambahan](docs/tracking/haula-4.0.0.md). Kode berikut dapat diketik lengkap di **Cari fitur**. Fitur tertentu memerlukan GPX, rencana, barang atau rekaman yang sudah selesai. Data pribadi disimpan di HP.
+
+| Kebutuhan | Cara memakainya |
+| --- | --- |
+| Ingin melihat profil serta jalur bersama | Cari **H07** dan pilih GPX. Tekan putar untuk memulai, geser kamera untuk melihat sekitar, tekan bidik untuk mengikuti lagi. **Terbang** dan **Sudut mata** mengatur sudut kamera. |
+| Menyiapkan jalur keluar | Cari **S03** dan pilih rencana, lalu tetapkan GPX kedua. Tinjau arah dan titik temu di peta. Saat merekam pilih **Ikuti jalur keluar** atau kembali ke GPX utama. Jalur yang tidak tersambung tetap terpisah. |
+| Mencatat akses dan kondisi air | Buka **S02**, pilih titik, isi **Riwayat pengecekan** dan simpan titik. Kondisi terakhir dapat berubah. Titik air bukan jaminan air layak minum. |
+| Mengecek bekal | **H52** menghitung kebutuhan harian yang kamu masukkan. Terapkan perubahan ke checklist setelah meninjau jumlahnya. **H53** mencatat pemakaian selama rekaman. Konfirmasi pengurangan stok hanya dari jurnal. |
+| Menyusun tas bersama regu | Tambahkan jumlah orang di rencana. Di **H51**, isi kapasitas sisa tiap rekan. Usulan pembagian memerlukan konfirmasi terpisah. **H50** mengatur sisi kiri dan kanan tas. |
+| Menyiapkan batas memberi kabar | Cari **S07**, isi tanggal, jam dan zona waktu lalu pilih **Ingatkan di HP**. Kirim kabar sendiri dan tandai selesai. Notifikasi bisa tertunda atau tidak muncul jika izin dibatasi. |
+| Memeriksa kesiapan | **S01** merangkum daya, GPS, rencana dan perlengkapan. Uji posisi perlu izin presisi. Pemeriksaan tidak otomatis mengubah izin atau pengaturan HP. |
+| Mengatasi hilang arah | **H29** membuka titik acuan bertanggal, kompas dan jejak kembali. **H36** adalah latihan memakai data buatan. **H34** hanya membentuk QR dari kolom yang dipilih atau diketik. |
+| Mengecek rekaman | **H37** membandingkan titik yang tersimpan dan statistik. Jika salinan terakhir masih ada, simpan terpisah sebelum memulai rekaman baru. Periksa isi cadangan sebelum memulihkan karena pemulihan lengkap mengganti data lokal. |
+| Menilai perjalanan sebelumnya | **H39** membandingkan medan dan beban. **S04** memperkirakan durasi per 500 m. **S05** menghitung kunjungan per perjalanan. Tidak ada pengiriman riwayat untuk analisis. |
+
+### Mengapa sebagian angka belum tampil
+
+Kisaran waktu memerlukan rekaman dengan elevasi dan waktu yang memadai dari sedikitnya dua perjalanan yang berbeda. Zona penerimaan lemah memerlukan pengulangan lokasi dengan bacaan buruk. Estimasi daya menunggu 10 menit aktif, 250 m dan penurunan dua poin baterai. Mencolokkan pengisi daya selama perjalanan menghentikan proyeksi sesi tersebut. Data kosong dibiarkan kosong.
+
+## Panduan 3.5.0 yang tetap berlaku
+
+Gunakan **Cari fitur** di Beranda atau ikon kaca pembesar di Saya. Cari nama alat, tujuan atau kode dari katalog. Pilih rencana, jalur atau rekaman bila diminta. Kembali akan mengembalikan pencarian sebelumnya.
+
+1. **Sebelum berangkat**, buka Detail jalur → Jarak antarpenanda air, lalu Jelajahi jalur → Waktu. Atur akhir setiap hari di grafik. Buka draf rencana dan cek jadwalnya. Buka Detail rencana → Kartu untuk kontak untuk membuat berkas teks dengan batas kabar.
+2. **Di jalur**, gunakan Diagnostik → Baca posisi sekarang untuk pengukuran diam. Di Rekam → Statistik tandai kondisi langit sesuai keadaan. Pilih tiga angka tampilan untuk mode aktif. Kompas menyediakan pengingat titik pribadi.
+3. **Saat meninjau jalur**, gunakan Medan 3D → Putar 3D. Geser atau putar tampilan untuk mengamati sekitar. Tombol bidik mengembalikan kamera. Periksa kerapatan data di Peta → Lapisan peta.
+4. **Setelah selesai**, buka Laporan → Analisis rekaman → Sinyal & daya atau Dua jejak. Sebelum menyimpan salinan GPX tersamar, periksa batas privasi dan jalur hijau yang tersisa.
+
+[Langkah lengkap, cakupan dan batas pengukuran](docs/tracking/peta-gps-3.5.0.md)
+
 ## Haula 3.4.0 • Meninjau jalur lebih rinci
 
 [Lihat perubahan peta, GPS dan medan per fitur](docs/tracking/peta-gps-3.4.0.md). Saat memakai peta, ketuk tombol informasi di kiri bawah untuk melihat sumber dan lisensi. Kredit awal mengecil setelah 5,5 detik.

@@ -137,6 +137,11 @@ class Store(val ctx: Context) {
     private val summits by lazy { readPeaks(ctx) }
     internal val catalogLabels by lazy { CatalogLabels(summits, places.all) }
     val terrain by lazy { runCatching { Terrain(ctx.assets) }.getOrNull() }
+    private val atlas=lazy { runCatching { EarthAtlas(ctx.assets) }.getOrNull() }
+    internal val earth get()=atlas.value
+    internal fun trimEarth() { if(atlas.isInitialized()) atlas.value?.trim() }
+    internal val tail=Breadcrumb(ctx.noBackupFilesDir)
+    internal val tailProblem=MutableStateFlow(false)
     val live = MutableStateFlow(Live())
     val recording = MutableStateFlow(false)
     val backtrack = MutableStateFlow<List<Geo>>(emptyList())
@@ -149,6 +154,7 @@ class Store(val ctx: Context) {
                 committed = s
                 state.value = s
                 ready.value = true
+                if (s.plans.nextContact()!=null) ctx.scheduleContact(s.plans)
             } catch (e: Exception) {
                 error.value = "Gagal membuka data lokal. Data tidak dihapus. " + e.message
                 return@launch
@@ -172,11 +178,32 @@ class Store(val ctx: Context) {
         state.value = updated
         queue
             .trySend {
+                val old=committed
+                val prev=old?.current
+                val active=updated.current
+                // A full disk must not let a failed spare write suppress the Room transaction.
+                try {
+                    if (point!=null && point.reason.isEmpty() && active?.id==point.hike) {
+                        tail.append(active,point.geo())
+                        tailProblem.value=false
+                    }
+                    if (prev!=null && (active==null || active.paused && !prev.paused)) tail.flush()
+                } catch (_:Exception) { tailProblem.value=true }
                 db.runInTransaction {
                     persist(dao, committed, updated)
                     if (point != null) dao.addPoint(point)
                 }
                 committed = updated
+                if (old?.plans !== updated.plans && (old?.plans?.nextContact()!=updated.plans.nextContact() ||
+                    old?.plans?.any {it.contactAlerted && !it.contactDone}!=updated.plans.any {it.contactAlerted && !it.contactDone}) &&
+                    !ctx.scheduleContact(updated.plans) && updated.plans.nextContact()!=null)
+                    error.value="Pengingat kabar belum terjadwal. Periksa pengaturan pengingat."
+                if (old!=null && old.hikes.size>updated.hikes.size) {
+                    val copy=tail.read()
+                    if (copy!=null && updated.hikes.none(copy::belongsTo)) {
+                        try {tail.forget();tailProblem.value=false} catch (_:Exception) {tailProblem.value=true}
+                    }
+                }
             }
             .getOrThrow()
     }
@@ -250,8 +277,10 @@ class Store(val ctx: Context) {
                     persist(dao, null, newData)
                     points.forEach { dao.addPoint(it.copy(seq = 0)) }
                 }
+                try { tail.forget();tailProblem.value=false } catch (_:Exception) {tailProblem.value=true}
                 committed = newData
                 state.value = newData
+                ctx.scheduleContact(newData.plans)
             } finally {
                 replacing = false
             }
@@ -264,9 +293,11 @@ class HaulaApp : Application() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         baseTiles.clear()
+        if (storeHolder.isInitialized()) storeHolder.value.trimEarth()
     }
 
-    val store by lazy { Store(this) }
+    private val storeHolder=lazy { Store(this) }
+    val store by storeHolder
 
     override fun onCreate() {
         super.onCreate()

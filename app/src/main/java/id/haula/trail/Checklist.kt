@@ -91,6 +91,7 @@ fun PackPage(id: String, initial: String = "") {
                     Action("Simulasi tas", I.Backpack, Modifier.weight(1f), alt = true) { v.push(Screen.LOADOUT,p.id) }
                 }
             }
+            item { KitReview(p,kit) }
             if (detail)
                 item {
                     val profile = data.profile
@@ -371,6 +372,10 @@ fun KitRowEditor(id: String, key: String) {
                 Cap("Pembagian barang regu")
                 Field("Dibawa oleh (kosong jika sendiri)", c.owner) {
                     c = c.copy(owner = it, confirmed = false)
+                }
+                if (c.owner.isNotBlank()) {
+                    var external by rememberSaveable {mutableStateOf(c.externalGrams.input())}
+                    Field("Berat untuk rekan (gram)",external,number=true) { external=it; c=c.copy(externalGrams=it.dec(),confirmed=false) }
                 }
                 if (c.owner != "")
                     CheckRow("Sudah dikonfirmasi oleh teman", c.confirmed) {

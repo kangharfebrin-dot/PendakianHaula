@@ -9,8 +9,16 @@ import androidx.compose.ui.unit.*
 import java.time.*
 import kotlin.math.*
 
+internal val Hike.shoeSwap get() = shoeId!="" && nextShoe!="" && nextShoe!=shoeId &&
+    swapMeters>0 && swapMeters<length
+
 internal fun Library.mileage(shoe:String) = if (shoe.isBlank()) 0.0 else
-    hikes.filter { it.done && it.shoeId==shoe }.sumOf { it.length }
+    hikes.sumOf { h -> when {
+        !h.done -> 0.0
+        h.shoeId==shoe -> if (h.shoeSwap) h.swapMeters else h.length
+        h.shoeSwap && h.nextShoe==shoe -> h.length-h.swapMeters
+        else -> 0.0
+    } }
 
 @Composable
 internal fun ShoePicker(h:Hike) {
@@ -20,16 +28,43 @@ internal fun ShoePicker(h:Hike) {
         (h.packed.filter { it.kind=="Sepatu" }.map { it.id to it.name } +
             data.gear.filter { it.kind=="Sepatu" }.map { it.id to it.name }).distinctBy { it.first }
     }
-    if (options.isEmpty() && h.shoeId=="") return
+    if (options.isEmpty() && h.shoeId=="") { Sub("Tambahkan sepatu di Peralatan agar jarak pemakaian bisa dicatat."); return }
     Panel {
         Cap("Pemakaian sepatu")
         Pick("Sepatu dipakai",h.shoeName.ifBlank { "Belum dipilih" },
             listOf("Tidak dicatat")+options.map { it.second }) { i ->
             val s=options.getOrNull(i-1)
-            db.updateHike(h.id) { it.copy(shoeId=s?.first.orEmpty(),shoeName=s?.second.orEmpty()) }
+            if (s?.first.orEmpty()!=h.shoeId) db.updateHike(h.id) {
+                it.copy(shoeId=s?.first.orEmpty(),shoeName=s?.second.orEmpty(),nextShoe="",nextShoeName="",swapMeters=0.0)
+            }
         }
-        Sub("Pilih satu pasang yang benar-benar dipakai. Mengganti pilihan memindahkan jarak rekaman ini.")
-        if (h.shoeId!="") ShoeTotal(h.shoeId,h.shoeName)
+        Sub("Pilih sepatu yang dipakai. Mengganti pilihan pertama mengembalikan seluruh jarak ke pasangan itu.")
+        if (h.shoeId!="") {
+            val other=options.filter { it.first!=h.shoeId }
+            var split by remember(h.shoeId) { mutableStateOf<Pair<String,String>?>(null) }
+            if (other.isNotEmpty() && h.length>1) Pick("Berganti sepatu",
+                if (h.shoeSwap) h.nextShoeName else "Tidak berganti",
+                listOf("Tidak berganti")+other.map { it.second }) { i ->
+                if (i==0) db.updateHike(h.id) { it.copy(nextShoe="",nextShoeName="",swapMeters=0.0) }
+                else split=other[i-1]
+            }
+            split?.let { second ->
+                val initial=if (h.shoeSwap) h.swapMeters else h.length/2
+                AskText("Berganti pada km berapa?",num(initial/1000,4),{split=null},validate={
+                    val m=it.dec()*1000
+                    if (m>0 && m<h.length) null else "Masukkan jarak di antara awal dan "+km(h.length)
+                }) { value ->
+                    db.updateHike(h.id) { it.copy(nextShoe=second.first,nextShoeName=second.second,swapMeters=value.dec()*1000) }
+                    split=null
+                }
+            }
+            if (h.shoeSwap) {
+                Metrics("Pertama" to km(h.swapMeters),"Kedua" to km(h.length-h.swapMeters))
+                Link("Batalkan pembagian") { db.updateHike(h.id) { it.copy(nextShoe="",nextShoeName="",swapMeters=0.0) } }
+            }
+            ShoeTotal(h.shoeId,h.shoeName)
+            if (h.shoeSwap) ShoeTotal(h.nextShoe,h.nextShoeName)
+        }
     }
 }
 
@@ -94,10 +129,13 @@ internal fun PeriodSummary(hikes:List<Hike>) {
         Gauge(last,max(meters,last),muted)
         Sub("Waktu aktif "+clock(current.sumOf { it.activeTime })+" • periode sebelumnya "+km(last)+". Dihitung menurut tanggal mulai di zona HP.")
     }
-    val shoes=hikes.filter { it.shoeId!="" }.distinctBy { it.shoeId }
+    val shoes=hikes.filter { it.shoeId!="" }.flatMap {
+        if (it.shoeSwap) listOf(it.shoeId to it.shoeName,it.nextShoe to it.nextShoeName)
+        else listOf(it.shoeId to it.shoeName)
+    }.distinctBy { it.first }
     if (shoes.isNotEmpty()) Panel {
         Cap("Jarak per pasang")
-        shoes.forEach { ShoeTotal(it.shoeId,it.shoeName) }
+        shoes.forEach { ShoeTotal(it.first,it.second) }
     }
 }
 

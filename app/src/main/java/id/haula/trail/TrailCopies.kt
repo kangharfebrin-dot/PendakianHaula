@@ -1,7 +1,5 @@
 package id.haula.trail
 
-import kotlin.math.*
-
 /** Compare recorded geometry, including all breaks. Different names, elevations and
  * timestamps are allowed. The user can still keep a distinct annotated copy. */
 internal fun Trail.sameGeometry(other: Trail): Boolean {
@@ -24,31 +22,34 @@ internal fun joinTrails(sources: List<Trail>, title: String): Trail {
     },sources.flatMap { t -> t.pins.map { it.copy(id=uid()) } })
 }
 
-/** Drop any leg which might enter the two closed circles, even if both endpoints
- * lie outside. Triangle inequality gives a conservative bound on the entire arc. */
-internal fun trimmedTrail(points: List<Geo>, radius: Int): Trail? {
-    if (points.size < 2 || radius !in 1..10000) return null
-    val first = points.first()
-    val last = points.last()
+/** Exclude a whole leg if a visit to any closed circle is possible, even
+ * between two outside fixes. No invented boundary points or joins. */
+internal fun trimmedTrail(points: List<Geo>, radius: Int, extra: List<Geo> = emptyList(),
+                          check: () -> Unit = {}): Trail? {
+    if (points.size < 2 || radius !in 1..10000 || extra.size > 4) return null
+    val zones = listOf(points.first(),points.last()) + extra
+    if (zones.any { !it.valid() }) return null
     val result = ArrayList<Geo>()
     var emitting = false
-    var a = 0.0
-    var b = distance(first,last)
+    val prev = DoubleArray(zones.size) { distance(zones[it],points.first()) }
     for (i in 1 until points.size) {
+        if (i and 1023 == 0) check()
         val p = points[i]
+        if (!p.valid()) return null
         val q = points[i-1]
-        val c = distance(first,p)
-        val d = distance(last,p)
-        val length = distance(q,p)
-        // Margin also covers rounding to GPX decimal coordinates.
-        val safe = !p.start && min(a+c,b+d) > length+2*(radius+1)
+        val limit = distance(q,p)+2*(radius+1)
+        var safe = !p.start
+        // Triangle inequality and 1 m margin for exported decimal rounding.
+        for (j in zones.indices) {
+            val d = distance(zones[j],p)
+            safe = safe && prev[j]+d > limit
+            prev[j] = d
+        }
         if (safe) {
             if (!emitting) result.add(q.copy(time=0L,start=true))
             result.add(p.copy(time=0L,start=false))
         }
         emitting = safe
-        a=c
-        b=d
     }
     return if (result.size >= 2) Trail("Jalur",result) else null
 }

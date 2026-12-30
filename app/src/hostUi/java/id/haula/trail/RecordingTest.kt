@@ -26,6 +26,50 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class RecordingTest {
     @Test
+    fun checkInReceiverNotifiesOnceReschedulesAndClearsOnConfirmation() {
+        val ctx = ApplicationProvider.getApplicationContext<HaulaApp>()
+        shadowOf(ctx).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val store = ctx.store
+        val clock = shadowOf(Looper.getMainLooper())
+        val alarms = shadowOf(ctx.getSystemService(AlarmManager::class.java))
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        fun awaitState(predicate: () -> Boolean) {
+            repeat(1000) {
+                clock.idle()
+                if (predicate()) return
+                Thread.sleep(10)
+            }
+            error("Check-in state did not converge: " + store.error.value)
+        }
+        awaitState { store.ready.value }
+        val due = Plan("PRIVATE", contactAt = now() - 2000L)
+        val later = Plan("Future", contactAt = now() + 7200000L)
+        val done = Plan("Done", contactAt = due.contactAt, contactDone = true)
+        runBlocking { store.replace(Library(plans = listOf(due, done, later)), emptyList()) }
+        val alarmIntent = Intent(ctx, AlarmReceiver::class.java).setAction(CONTACT_DUE)
+        AlarmReceiver().onReceive(ctx, alarmIntent)
+        awaitState { store.data.plan(due.id)?.contactAlerted == true && shadowOf(nm).allNotifications.isNotEmpty() }
+        runBlocking {
+            store.flush()
+            assertEquals(0, checkContact(ctx))
+        }
+        val note = shadowOf(nm).allNotifications.single()
+        assertTrue(note.extras.getString("android.title")?.contains("memberi kabar") == true)
+        assertFalse(note.extras.getString("android.text").orEmpty().contains(due.name))
+        assertEquals(later.contactAt, requireNotNull(alarms.peekNextScheduledAlarm()).triggerAtMs)
+        assertEquals(done, store.data.plan(done.id))
+        assertEquals(later, store.data.plan(later.id))
+        store.save(store.data.plan(due.id)!!.copy(contactDone = true))
+        runBlocking { store.flush() }
+        assertTrue(shadowOf(nm).allNotifications.isEmpty())
+        assertEquals(later.contactAt, requireNotNull(alarms.peekNextScheduledAlarm()).triggerAtMs)
+        store.save(later.copy(contactDone = true))
+        runBlocking { store.flush() }
+        assertNull(alarms.peekNextScheduledAlarm())
+        assertNull(store.error.value)
+    }
+
+    @Test
     fun returnGuidanceSurvivesServiceRestartAndNeverBridgesPause() {
         val ctx = ApplicationProvider.getApplicationContext<HaulaApp>()
         shadowOf(ctx).grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION,
@@ -51,7 +95,9 @@ class RecordingTest {
         }
         awaitState { store.ready.value }
         val plan = Trail("Simulasi", listOf(Geo(-7.0,110.0), Geo(-7.02,110.0)))
-        val hike = Hike("Uji lokal", mode = 0, trail = plan.id, autoPause = true)
+        val exit = Trail("Alternatif", listOf(Geo(-7.01,110.005),Geo(-7.03,110.005)))
+        store.save(exit)
+        val hike = Hike("Uji lokal", mode = 0, trail = plan.id, autoPause = true, escapeTrail=exit.id)
         store.save(plan)
         store.save(hike)
         runBlocking { store.flush() }
@@ -113,6 +159,17 @@ class RecordingTest {
         send("OUTBOUND")
         assertTrue(store.backtrack.value.isEmpty())
         assertTrue(store.live.value.progress!!.offset > 500.0)
+        val beforeSwitch=store.live.value.points.toList()
+        send("EXIT")
+        assertEquals(exit.id,store.data.current!!.navigationId)
+        assertEquals(plan.id,store.data.current!!.trail)
+        assertTrue(store.live.value.progress!!.offset<1)
+        assertNull(store.data.current!!.onCourse)
+        assertEquals(beforeSwitch,store.live.value.points)
+        send("MAIN")
+        assertEquals(plan.id,store.data.current!!.navigationId)
+        assertTrue(store.live.value.progress!!.offset>500)
+        assertEquals(beforeSwitch,store.live.value.points)
         // Six hours of service time, without making a device or changing location providers.
         store.editProfile { it.copy(waterMinutes=30,restMinutes=60,foodMinutes=120) }
         send("RESUME")
@@ -128,7 +185,17 @@ class RecordingTest {
         runBlocking { store.flush() }
         assertNull(store.data.current)
         assertEquals(simulated.length, store.data.history.single().length, 0.01)
-        assertEquals(accepted,runBlocking { store.path(hike.id) }.size)
+        val saved=runBlocking { store.path(hike.id) }
+        assertEquals(accepted,saved.size)
+        assertTrue(store.data.history.single().inspectSaved(saved).matching)
+        val copy=requireNotNull(store.tail.read())
+        assertTrue(copy.belongsTo(hike))
+        assertFalse(store.tailProblem.value)
+        assertEquals(256,copy.points.size)
+        assertEquals(saved.takeLast(256),copy.points)
+        store.change { it.copy(hikes=emptyList()) }
+        runBlocking { store.flush() }
+        assertNull(store.tail.read())
         assertNull(store.error.value)
     }
 
@@ -239,7 +306,18 @@ class RecordingTest {
         service = Robolectric.buildService(TrackService::class.java).create()
         send(null)
         awaitState { store.recording.value && store.live.value.points.size == 8 }
-        fixAt(-7.00160, 110.0, elapsedSec = 8)
+        val saved = store.live.value.points.last()
+        clock.idleFor(1,TimeUnit.SECONDS)
+        service.get().onLocationChanged(Location("gps").apply {
+            latitude=saved.lat
+            longitude=saved.lon
+            time=saved.time
+            elapsedRealtimeNanos=SystemClock.elapsedRealtime()*1_000_000L
+            accuracy=5f
+        })
+        assertEquals(8,store.live.value.points.size)
+        assertEquals(saved,store.live.value.points.last())
+        fixAt(-7.00160, 110.0, elapsedSec = 7)
 
         val points = store.live.value.points
         assertEquals(9, points.size)

@@ -12,8 +12,11 @@ import kotlin.math.*
 internal class MapForeground(private val dp: Float) {
     var left = 12 * dp
     var bottom = 32 * dp
+    var first: Geo? = null
+    var second: Geo? = null
     var sample: RouteSample? = null
     var heading: Double? = null
+    private val area = Path()
     private val pointer = Path().apply {
         moveTo(-6.5f*dp,-5f*dp)
         lineTo(0f,-17f*dp)
@@ -91,9 +94,67 @@ internal class MapForeground(private val dp: Float) {
         }
     }
 
+    // Opposing callouts leave both positions legible on a shared track.
+    private fun badge(c: Canvas, plane: MapPlane, cx: Float, cy: Float, p: Geo, a: Boolean) {
+        val x = cx + plane.px(p).toFloat()
+        val y = cy + plane.py(p).toFloat()
+        val tx = (x + (if (a) -15 else 15)*dp).coerceIn(11*dp,max(11*dp,2*cx-11*dp))
+        val ty = y + if (y < 35*dp) 21*dp else -21*dp
+        if (x !in 0f..(2*cx) || y !in 0f..(2*cy)) return
+        pen.style = Paint.Style.FILL
+        repeat(2) { pass ->
+            val margin = if (pass==0) 1.7f else 0f
+            pen.color = if (pass==0) -1 else if (a) 0xff006948.toInt() else 0xff7434a5.toInt()
+            pen.strokeWidth = (2+2*margin)*dp
+            c.drawLine(x,y,tx,ty,pen)
+            c.drawCircle(x,y,(4+margin)*dp,pen)
+            c.drawCircle(tx,ty,(9+margin)*dp,pen)
+        }
+        pen.color = -1
+        val label = if (a) "A" else "B"
+        c.drawText(label,tx-pen.measureText(label)*.5f,ty+3.5f*dp,pen)
+    }
+
     fun draw(canvas: Canvas, plane: MapPlane, w: Int, h: Int, scene: Scene) {
         val cx = w * .5f
         val cy = h * .5f
+        if (scene.codeBox.size == 4 || scene.zones.isNotEmpty()) {
+            area.rewind()
+            if (scene.codeBox.size==4) {
+                scene.codeBox.forEachIndexed { i,p ->
+                    val x = cx+plane.px(p).toFloat()
+                    val y = cy+plane.py(p).toFloat()
+                    if (i==0) area.moveTo(x,y) else area.lineTo(x,y)
+                }
+                area.close()
+            }
+            for (p in scene.zones) {
+                val r=(scene.zoneRadius/plane.metersPerPixel(p)).toFloat()
+                area.addCircle(cx+plane.px(p).toFloat(),cy+plane.py(p).toFloat(),r,Path.Direction.CW)
+            }
+            val color = if (scene.zones.isEmpty()) 0xff1262de.toInt() else 0xffba2550.toInt()
+            pen.style = Paint.Style.FILL
+            pen.color = (color and 0xffffff) or 0x35000000
+            canvas.drawPath(area,pen)
+            pen.style = Paint.Style.STROKE
+            pen.color = -1
+            pen.strokeWidth = 4f*dp
+            canvas.drawPath(area,pen)
+            pen.color = color
+            pen.strokeWidth = 2f*dp
+            canvas.drawPath(area,pen)
+        }
+        scene.companion?.let { p->
+            val x=cx+plane.px(p).toFloat()
+            val y=cy+plane.py(p).toFloat()
+            pen.style=Paint.Style.STROKE
+            pen.strokeWidth=5f*dp
+            pen.color=-1
+            canvas.drawCircle(x,y,12f*dp,pen)
+            pen.strokeWidth=3f*dp
+            pen.color=0xff8e29ba.toInt()
+            canvas.drawCircle(x,y,12f*dp,pen)
+        }
         position(canvas,plane,cx,cy,scene)
         sample?.let { point ->
             val x = cx + plane.px(point.at).toFloat()
@@ -125,6 +186,8 @@ internal class MapForeground(private val dp: Float) {
             pen.color = -1
             canvas.drawCircle(x, y, dp * 2, pen)
         }
+        first?.let { badge(canvas,plane,cx,cy,it,true) }
+        second?.let { badge(canvas,plane,cx,cy,it,false) }
         // Keep the ruler horizontal and use the true fractional zoom.
         val y = h - bottom - 3 * dp
         val meters = plane.barLength(94f * dp)
