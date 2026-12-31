@@ -57,7 +57,7 @@ internal class MapGestures(private val view: HaulaMap) : GestureDetector.SimpleO
     }
 
     fun zoomBy(delta: Int, fx: Double = 0.0, fy: Double = 0.0) {
-        view.onMove()
+        if (!view.playbackFollowing) view.onMove()
         val start = view.plane
         val to = (start.zoom + delta).coerceIn(MIN_ZOOM, MAX_ZOOM)
         if (start.zoom == to) return
@@ -92,7 +92,8 @@ internal class MapGestures(private val view: HaulaMap) : GestureDetector.SimpleO
     override fun onLongPress(e: MotionEvent) {
         if (held || quick || moved || many) return
         held = true
-        view.onHold(view.coordinate(e.x.toDouble(), e.y.toDouble()))
+        val at=view.coordinate(e.x.toDouble(), e.y.toDouble())
+        if (view.mapTools) view.lensAt=at else view.onHold(at)
     }
 
     override fun onDoubleTapEvent(e: MotionEvent): Boolean {
@@ -143,12 +144,17 @@ internal class MapGestures(private val view: HaulaMap) : GestureDetector.SimpleO
             view.manualTurn()
         }
         if (twoTap && !twisting && pinch < slop && hypot(nx - x, ny - y) < slop) return
-        moving()
+        if (view.playbackFollowing && hypot(nx-tapX,ny-tapY)<slop*3) {
+            twoTap=false
+        } else moving()
         val current = view.plane
         val halfW = view.width * .5
         val halfH = view.height * .5
         view.applyPlane(current.transform(
-            x - halfW, y - halfH, nx - halfW, ny - halfH,
+            if(view.playbackFollowing && !moved) 0.0 else x-halfW,
+            if(view.playbackFollowing && !moved) 0.0 else y-halfH,
+            if(view.playbackFollowing && !moved) 0.0 else nx-halfW,
+            if(view.playbackFollowing && !moved) 0.0 else ny-halfH,
             current.zoom + log2(length / span),
             current.angle + if (twisting) turn else 0.0,
         ), touch = true)
@@ -174,6 +180,17 @@ internal class MapGestures(private val view: HaulaMap) : GestureDetector.SimpleO
     }
 
     fun handle(e: MotionEvent): Boolean {
+        if (view.lensAt!=null) {
+            when(e.actionMasked) {
+                MotionEvent.ACTION_MOVE -> view.lensAt=view.coordinate(e.x.toDouble(),e.y.toDouble())
+                MotionEvent.ACTION_UP -> {
+                    val at=view.lensAt
+                    view.lensAt=null
+                    if(at!=null) view.onHold(at)
+                }
+                MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_DOWN -> view.lensAt=null
+            }
+        }
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 cancelMotion()

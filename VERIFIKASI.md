@@ -1,3 +1,77 @@
+# Haula 4.2.0 • kode 16
+
+[Catatan rilis dan perbandingan](docs/tracking/haula-4.2.0.md) · [Pelacakan 82 butir](docs/tracking/status-4.2.0.md) · [Riset](docs/tracking/riset-4.2.0.md) · [Panduan](PANDUAN.md)
+
+## Paket yang diperiksa
+
+- `out/Haula.apk` berukuran **99.718.671 byte** atau **99,718671 MB** desimal. Acuan 4.1.0 adalah 99.743.247 byte. Perubahan −24.576 byte. Selisih ke 100 MB sebesar 281.329 byte.
+- SHA-256 untuk 4.2.0 adalah `0e48de0c2bc389dbe12030ccb993d5337e0b067af5a0b3919a486f4d65780f60`. Acuan 4.1.0 memiliki SHA-256 `a8d271b6cc7c30a235a493ef6b90719a9606b4aee54e1d67e9746e48d381401a`.
+- Paket `id.haula.trail` mempertahankan sertifikat dan izin 4.1.0. Kode versi naik dari 15 ke 16. Tanda tangan v3 dan penyelarasan APK lolos. Pemeriksaan kedua berkas dengan `apksigner` untuk tingkat API 28 dan API 36 menemukan satu penandatangan yang sama. Kedua paket tetap mendukung arm64-v8a, armeabi-v7a, x86 dan x86_64 dengan minimum API 28 serta target 36. Tidak ada izin `android.permission.INTERNET`. Pemeriksaan mencakup 168 aset terdahulu, suara dan huruf. Sebanyak 534.607 sampel audio PCM dari sembilan petunjuk suara identik. Keberadaan profil optimasi Android diperiksa terpisah.
+- Pembacaan melalui kode Kotlin rilis menghasilkan **93.786.558 byte peta yang sama** dengan SHA-256 `6cd421d5fb6632b5ab67a3e244d128de8f07709ce7ed1dd02d150e8508935e80`. Kedua katalog dapat dikembalikan ke teks yang identik, termasuk 21.193 puncak dan 3.141 tempat. [Rincian aset dan optimasi](docs/tracking/haula-4.2.0.md) mencantumkan perbandingan dengan kontrol bertanda tangan.
+
+## Hasil pengujian komputer
+
+Dari 264 nama uji 4.1.0 pada revisi `d85f031`, 263 tetap memiliki nama yang sama di hasil akhir. Uji lama yang mengabaikan posisi awal Android diganti karena **Lokasi saya** kini diminta memakai posisi terakhir yang memenuhi syarat. Penggantinya `TrailScreenTest.gpsOnMainMapCentersCachedFixKeepsReceiverOnPanAndRestoresAfterSignalLoss` juga menguji geser bebas, kembali mengikuti, hilang sinyal dan pemulihan. Ada 38 pengujian tambahan. Perbandingan nama membantu memeriksa cakupan dan tidak menjamin seluruh perilaku lama bebas regresi.
+
+**302 dari 302 pengujian lulus** dalam 43 kelompok. Tidak ada kegagalan, kesalahan atau uji yang dilewati. Gradle bekerja dengan cache lokal. Uji antarmuka menggunakan Robolectric API 34 dengan data sintetis. Android Lint mencatat **0 kesalahan dan 24 peringatan**. Rinciannya meliputi 14 saran posisi parameter Modifier pada Compose, enam pemberitahuan versi dependensi dan masing-masing satu terkait pemeriksaan versi Android, target API, ruang penyimpanan serta penggunaan KTX. Dependensi dan target Android tidak diganti. Angka peringatan ini khusus Android Lint. Kompiler juga masih mencatat penggunaan sejumlah API lama. Paket pengujian Android berhasil dibuat, tanpa pemasangan.
+
+| Pemeriksaan | Hasil dan batas pengukuran |
+|---|---|
+| Peta | Peta awal, tanpa lokasi, lokasi pertama, pergeseran saat GPS aktif, kembali mengikuti, ganti gaya, rotasi, cubit, layar mendatar dan pembacaan detail. Masing-masing mode Otomatis dan Hemat menjalani 3 rangkaian × 24 gerak cepat. Total **0 dari 144 gambar kosong dan 0 dari 1.728 bagian kosong**. Pemeriksaan titik setiap 5 piksel pada bagian dalam layar 390 × 750 menemukan paling banyak 4 dari 10.080 titik dengan warna latar persis atau transparan dalam satu gambar. Rangkaian terpanjang yang serupa warna latar mencapai 7 titik. Bidang persegi terluas 3 × 3 titik. Warna lereng dan huruf terang juga dapat mendekati warna latar. |
+| GPS | Penerima tiruan memperbarui titik setelah peta digeser. GPS yang valid didahulukan atas posisi pasif yang lebih baru. Menonaktifkan dan mengaktifkan kembali penyedia tiruan mempertahankan status posisi terakhir, kemudian memperbarui titik. Tidak memulai rekaman. |
+| Globe | 62 gambar atlas terbaca sesuai batasnya. Proyeksi, gerakan melintasi bujur 180°, wilayah dengan dan tanpa citra puncak, momentum, orbit, GPS, kendali tur dan perpindahan tampilan diperiksa. Program grafis dikompilasi di lingkungan uji. Kanvas perangkat lunak memeriksa gambar cadangan. |
+| Tur | GPX pendek, 50.000 titik, tikungan, titik berimpit, dua segmen, maju dan mundur, jeda di pos, pemilihan laju, waktu asli, kursor antarhalaman, teks dan grafik. Simulasi waktu satu jam menguji jam pemutaran, tanpa menunggu satu jam pemutaran nyata. |
+| Medan | Sampel lintas lima wilayah, pembacaan permukaan, kedalaman, proyeksi GPX, dua tingkat bayangan dan tanpa bayangan, kontur, cahaya, rotasi, ukuran adaptif dan pemulihan sesudah pembatalan. Pemeriksaan dekat mencapai 1151 × 2560 piksel. |
+| Cakupan | 548.676 garis, 7.577.795 simpul, 602.554 titik lokasi. Ketinggian sama pada 14.606.914 sampel, tanpa titik kosong dalam uji ini. Semua 399.310.848 nilai pada 6.093 bagian medan cocok dengan acuan HDE3. Pembacaan sampel zoom 14 mencakup 1.972 ubin. |
+| Penyimpanan | Profil tanpa opsi grafis, inventaris, checklist yang sudah dicentang, rencana, jejak GPS, GPX terputus, penanda dan lampiran tiruan melalui Room serta cadangan. Kamera utama bertahan saat dibuat ulang. Pemulihan data mengabaikan simpanan kamera yang terlambat. |
+| Antarmuka | Pemeriksa [report-42.mjs](scripts/report-42.mjs) mencocokkan 82 kode dengan berkas sumber dan nama pengujian yang lulus. 124 pratinjau, 115 pasangan lama dan baru. Galeri berada di `out/pratinjau-4.2.0/index.html`. |
+
+### Perbaikan yang diperiksa kembali
+
+Rangkaian pertama setelah pemisahan simbol peta melaporkan empat kegagalan dalam 298 pengujian. Bagian sudut peta terbuka pada putaran awal mode Hemat. Uji gerakan lama mengharapkan pembesaran penyangga meskipun ruang putar sudah terisi sejak awal. Uji Plus Code bergantung pada variasi warna titik yang kini digambar tajam. Pembandingan jalur menunjukkan penyaringan setengah piksel pada pembesaran bulat.
+
+Peta utama sekarang menggunakan anggaran memori yang sama untuk menghitung ruang putar dasar di kedua mode, sementara mode Hemat menonaktifkan permintaan prediktif. Uji menilai kecukupan ukuran, kestabilan, keselarasan piksel dan hasil ketukan. Label ukuran sel memakai sisi geografis sel itu sendiri. Uji gaya peta menunggu pertukaran gambar yang sesuai dan tetap mensyaratkan setidaknya 60 piksel sorotan tambahan. Rangkaian terarah lulus 28 dari 28 sebelum pengulangan lengkap.
+
+Pengulangan berikutnya mencatat 300 dari 301 uji lulus. Garis dan kontur terlihat, tetapi mode Otomatis sempat mencapai 64 titik sampel berwarna latar dalam satu bingkai. Sekarang persiapan geometri elevasi dilakukan selagi pekerja ubin membaca peta. Ubin yang tersedia setelah persiapan dapat langsung dipakai pada bingkai yang sama. Pemeriksaan piksel juga menyimpan citra yang paling dekat dengan ambang kegagalan. Tiga pengulangan terarah setelah perubahan ini lulus berturut-turut. Tiga sesi itu masing-masing meluluskan 29, 5 dan 5 pengujian, termasuk skenario yang diulang. Dalam tiga sesi itu diperiksa **432 gambar** saat kedua mode digerakkan, **5.184 bagian layar** dan maksimum 4 titik berwarna latar pada satu gambar. Tidak terdapat gambar atau bagian kosong. Hasil tersebut terpisah dari jumlah uji unik dan tabel rangkaian lengkap di atas.
+
+Pada rangkaian gabungan berikutnya, dua uji mendapati penyangga sempit sebelum memulai urutan gerakan. Pemeriksaan kini juga terjadi saat menampilkan gambar, sesudah tata letak awal atau setelah ruang memori tersedia lagi. Uji tambahan membuat penyangga sengaja menyempit, memeriksa gambar transisi dan memastikan kamera serta sorotan kembali identik.
+
+### Pengukuran di komputer
+
+Angka berikut menunjukkan durasi dalam milidetik. Durasi diukur dengan jam monoton di komputer pengembang. P95 berarti 95% sampel selesai dalam waktu tersebut atau lebih cepat. P99 membantu melihat sampel yang paling lambat. Beban proses lain dan pemanasan mesin Java memengaruhi pengukuran.
+
+| Skenario dan ukuran | Sampel | Median | P95 | P99 |
+|---|---:|---:|---:|---:|
+| Rotasi medan tanpa foto 312 × 480 | 120 | 14,42 | 15,63 | 19,94 |
+| Tur bercitra 215 × 480 | 100 | 16,44 | 19,86 | 21,78 |
+| Tur bercitra 242 × 540 | 100 | 18,09 | 20,20 | 22,17 |
+| Tur bercitra, satu pekerja 323 × 720 | 100 | 27,86 | 31,58 | 32,22 |
+| Tur bercitra 323 × 720 | 100 | 16,03 | 19,85 | 22,48 |
+| Tur bercitra, satu pekerja 404 × 900 | 100 | 39,13 | 42,40 | 44,03 |
+| Tur bercitra 404 × 900 | 100 | 21,68 | 25,83 | 29,66 |
+| Tur bercitra, satu pekerja 431 × 960 | 100 | 43,31 | 46,23 | 47,65 |
+| Tur bercitra 431 × 960 | 100 | 23,80 | 26,25 | 31,23 |
+| Peta bergerak, Hemat 390 × 750 | 72 | 25,92 | 40,03 | 44,93 |
+| Peta bergerak, Otomatis 390 × 750 | 72 | 23,94 | 38,61 | 40,55 |
+
+- **Peta** mengukur penerapan posisi kamera sampai selesainya panggilan gambar aplikasi dalam simulasi Android. Waktu tunggu sensor sentuh, komposisi layar, jeda setelah gambar dan penyelesaian ubin lokal tidak termasuk.
+- **Tur dengan citra** memakai medan asli, foto, bayangan, kontur, GPX dan simbol terpisah di area Merbabu. Setelah 16 pemanasan pada setiap ukuran, 100 posisi diukur. Untuk 720, 900 dan 960 piksel, versi satu pekerja dan versi yang membagi lebar gambar memakai posisi serta ukuran yang sama. Semua hasil permukaan dibandingkan per piksel. Penanda dan lapisan vektor juga dicocokkan pada setiap gambar ke-20. Seluruh hasil perbandingan piksel identik. Pada ukuran 431 × 960 waktu median turun sekitar 45% dari 43,31 menjadi 23,80 ms. Pembanding ini adalah mode satu pekerja pada kode 4.2.0 dalam sesi dan data yang sama. Pengukuran tidak membandingkan FPS dua versi aplikasi di HP.
+- **Memori** selama rangkaian tur dengan citra mencapai 268 MiB pada heap JVM pengujian. Nilai mencakup kelas dan pengujian lain yang masih ada dalam proses serta alokasi untuk pembanding. Ini tidak mengukur memori grafis atau konsumsi RAM APK pada HP.
+- **Medan diam** pada 1151 × 2560 membutuhkan 143,47 ms dalam satu uji lereng. Uji terpisah pada 1401 × 1826 memerlukan 240,26 ms. Ukuran piksel menunjukkan resolusi gambar yang dihasilkan. Ketelitian lapangan tetap mengikuti data sumber.
+- **Pembacaan peta** dari paket rilis disimulasikan oleh [BenchMap.java](scripts/BenchMap.java) menggunakan arsip di RAM. Dalam delapan putaran sesudah dua pemanasan, 3.000 blok berkelompok memerlukan 52 pembacaan halaman dan median 29,94 ms di 4.1.0 serta 30,01 ms di 4.2.0. Untuk 300 blok tersebar, hasilnya 316 pembacaan dan 233,12 ms serta 233,11 ms. Halaman kedua arsip berukuran 128 KiB. Selisih waktu yang kecil tidak membuktikan percepatan pembaca.
+- **Statistik di aplikasi** dapat diaktifkan selama lima menit. Tujuh kategori memisahkan peta, globe, tur globe, jelajah, rekaman, medan dan tur medan. Pengukuran membedakan bingkai Android, gambar baru dari mesin peta, waktu detail serta waktu sentuhan sampai panggilan gambar. Untuk peta 2D, waktu dihitung hingga pertukaran gambar yang benar-benar ditampilkan. Pekerjaan untuk lokasi yang diganti tidak ditambahkan ke waktu detail lokasi berikutnya. Laporan tidak menyimpan koordinat.
+
+### Batas dan pemeriksaan perangkat yang masih terbuka
+
+Tanpa pemasangan atau uji Motorola untuk 4.2.0. Pemeriksaan berkas mendukung pembaruan di tempat. Isi penyimpanan HP tidak diakses. Inventaris, GPX dan riwayat pribadi sesudah pembaruan nyata belum diperiksa.
+
+- Perlu mengukur waktu respons, P95, P99, persentase bingkai terlambat, frekuensi gambar medan baru dan penggunaan memori HP. Sasaran 60 FPS untuk peta dan indikator, 45–60 FPS untuk globe dan 30–60 FPS untuk medan **belum terukur pada perangkat**.
+- Perlu pengamatan visual pada layar fisik untuk menilai kedipan singkat, respons putaran dua jari, kecerahan siang dan malam, keterbacaan dengan huruf besar, pembaca layar serta perbedaan GPU. Nol gambar kosong pada sampel komputer hanya berlaku pada skenario yang diuji.
+- Uji GPS di hutan rapat dan ruang tertutup, kompas, tekanan udara, jadwal pengingat, suara, haptik, kamera eksternal, panas, baterai, layar terkunci, pemulihan saat daya habis dan perjalanan panjang memerlukan perangkat.
+- [Perintah pengujian, pengemasan dan perbandingan](README.md#pengembangan) dapat diulang di komputer yang sudah disiapkan.
+
+---
+
 # Haula 4.1.0 • kode 15
 
 [Panduan dan cakupan](docs/tracking/haula-4.1.0.md) · [Katalog interaktif](docs/tracking/katalog.html) · [Riset dan lisensi](docs/tracking/RISET.md)

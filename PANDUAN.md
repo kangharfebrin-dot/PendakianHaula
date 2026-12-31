@@ -1,5 +1,42 @@
 # Haula • Panduan pendakian pribadi
 
+## Haula 4.2.0 · Peta dan tur
+
+### Temukan posisi sambil menjelajah
+
+1. Buka **Peta**. Haula dapat menampilkan sudut pandang terakhir sebelum menerima GPS. Geser satu jari untuk melihat sekitar, cubit untuk memperbesar dan putar dua jari untuk mengubah orientasi. Ketuk dua kali lalu geser untuk memperbesar dengan satu tangan. Tahan titik untuk memakai kaca pembesar dan lepaskan untuk menandai.
+2. Ketuk **Lokasi saya**. Jika akses lokasi presisi belum tersedia, Android menawarkan permintaan izin. Setelah peta memperoleh izin, titik biru mengikuti pembaruan satelit selama halaman aktif. Lingkaran menunjukkan perkiraan ketelitian. Menekan tombol ini tidak memulai rekaman.
+3. Pilih **Ikuti arah HP** untuk memutar peta menurut kompas. Penanda oranye pada arah hadap menandakan bacaan lemah. Saat kompas tidak andal, Haula menyembunyikan arah. Mode utara di atas dapat dipakai tanpa kompas.
+4. Geser peta untuk masuk **Jelajah bebas**. Koordinat tetap diperbarui. Panah biru di tepi menunjukkan arah ke posisi yang berada di luar layar. Tekan **Lokasi saya** untuk kembali mengikuti dengan utara di atas.
+5. Perhatikan status **Posisi terakhir** dan usia atau jam bacaan. Haula menggunakan kembali posisi terakhir untuk membantu melihat area ketika satelit belum terkunci. Titik lama tidak dipakai sebagai pengukuran lokasi baru. Ketuk status untuk membuka diagnostik. Di halaman **Rekam**, data yang diterima perekam tetap mengikuti pemeriksaan kualitas terpisah.
+
+### Baca penanda dan luas sel lokasi
+
+- Nama puncak, pos, sumber air dan angka jarak GPX tetap tegak ketika peta diputar. Sebagian nama disingkat apabila ruang sempit. Perbesar untuk membedakan dua penanda berdekatan.
+- Di **Cari fitur → Koordinat dan Plus Code**, masukkan kode lengkap dan pilih **Lihat di peta**. Garis biru menandai batas sel. Saat diperbesar, keterangan **Sel** menunjukkan perkiraan lebar barat–timur dan tinggi selatan–utara. Memutar layar tidak mengubah ukurannya. Lingkaran ketelitian GPS memiliki arti terpisah.
+- Jika sebuah sel hanya memperlihatkan sedikit objek, perkecil peta untuk melihat jalur dan tempat di sekitarnya. Data dasar bisa belum memuat bangunan atau jalan kecil di lokasi tersebut.
+
+### Pelajari tur sebelum berangkat
+
+- Pilih **Peta → Koleksi → Detail jalur → Jelajahi jalur**. Putar dari profil atau ketuk posisi pada grafik. Awalnya tur berjalan dengan faktor 0,5× terhadap kecepatan simulasi. Angka ini tidak menyatakan laju jalan kaki.
+- Ketuk angka kecepatan untuk memilih 0,1×, 0,25×, 0,5×, 1×, 2×, 4× atau 12×. **Asli** muncul ketika waktu setiap titik tersedia dan bertambah di masing-masing segmen. Mode tersebut mengikuti selang waktu berkas, termasuk berhenti di lokasi yang sama. Haula memberi jeda singkat antarsegmen terputus.
+- Menu itu juga memuat **Putar terbalik**, **Ulangi otomatis**, pilihan per segmen, dan **Jeda otomatis di pos** bila pos terhubung ke jalur. Pilih segmen untuk menempatkan kursor di ujung awal sesuai arah, lalu putar. Gunakan **Lanjut** ketika kembali ke jalur yang memiliki penanda terakhir di antara awal dan akhir.
+- Geser saat memutar untuk melihat sekitar tanpa menjeda perjalanan. Ketuk **Ikuti** atau tombol bidik untuk kembali. Pilih **Ubah tampilan tur** untuk berpindah ke globe atau medan. Kursor perjalanan tetap pada titik yang sama. Pemutaran dijeda ketika keluar dari tampilan, lalu dapat dilanjutkan dengan tombol putar.
+- **Jelajahi Bumi** memuat tampilan dunia, Indonesia dan pilihan gunung. Perbesar gunung dan buka informasi untuk memakai **Kelilingi gunung 360°**. Sentuh globe atau ketuk **Hentikan orbit** untuk mengambil alih. Tombol lokasi di globe mengaktifkan penanda GPS biru. Indikator tur berwarna merah keunguan.
+- Di **Medan 3D**, gulir panel bawah atau samping. **Seluruh GPX** memperlihatkan area rute, **Ikuti** menjaga kursor di tengah, **Terbang** adalah sudut drone, **Sudut mata** menyimulasikan tinggi mata 1,7 m, **Sinematik** mengubah arah dan sudut menurut perjalanan, sedangkan **Bebas** menyerahkan kendali kamera kepada pengguna. **Bentang** dan **Ikhtisar** di atas medan memilih cara menggambar relief.
+- Cubit untuk zoom, putar dua jari untuk menyesuaikan arah saat mengikuti, atau geser untuk melepas kamera. **Bagi layar** membuka peta 2D berdampingan dengan medan. Pilih **Panorama 360° dari pusat medan** setelah memusatkan lokasi yang diinginkan. Garis GPX yang tertutup punggungan dapat hilang dari pandangan. Kembali ke peta 2D untuk memeriksa lintasan.
+
+### Sesuaikan gambar
+
+Buka **Saya → Pengaturan → Peta dan grafis** atau pilih menu yang sama melalui **Lapisan peta**. Mulai dengan **Otomatis**. Gunakan **Hemat** dan 30 FPS untuk mengurangi beban tampilan. **HD** dan **Ultra** memberi ruang lebih besar untuk detail ketika kemampuan perangkat mencukupi. Angka FPS di menu adalah batas animasi. Beban pemrosesan, panas dan RAM dapat membatasi hasil yang tampil.
+
+- Aktifkan **Kembali mengikuti** untuk kembali mengikuti setelah delapan detik tanpa sentuhan. **Bebas** dan **Seluruh GPX** yang dipilih secara eksplisit mempertahankan pilihan pengguna.
+- **Cahaya mengikuti waktu** memakai waktu saat membuka medan. Buka panel **Matahari & bayangan** untuk memeriksa tanggal, jam dan zona waktu. **Detail** pada bayangan menambahkan pemeriksaan lereng yang menghalangi cahaya.
+- Periksa **Kelancaran peta** untuk memulai pengukuran lokal selama paling lama lima menit. Coba satu gerakan beberapa kali, lihat peta, globe dan medan, lalu buka kembali panel untuk menghentikan dan membaca hasil. P95 menunjukkan batas waktu yang mencakup 95% sampel. Nilai lebih rendah berarti waktu tunggu lebih pendek. Pengukuran sentuh berakhir di tahap gambar aplikasi. Peta dapat langsung merespons geseran dengan menggerakkan gambar yang sudah ada. Waktu detail membedakan kapan bagian asli sudah siap. Jumlah gambar baru bisa lebih rendah dari jumlah bingkai yang ditampilkan saat indikator bergerak.
+- **Pulihkan pengaturan grafis** hanya mengembalikan pilihan grafis dan tur. Peralatan, berkas GPX dan riwayat tidak dihapus.
+
+Ketajaman gambar mengikuti resolusi sumber. Citra rinci mencakup 53 kawasan gunung. Untuk melihat lokasi dan keterbatasannya, baca [cakupan atlas](docs/tracking/haula-4.1.0.md) serta [batas data geografis](SUMBER.md). Gunakan [daftar 82 butir](docs/tracking/status-4.2.0.md) bila ingin memeriksa perubahan secara teknis.
+
 ## Haula 4.1.0 • Peta dan persiapan
 
 [Buka panduan globe dan 53 area citra](docs/tracking/haula-4.1.0.md) · [Katalog 128 pintasan](docs/tracking/katalog.html)
@@ -82,7 +119,7 @@ Gunakan **Cari fitur** di Beranda atau ikon kaca pembesar di Saya. Cari nama ala
 - Geser dengan satu jari. Peta di halaman detail menerima gerakan dari dalam kotak peta. Gulir halaman dari luar kotak itu.
 - Cubit atau renggangkan dua jari untuk zoom. Putar keduanya untuk mengubah arah. Kamu dapat menggabungkan geser, putar dan zoom tanpa mengangkat jari. Memutar secara manual menghentikan mode mengikuti kompas.
 - Ketuk dua kali untuk memperbesar satu tingkat pada titik yang disentuh. Ketuk dengan dua jari untuk memperkecil. Untuk zoom satu tangan, ketuk dua kali lalu tahan ketukan kedua dan geser ke bawah untuk mendekat atau ke atas untuk menjauh.
-- Ketuk panah merah setelah memutar peta untuk mengembalikan utara ke atas. Pusat dan skala dipertahankan. Simbol serta nama puncak Haula kembali tegak setelah gerakan berhenti. Keterangan yang tercetak pada peta dasar dapat ikut berputar.
+- Ketuk panah merah setelah memutar peta untuk mengembalikan utara ke atas. Pusat dan skala dipertahankan. Simbol dan nama puncak Haula tetap tegak selama gerakan. Keterangan yang tercetak pada peta dasar dapat ikut berputar.
 - Pilih **Lapisan peta → Lingkar jarak**. Dua cincin mengikuti pusat peta mulai zoom 11. Angka memperkirakan jarak lurus. Jarak berjalan tersedia di profil atau alat Ukur.
 - Di **Pertegas jalur**, perbesar hingga zoom 16 atau lebih dekat. Palang cokelat menunjukkan tangga dan garis ganda biru menunjukkan jembatan jika tercatat. Ketuk dekat tanda untuk membaca atribut. Titik pribadi, puncak, pemilihan GPX dan alat Ukur memiliki prioritas sentuhan. Ruas dengan atribut akses privat atau dilarang tidak diberi sorotan jalur Haula. Periksa izin dan kondisi sesungguhnya di lapangan walaupun tanda akses tidak muncul.
 - Tingkat zoom z20 memperbesar ubin terakhir z19 dua kali. Ini tidak menambah jalan atau ketelitian koordinat baru.
@@ -91,9 +128,9 @@ Gunakan **Cari fitur** di Beranda atau ikon kaca pembesar di Saya. Cari nama ala
 
 Buka **Detail jalur → Jelajahi jalur → Profil**. Ketuk segitiga penanda di grafik atau nama pos di bawah grafik. Pilih ruas untuk membatasi profil dan simulasi pada ruas tersebut. Tanda yang berdekatan bisa terlihat sebagai satu tanda, masing-masing tetap dapat dipilih melalui nama pos.
 
-Gunakan **Play** dan ketuk ikon kecepatan untuk memilih 0,25×, 0,5×, 1× atau 2×. Pada 1×, jalur 5 km memerlukan sekitar 124 detik sebelum memperhitungkan jeda antarsegmen dan pembatasan saat zoom dekat. Kamera mengikuti indikator di tengah layar. Panah menunjukkan arah dalam segmen saat ini. Geser, cubit atau putar peta untuk melihat sekitar, lalu pilih **Ikuti** untuk kembali tanpa jeda. Gunakan **Jeda**, pilih titik di jalur, geser grafik atau pindah tab untuk menjeda. Ketuk **Play** untuk melanjutkan. Setelah sampai akhir, Play berikutnya mulai dari awal ruas atau jalur.
+Gunakan **Play** dan ketuk angka kecepatan untuk mengubah laju tur atau memilih segmen pada jalur yang terbagi. Pada 1×, jalur 5 km memerlukan sekitar 124 detik sebelum memperhitungkan jeda antarsegmen dan pembatasan saat zoom dekat. Kamera mengikuti indikator dan memberi ruang untuk melihat bagian jalur di depannya. Panah menunjukkan arah dalam segmen saat ini. Geser, cubit atau putar peta untuk melihat sekitar, lalu pilih **Ikuti** untuk kembali tanpa jeda. Gunakan **Jeda**, pilih titik di jalur, geser grafik atau pindah tab untuk menjeda. Ketuk **Play** untuk melanjutkan. Setelah sampai akhir, Play berikutnya mulai dari awal ruas atau jalur.
 
-**Putar ulang jejak** memakai gerakan berbasis jarak yang sama dengan pilihan tambahan 4× dan 12×. Jam pada panel mengacu pada rekaman, dengan perkiraan di antara dua sampel berurutan yang waktunya valid. Waktu animasi tidak mewakili waktu pendakian. Garis tidak melintasi celah GPX. Berpindah aplikasi menjeda simulasi dan tidak menghentikan layanan perekam GPS.
+**Putar ulang jejak** menyediakan pilihan kecepatan simulasi yang sama, termasuk 4× dan 12×. Jam pada panel mengacu pada rekaman, dengan perkiraan di antara dua sampel berurutan yang waktunya valid. Pada kecepatan simulasi, durasi pemutaran berbeda dari lama pendakian. Garis tidak melintasi celah GPX. Berpindah aplikasi menjeda simulasi dan tidak menghentikan layanan perekam GPS.
 
 ### Medan 3D HD
 
@@ -183,9 +220,9 @@ Pada instalasi baru, **Lokasi pendakian** tampil sejak awal. Pembaruan mempertah
 
 ## GPS di bawah pepohonan dan di dalam ruangan
 
-Buka **Peta → Lokasi saya** untuk melihat status pencarian atau perkiraan akurasi. Ketuk status untuk membuka diagnostik. Lingkaran bergerak bersama titik yang diterima. Kamera mengabaikan goyangan kecil. Titik jingga berlubang menandakan posisi terakhir dan tidak otomatis menggeser peta. Saat merekam, sentuh **Ikuti posisi** untuk kembali dari penjelajahan bebas.
+Buka **Peta → Lokasi saya** untuk melihat status pencarian atau perkiraan akurasi. Ketuk status untuk membuka diagnostik. Lingkaran bergerak bersama titik yang diterima. Kamera mengabaikan goyangan kecil. Titik jingga berlubang menandakan posisi terakhir. Ketika kamu menjelajah bebas, peta tidak memusatkan diri lagi sampai kamu meminta untuk mengikuti. Saat merekam, sentuh **Ikuti posisi** untuk kembali dari penjelajahan bebas.
 
-Di **Peta**, tekan **Lokasi saya**. Haula meminta data satelit setiap detik saat pencarian peta aktif. Jika Android mempunyai posisi terakhir yang berusia paling lama lima menit dengan perkiraan ketelitian hingga 150 m, peta dapat menampilkannya berwarna oranye dengan keterangan umur. Posisi lama bisa jauh dari tempatmu saat ini. Haula tidak memasukkan pratinjau ini ke jejak, perhitungan jarak, peringatan keluar jalur maupun pencarian posisi baru di menu Darurat.
+Di **Peta**, tekan **Lokasi saya**. Haula meminta data satelit setiap detik saat pencarian peta aktif. Ketika tersedia, bacaan GPS yang berusia paling lama 12 detik dengan perkiraan ketelitian hingga 48 m diutamakan. Jika belum tersedia, peta dapat menggunakan lokasi terakhir dari Android dengan perkiraan ketelitian hingga 150 m sebagai petunjuk sementara. Perhatikan usia bacaan pada penanda jingga. Posisi terakhir bisa berumur beberapa jam atau hari dan berada jauh dari tempatmu saat ini. Haula tidak memasukkan pratinjau ini ke jejak, perhitungan jarak, peringatan keluar jalur maupun pencarian posisi baru di menu Darurat.
 
 Di **Saya → Diagnostik perangkat → Uji sinyal**, nyalakan **Baca posisi sekarang**. Jika HP menyediakan data satelit, angka pertama menunjukkan jumlah yang dipakai untuk menghitung posisi. Angka kedua menunjukkan jumlah satelit yang dilaporkan HP. Satu satelit pada beberapa frekuensi hanya dihitung sekali per sistem. Jika Android menyediakannya, waktu posisi pertama menunjukkan berapa lama penerima mencari posisi. Jumlah satelit saja tidak menjamin akurasi.
 

@@ -39,6 +39,15 @@ internal data class OrbitCamera(
         val nextLon=pt.lon-atan2(u,z*cos(nextLat)+v*sin(nextLat))/RAD
         return updated.fit(Geo(nextLat/RAD,nextLon),updated.level)
     }
+    /** A local orbit keeps the chosen point just above centre. Using the
+     * original geographic anchor on every frame prevents cumulative drift. */
+    fun orbit(seconds:Double):OrbitCamera {
+        if (!seconds.isFinite() || seconds<=0.0) return this
+        val r=(seconds/1.2).coerceAtMost(1.0)
+        val phase=seconds*9.0
+        return move(0.0,0.0,0.0,-.115*r*r*(3.0-2.0*r),1.0,phase%360)
+    }
+
     fun between(target:OrbitCamera,progress:Double):OrbitCamera {
         if(progress<=0)return this
         if(progress>=1)return target
@@ -95,6 +104,35 @@ internal class OrbitProjection(val pose:OrbitCamera,short:Double) {
         val p=DoubleArray(2)
         inverse(x,y,sqrt(max(0.0,t)),p)
         return Geo(p[1],signedAngle(p[0]))
+    }
+}
+
+/** Geographic chunks include the preceding endpoint so an edge crossing a viewport
+ * is kept even when both endpoints lie outside it. No route is resampled. */
+internal class OrbitBlocks(private val points:List<Geo>) {
+    private val length=96
+    private val boxes=Array((points.size+length-1)/length) { index->
+        val bounds=doubleArrayOf(90.0,180.0,-90.0,-180.0)
+        for(i in max(0,index*length-1) until min(points.size,(index+1)*length)) {
+            val p=points[i]
+            bounds[0]=min(bounds[0],p.lat);bounds[2]=max(bounds[2],p.lat)
+            bounds[1]=min(bounds[1],p.lon);bounds[3]=max(bounds[3],p.lon)
+        }
+        bounds
+    }
+    fun visible(cam:OrbitCamera,w:Int,h:Int,emit:(Int,Int)->Unit) {
+        val r=cam.radius(min(w,h).coerceAtLeast(1).toDouble())
+        val a=hypot(w*.5,h*.5)/r
+        val lat=if(a>=1.0) 180.0 else asin(a)/RAD+.001
+        val lon=if(abs(cam.lat)+lat>=89) 360.0 else lat/cos((abs(cam.lat)+lat)*RAD)
+        var end=-1
+        for ((i,b) in boxes.withIndex()) {
+            if(b[0]>cam.lat+lat || b[2]<cam.lat-lat)continue
+            if(b[3]-b[1]<180 && abs(signedAngle((b[1]+b[3])*.5-cam.lon))>lon+(b[3]-b[1])*.5)continue
+            val low=i*length
+            emit(if(end==low)low else max(0,low-1),min(points.size,low+length))
+            end=low+length
+        }
     }
 }
 

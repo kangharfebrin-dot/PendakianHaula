@@ -25,6 +25,11 @@ if (-not $SkipBuild) {
     if ($LASTEXITCODE -ne 0) {throw 'Build Android gagal'}
 }
 if (-not (Test-Path $inputApk)) {throw 'APK release belum dibuat'}
+& node scripts/catalog.mjs app/src/main/assets app/build/generated/haulaCatalogue/assets check
+if ($LASTEXITCODE -ne 0) {throw 'Katalog tidak dapat dipulihkan secara utuh'}
+foreach ($name in 'peaks.tsv','spots.tsv') {
+    $expected[$name] = (Get-FileHash -LiteralPath ("app/build/generated/haulaCatalogue/assets/"+$name)).Hash
+}
 $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path $inputApk).Path)
 try {
     foreach ($asset in 'indonesia.map','peaks.tsv','spots.tsv','terrain.bin','corridors.bin','overview.dat','earth.bin') {
@@ -86,8 +91,8 @@ if ($LASTEXITCODE -ne 0) {throw 'Verifikasi tanda tangan gagal'}
 & (Join-Path $tools 'zipalign.exe') -c -P 16 4 $staged
 if ($LASTEXITCODE -ne 0) {throw 'Alignment APK tidak valid'}
 $pkg = & (Join-Path $tools 'aapt.exe') dump badging $staged | Select-Object -First 1
-if ($pkg -notmatch "name='id\.haula\.trail' versionCode='15' versionName='4\.1\.0'") {
-    throw 'Identitas paket atau versi APK tidak sesuai dengan rilis Haula 4.1.0'
+if ($pkg -notmatch "name='id\.haula\.trail' versionCode='16' versionName='4\.2\.0'") {
+    throw 'Identitas paket atau versi APK tidak sesuai dengan rilis Haula 4.2.0'
 }
 $permissions = & (Join-Path $tools 'aapt.exe') dump permissions $staged
 if ($LASTEXITCODE -ne 0 -or $permissions -match "android.permission.INTERNET") {throw 'Manifest offline gagal diperiksa'}

@@ -1,6 +1,7 @@
 package id.haula.trail
 
 import android.app.Application
+import androidx.core.content.edit
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -16,6 +17,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.*
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,6 +27,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
@@ -69,7 +73,7 @@ enum class Screen {
     ABOUT,
     PREP,
     EDIT_ROUTE,
-    TERRAIN, FINDER, FIELD_OPTIONS, ORIENT, DRILL, EARTH_VIEW,
+    TERRAIN, FINDER, FIELD_OPTIONS, ORIENT, DRILL, EARTH_VIEW, GRAPHICS,
 }
 
 data class Destination(
@@ -81,7 +85,16 @@ data class Destination(
     val proposal: Plan? = null,
     val routeCursor: Double? = null,
     val tool: String = "",
-)
+    val viewAngle:Double?=null,
+    val viewSpan:Double?=null,
+    val tourRate:Int?=null,
+    val backward:Boolean=false,
+    val looping:Boolean=false,
+    val pauseAtPost:Boolean=false,
+) {
+    // Shared only by views opened from the same tour. Never retain an Android View.
+    internal var transfer:TourTransfer?=null
+}
 
 class Hub(app: Application) : AndroidViewModel(app) {
     val db = app.store
@@ -99,7 +112,19 @@ class Hub(app: Application) : AndroidViewModel(app) {
     var mapCenter = Geo(-2.8, 118.0)
     var mapZoom = 4
     internal val views=MapVisitHistory()
-    internal var nationalCamera:MapPlane?=null
+    internal var nationalCamera:MapPlane?=readViewport(app)
+        private set
+    internal var viewportSession=0
+        private set
+    internal fun rememberViewport(session:Int,p:MapPlane) {
+        if (session!=viewportSession || !p.center.valid()) return
+        mapCenter=Geo(p.center.lat,p.center.lon)
+        mapZoom=p.level
+        if (nationalCamera!=p) {
+            nationalCamera=p.copy(center=mapCenter)
+            saveViewport(db.ctx,p)
+        }
+    }
     private val tabEntries=mutableMapOf<Screen,Destination>()
     internal fun switchTab(s:Screen) {
         if (stack.size==1 && dest.page in tabs) tabEntries[dest.page]=dest
@@ -108,7 +133,24 @@ class Hub(app: Application) : AndroidViewModel(app) {
         stack.add(page)
     }
     internal fun tabKeys()=tabEntries.values.map { it.key }
-    internal fun clearVisits() { views.clear(); nationalCamera=null; tabEntries.clear() }
+    internal fun clearVisits() {
+        views.clear(); nationalCamera=null; tabEntries.clear()
+        viewportSession++
+        saveViewport(db.ctx,null)
+        mapCenter=Geo(-2.8,118.0); mapZoom=4
+        db.ctx.getSharedPreferences("tourPositions",0).edit { clear() }
+    }
+
+    internal fun changeView(page:Screen, id:String, at:Geo, label:String,
+                            angle:Double,span:Double?,player:RoutePlayer?=null) {
+        player?.stop()
+        val transfer=player?.let {
+            (dest.transfer ?: TourTransfer().also { dest.transfer=it }).apply { capture(it) }
+        }
+        stack.add(Destination(page,id,label,at,routeCursor=player?.head?.value?.index,
+            viewAngle=angle,viewSpan=span,tourRate=player?.rate,backward=player?.reverse==true,
+            looping=player?.loop==true,pauseAtPost=player?.autoPause==true).also { it.transfer=transfer })
+    }
     var exportWriter: ((OutputStream) -> Unit)? = null
     var importedFor = ""
     internal var duplicate by mutableStateOf<DuplicateRoute?>(null)
@@ -433,7 +475,7 @@ fun Shell() {
                                     Ic(if (active) I.MyLocation else icons[index],
                                         if (on || active) tone.base(dark) else muted, if (on) 21 else 23)
                                 }
-                                Txt(if (active) "Aktif" else labels[index], 10,
+                                Txt(if (active) "Aktif" else labels[index], if (LocalDensity.current.fontScale>1.12f) 10 else 11,
                                     if (on || active) color else muted,
                                     if (on) FontWeight.ExtraBold else FontWeight.SemiBold,
                                     align = TextAlign.Center)
@@ -448,7 +490,7 @@ fun Shell() {
                 val enter = remember { androidx.compose.animation.core.Animatable(0f) }
                 LaunchedEffect(Unit) { enter.animateTo(1f, androidx.compose.animation.core.tween(175)) }
                 Box(Modifier.fillMaxSize().graphicsLayer {
-                    translationY = (1f - enter.value) * 10.dp.toPx()
+                    translationY = (1f - enter.value) * (if (inTab) 4.dp else 9.dp).toPx()
                 }) { Content(d) }
             } }
         }
@@ -459,12 +501,12 @@ fun Shell() {
 fun Top(label: String, action: @Composable RowScope.() -> Unit = {}) {
     val v = hub
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 9.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Glyph(I.ArrowBack, "Kembali", card) { v.back() }
-        Txt(label, 17, ink, FontWeight.ExtraBold, Modifier.weight(1f), lines = 2, spacing = -.3f)
+        Txt(label, 18, ink, FontWeight.ExtraBold, Modifier.weight(1f).semantics { heading() }, lines = 2, spacing = -.3f)
         action()
     }
 }

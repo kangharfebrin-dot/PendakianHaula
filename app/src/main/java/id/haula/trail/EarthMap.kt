@@ -37,7 +37,7 @@ internal class EarthMap(private val atlas: EarthAtlas) {
         return bitmap
     }
 
-    fun draw(c:Canvas,origin:Point,total:Double,z:Int,dark:Boolean) {
+    fun draw(c:Canvas,origin:Point,total:Double,z:Int,dark:Boolean,fraction:Double=0.0) {
         fun y(lat:Double)=tileY(lat.coerceIn(-85.05112878,85.05112878),0)*total-origin.y
         fun layer(t:EarthTile,step:Int,opacity:Int) {
             val left=tileX(t.west,0)*total-origin.x
@@ -62,13 +62,16 @@ internal class EarthMap(private val atlas: EarthAtlas) {
                 }
             }
         }
-        if(z<=6) layer(atlas.world,2,238)
-        if(z in 4..11) {
-            val alpha=when(z){4->150;5,6->242;7->194;8->165;9->128;10->90;else->56}
-            for(t in atlas.region) layer(t,when{z<=5->8;z<=7->4;z==8->2;else->1},alpha)
+        fun blend(a:Int,b:Int):Int=(a+(b-a)*fraction.coerceIn(0.0,1.0)).roundToInt()
+        if(z<=6) layer(atlas.world,2,if (z==6) blend(238,0) else 238)
+        if(z in 3..11) {
+            fun opacity(level:Int)=when(level){4->150;5,6->242;7->194;8->165;9->128;10->90;11->56;else->0}
+            val alpha=blend(opacity(z),opacity(z+1))
+            if (alpha>0) for(t in atlas.region) layer(t,when{z<=5->8;z<=7->4;z==8->2;else->1},alpha)
         }
-        if(z>=9) {
-            val alpha=when {z==9->130;z<=15->219;z<=17->190;else->147}
+        if(z>=9 || z==8 && fraction>0.0) {
+            val alpha=when (z) {8->blend(0,130);9->blend(130,219);15->blend(219,190)
+                17->blend(190,147); in 10..14->219;16->190;else->147}
             for(t in atlas.areas.asReversed()) layer(t,when {z<11->4;z<12->2;else->1},alpha)
         }
     }

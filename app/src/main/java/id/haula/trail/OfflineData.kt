@@ -313,7 +313,7 @@ class Terrain internal constructor(private val src: AssetSlice, internal val cor
 
 fun readPeaks(ctx: Context): List<Peak> {
     fun read(path: String) = runCatching {
-        ctx.assets.open(path).bufferedReader().useLines { lines ->
+        ctx.assets.open(path).catalogReader().useLines { lines ->
             lines
                 .filter { it.isNotBlank() && !it.startsWith("#") }
                 .map { line ->

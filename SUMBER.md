@@ -1,5 +1,11 @@
 # Sumber dan batas penggunaan Haula
 
+## Haula 4.2.0 • Detail sesuai sumber
+
+Haula menggunakan kembali peta vektor, data ketinggian dan citra dari 4.1.0. Garis vektor digambar pada ukuran layar. Satuan piksel di menu grafis menunjukkan ukuran gambar hasil olahan. Ketelitian letak jalur, elevasi dan ketajaman citra tetap bergantung pada sumber. Warna lereng, bayangan, kabut dan simulasi cahaya membantu membaca bentuk medan. Efek tersebut tidak memperkirakan cuaca atau kondisi jalur terkini.
+
+Katalog nama dan koordinat menggunakan kemasan tanpa kehilangan informasi. [Perbandingan rilis](docs/tracking/haula-4.2.0.md) menjelaskan pemeriksaan data, [daftar acuan](scripts/trail.sha256) memuat nilai SHA-256 arsip, dan [riset 4.2.0](docs/tracking/riset-4.2.0.md) memisahkan pustaka yang telah dipakai dari proyek yang dipelajari. Informasi kontributor dan ketentuan data tetap tersedia di dalam aplikasi.
+
 ## Haula 4.1.0 • Atlas Bumi
 
 NASA Earth Observatory, Blue Marble Next Generation, Agustus 2004. Contains modified Copernicus Sentinel data 2023–2025. Baca [kredit dan syarat penggunaan](docs/tracking/RISET.md) dan [daftar 53 area serta tanggal sumber](docs/tracking/haula-4.1.0.md). Citra disiapkan dari data publik. File GPX pengguna dan titik pribadi tidak digunakan dalam proses tersebut.

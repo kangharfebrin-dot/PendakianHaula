@@ -18,6 +18,7 @@ fun Content(d: Destination) {
     when (d.page) {
         Screen.FINDER -> Finder()
         Screen.FIELD_OPTIONS -> FieldOptions()
+        Screen.GRAPHICS -> GraphicsPage()
         Screen.ORIENT -> OrientationPage()
         Screen.DRILL -> TrainingPage()
         Screen.SAFETY -> SafetyPage()

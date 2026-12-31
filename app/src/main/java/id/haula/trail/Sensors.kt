@@ -6,6 +6,7 @@ import android.hardware.*
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.core.net.toUri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.compose.foundation.*
@@ -26,42 +27,56 @@ import kotlin.math.*
 import kotlinx.coroutines.*
 
 @Composable
-fun compassReading(): Float? {
+fun compassReading(): Float? = sensorBearing().angle
+
+internal data class SensorBearing(val angle:Float?=null,val weak:Boolean=false)
+
+@Composable
+internal fun sensorBearing(): SensorBearing {
     val ctx = LocalContext.current
     val view = androidx.compose.ui.platform.LocalView.current
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    var heading by remember { mutableStateOf<Float?>(null) }
+    var heading by remember { mutableStateOf(SensorBearing()) }
     DisposableEffect(lifecycle) {
         val sensors = ctx.getSystemService(SensorManager::class.java)
         val rotation = sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
         val accel = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         val mag = sensors.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)
-        var gravity: FloatArray? = null
-        var magnetic: FloatArray? = null
+        val gravity = FloatArray(3)
+        val magnetic = FloatArray(3)
+        var haveGravity=false
+        var quality=SensorManager.SENSOR_STATUS_UNRELIABLE
+        var haveMagnetic=false
         val mat = FloatArray(9)
         val displayMat = FloatArray(9)
         val angles = FloatArray(3)
         val watcher =
             object : SensorEventListener {
                 override fun onSensorChanged(event: SensorEvent) {
-                    when (event.sensor.type) {
-                        Sensor.TYPE_ROTATION_VECTOR ->
-                            SensorManager.getRotationMatrixFromVector(mat, event.values)
-                        else -> {
-                            if (event.sensor.type == Sensor.TYPE_ACCELEROMETER)
-                                gravity = event.values.clone()
-                            else magnetic = event.values.clone()
-                            if (
-                                gravity == null ||
-                                    magnetic == null ||
-                                    !SensorManager.getRotationMatrix(mat, null, gravity, magnetic)
-                            )
-                                return
+                    val type=event.sensor.type
+                    if (type==Sensor.TYPE_MAGNETIC_FIELD || type==Sensor.TYPE_ROTATION_VECTOR) {
+                        quality=event.accuracy
+                        if (quality<=SensorManager.SENSOR_STATUS_UNRELIABLE) {
+                            haveMagnetic=false
+                            heading=SensorBearing()
+                            return
                         }
                     }
-                    if (event.accuracy == SensorManager.SENSOR_STATUS_UNRELIABLE) {
-                        heading = null
-                        return
+                    if (type==Sensor.TYPE_ROTATION_VECTOR) {
+                        SensorManager.getRotationMatrixFromVector(mat,event.values)
+                    } else {
+                        if (type==Sensor.TYPE_ACCELEROMETER) {
+                            event.values.copyInto(gravity,endIndex=3)
+                            haveGravity=true
+                        } else {
+                            event.values.copyInto(magnetic,endIndex=3)
+                            haveMagnetic=true
+                        }
+                        // A fresh acceleration sample cannot restore a rejected compass.
+                        if (!haveGravity || !haveMagnetic || !SensorManager.getRotationMatrix(mat,null,gravity,magnetic)) {
+                            heading=SensorBearing()
+                            return
+                        }
                     }
                     val (axisX, axisY) = when (view.display?.rotation) {
                         android.view.Surface.ROTATION_90 -> SensorManager.AXIS_Y to SensorManager.AXIS_MINUS_X
@@ -71,10 +86,20 @@ fun compassReading(): Float? {
                     }
                     if (!SensorManager.remapCoordinateSystem(mat, axisX, axisY, displayMat)) return
                     SensorManager.getOrientation(displayMat, angles)
-                    heading = angles[0].takeIf { it.isFinite() }?.let { azimuth(it / RAD).toFloat() }
+                    val angle=angles[0].takeIf { it.isFinite() }?.let { azimuth(it/RAD).toFloat() }
+                    heading=SensorBearing(angle,quality==SensorManager.SENSOR_STATUS_ACCURACY_LOW)
                 }
 
-                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
+                    if (sensor?.type!=Sensor.TYPE_MAGNETIC_FIELD && sensor?.type!=Sensor.TYPE_ROTATION_VECTOR) return
+                    if (accuracy<=SensorManager.SENSOR_STATUS_UNRELIABLE) {
+                        haveMagnetic=false
+                        heading=SensorBearing()
+                    } else if (heading.angle!=null) {
+                        heading=heading.copy(weak=accuracy==SensorManager.SENSOR_STATUS_ACCURACY_LOW)
+                    }
+                    quality=accuracy
+                }
             }
         val observer =
             androidx.lifecycle.LifecycleEventObserver { _, e ->
@@ -86,7 +111,9 @@ fun compassReading(): Float? {
                             sensors.registerListener(watcher, it, SensorManager.SENSOR_DELAY_UI)
                         }
                 } else if (e == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) {
-                    heading = null
+                    haveMagnetic=false
+                    haveGravity=false
+                    heading=SensorBearing()
                     sensors.unregisterListener(watcher)
                 }
             }
@@ -101,7 +128,8 @@ fun compassReading(): Float? {
 
 @Composable
 fun CompassPanel(pos: Geo?, target: Geo?) {
-    val reading = compassReading()
+    val signal = sensorBearing()
+    val reading = signal.angle
     val declination =
         pos?.let {
             GeomagneticField(it.lat.toFloat(), it.lon.toFloat(), it.ele?.toFloat() ?: 0f, now())
@@ -114,6 +142,7 @@ fun CompassPanel(pos: Geo?, target: Geo?) {
         Cap(if (pos != null) "Utara geografis • perkiraan" else "Utara magnetik")
         val c = accent
         val line = muted
+        if (signal.weak) Sub("Kompas kurang andal • jauhkan HP dari benda bermagnet.")
         if (degree == null) Item("Orientasi belum terbaca", "Arah tujuan tetap dapat dihitung dari koordinat.", I.Explore)
         else Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Canvas(Modifier.size(206.dp)) {
@@ -266,7 +295,7 @@ fun Diagnostics() {
                     ctx.startActivity(
                         Intent(
                             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            android.net.Uri.parse("package:" + ctx.packageName),
+                            ("package:" + ctx.packageName).toUri(),
                         )
                     )
                 }

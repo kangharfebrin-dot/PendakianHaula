@@ -21,7 +21,11 @@ import androidx.activity.compose.BackHandler
 @Composable
 fun mapExpansion(): Boolean {
     val v = hub
-    DisposableEffect(v) { onDispose { v.expandedMap = false } }
+    val default = lib.profile.field.graphics.full
+    DisposableEffect(v,v.dest.key) {
+        if (default) v.expandedMap = true
+        onDispose { v.expandedMap = false }
+    }
     BackHandler(v.expandedMap) { v.expandedMap = false }
     return v.expandedMap
 }
@@ -37,17 +41,21 @@ fun DirectionButtons(heading: Boolean, rotate: (Boolean)->Unit) {
 }
 
 @Composable
-fun BoxScope.HeadingEffect(map: HaulaMap?, enabled: Boolean, p: Geo?) {
-    val angle = if (enabled) compassReading() else null
+fun BoxScope.HeadingEffect(map: HaulaMap?, enabled: Boolean, p: Geo?, indicator: Boolean = false) {
+    val signal = if (enabled || (indicator && p != null)) sensorBearing() else SensorBearing()
+    val angle = signal.angle
     val offset = remember(p) {
         p?.let { GeomagneticField(it.lat.toFloat(),it.lon.toFloat(),it.ele?.toFloat() ?: 0f,now()).declination } ?: 0f
     }
     val degrees = angle?.takeIf { it.isFinite() }?.let { (it + offset + 360f) % 360 }
-    LaunchedEffect(map, degrees) { map?.setHeading(degrees) }
+    SideEffect {
+        map?.face(if (indicator && p != null) degrees else null,signal.weak)
+        map?.setHeading(if (enabled) degrees else null)
+    }
     if (enabled) {
         Box(Modifier.align(Alignment.BottomStart).padding(start=10.dp,bottom=if (hub.expandedMap) 38.dp else 104.dp)) {
             Tag(if(degrees==null) "Menunggu kompas" else "${degrees.roundToInt()%360}° • " +
-                if(p==null) "magnetik" else "geografis", ink, card)
+                when { signal.weak -> "kompas lemah"; p==null -> "magnetik"; else -> "geografis" }, ink, card)
         }
     }
 }

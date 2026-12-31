@@ -19,6 +19,24 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class LocalDataTest {
+    @Test fun coldViewportPersistsOnlyTheCameraAndIgnoresLateCallbacksAfterRestore() {
+        val ctx=ApplicationProvider.getApplicationContext<HaulaApp>()
+        val v=Hub(ctx)
+        val p=MapPlane(Geo(-7.451234,110.44987,3100.0,time=5300000L),16.829,37.0,477)
+        v.rememberViewport(v.viewportSession,p)
+        val saved=requireNotNull(Hub(ctx).nationalCamera)
+        assertEquals(p.zoom,saved.zoom,1e-10)
+        assertEquals(p.angle,saved.angle,1e-10)
+        assertEquals(Geo(p.center.lat,p.center.lon),saved.center)
+        val old=v.viewportSession
+        v.clearVisits()
+        v.rememberViewport(old,p)
+        assertNull(readViewport(ctx))
+        ctx.getSharedPreferences("mainViewport",0).edit().putString("view","NaN,117,8,6").apply()
+        assertNull(readViewport(ctx))
+        saveViewport(ctx,null)
+    }
+
     @Test fun legacyProfileAndNewPreferencesSurviveBackupAndRoomRoundTrip() {
         val ctx = ApplicationProvider.getApplicationContext<HaulaApp>()
         val db = ctx.store
@@ -39,6 +57,8 @@ class LocalDataTest {
         val data = Library(Profile(nightMap = true,showPlaces = false), listOf(gear),listOf(checked),
             listOf(pin),listOf(hike),listOf(route))
         val legacy = codec.encodeToString(data).replace(",\"highlightPaths\":true", "")
+            .replace(",\"graphics\":"+codec.encodeToString(Graphics()),"")
+        assertFalse(legacy.contains("graphics"))
         assertFalse(legacy.contains("highlightPaths"))
         val restored = codec.decodeFromString<Library>(legacy)
         assertEquals(data, restored)
@@ -49,6 +69,7 @@ class LocalDataTest {
             withTimeout(20000) { db.ready.first { it } }
             File(db.folder,image).writeBytes(fixture)
             db.replace(restored,samples)
+            db.fieldEdit { it.copy(graphics=Graphics(4,2,2,false,2,true,5,6,true,true,false)) }
             db.editProfile { it.copy(highlightPaths = false, dashboard=listOf(3,4,7),dashboards=mapOf(2 to DashboardLayout(listOf(2,5,7),2)),
             cameraFloor=4,densityProbe=true,
             reportMeters=500,reportVibration=true,mapGroup="Lawu",shoeChecks=mapOf(gear.id to 300)) }
@@ -68,6 +89,7 @@ class LocalDataTest {
             assertNull(db.error.value)
             val after = db.data
             assertEquals(before.profile,after.profile)
+            assertEquals(Graphics(4,2,2,false,2,true,5,6,true,true,false),after.profile.field.graphics)
             assertEquals(before.plans,after.plans)
             assertEquals(before.trails,after.trails)
             assertEquals(before.hikes,after.hikes)

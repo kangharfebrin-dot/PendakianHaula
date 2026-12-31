@@ -12,10 +12,10 @@ import kotlinx.coroutines.*
 
 internal data class FlightMarker(val at: Geo, val pivot: Geo, val heading: Double?)
 
-internal fun RouteIndex.marker(at: RouteSample, detached: Geo?): FlightMarker {
+internal fun RouteIndex.marker(at: RouteSample, detached: Geo?, reverse:Boolean=false): FlightMarker {
     val a = this.at(at.along-8,at.segment).at
     val b = this.at(at.along+8,at.segment).at
-    return FlightMarker(at.at,detached ?: at.at,if (distance(a,b) < .5) null else bearing(a,b))
+    return FlightMarker(at.at,detached ?: at.at,if (distance(a,b) < .5) null else if (reverse) bearing(b,a) else bearing(a,b))
 }
 
 /** Only the camera origin moves. Reuse the mesh for a kilometre or more and
@@ -51,16 +51,19 @@ internal fun BoxScope.FlightBar(
         .widthIn(max=460.dp).fillMaxWidth().background(card,round).padding(horizontal=6.dp,vertical=3.dp),
         horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically) {
         Glyph(if (playing) I.Pause else I.PlayArrow,if (playing) "Jeda 3D" else "Putar 3D",
-            accent,MaterialTheme.colorScheme.onPrimary,46) { if (playing) player.stop() else launch() }
+            accent,MaterialTheme.colorScheme.onPrimary,48) { if (playing) player.stop() else launch() }
         Column(Modifier.weight(1f).padding(horizontal=5.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
             Txt(if (engaged) trailDistance(pos.along)+" / "+trailDistance(route.distance)
                 else "Putar jalur 3D",12,ink,bold,lines=1)
+            player.nextCheck?.takeIf { engaged }?.let {
+                Txt(it.pin.name+" • "+trailDistance(kotlin.math.abs(it.along-pos.along)),11,muted,lines=1)
+            }
             Gauge(pos.along,route.distance)
         }
         SpeedButton(player)
         if (engaged) {
-            if (player.following) Glyph(I.GpsFixed,"Lepas kamera 3D",accent,MaterialTheme.colorScheme.onPrimary,44,detach)
-            else Glyph(I.MyLocation,"Ikuti indikator 3D",soft,accent,44,follow)
+            if (player.following) Glyph(I.GpsFixed,"Lepas kamera 3D",accent,MaterialTheme.colorScheme.onPrimary,48,detach)
+            else Glyph(I.MyLocation,"Ikuti indikator 3D",soft,accent,48,follow)
         }
     }
 }

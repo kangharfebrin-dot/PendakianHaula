@@ -3,6 +3,10 @@ package id.haula.trail
 import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withRotation
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ForkJoinPool
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.*
 
 /** Georeferenced relief in metres east, south and up. Keep one immutable height
@@ -40,13 +44,34 @@ class TerrainScene(
         (i*cell - radius + if (i < 0) -extra else extra).toFloat()
     }
     private val route: List<FloatArray>
-    private var cachedLight:Triple<SunRay,Boolean,Boolean>?=null
+    private val corridorX = BooleanArray(row)
+    private val corridorY = BooleanArray(row)
+    private val columns = IntArray(row)
+    private val rows = IntArray(row)
+    private val unlit by lazy { IntArray(count) }
+    private var lastFlat:Boolean?=null
+
+    private fun flat(wide:Boolean):IntArray {
+        if(lastFlat==wide)return unlit
+        val tones=if(wide) landscapeTones else heightTones
+        for(i in samples.indices) {
+            val z=samples[i]
+            unlit[i]=if(!z.isFinite() || z<=0f) light[i] else color(tones,z/colorCeiling*tones.lastIndex,.94f)
+        }
+        lastFlat=wide
+        return unlit
+    }
+    private data class LightKey(val sun:SunRay,val wide:Boolean,val gradient:Boolean,val shadow:Int)
+    private var cachedLight:LightKey?=null
     private var lighting:IntArray?=null
 
     // Shade the actual unexaggerated surface. Rotation and flight reuse this palette.
-    private fun relight(sun:SunRay,wide:Boolean,gradient:Boolean,check:()->Unit):IntArray {
-        val key=Triple(sun,wide,gradient)
+    private fun relight(sun:SunRay,wide:Boolean,gradient:Boolean,shadow:Int,check:()->Unit):IntArray {
+        val key=LightKey(sun,wide,gradient,shadow)
         lighting?.takeIf { cachedLight==key }?.let { return it }
+        // A cancelled scan may already have written part of the shade
+        // buffer. Only publish a matching key after both arrays are valid.
+        cachedLight=null
         val sky=sin(sun.elevation*RAD)
         val east=sin(sun.bearing*RAD)
         val south=-cos(sun.bearing*RAD)
@@ -69,14 +94,24 @@ class TerrainScene(
                 val a=slope(1,x)
                 val b=slope(row,y)
                 val cosine=((sky-horizontal*(a*east+b*south))/sqrt(1+a*a+b*b)).coerceIn(0.0,1.0)
-                var dim=if (sky<=0) .33 else .57+.64*cosine
-                if (sky>0 && cosine>0 && rise<1.25) {
+                var dim=when {
+                    sky<=0 -> .33
+                    shadow==0 -> .57+.48*sky
+                    else -> .57+.64*cosine
+                }
+                if (shadow==2 && sky>0 && cosine>0 && rise<1.25) {
                     var d=cell
                     while (d<extent && z+rise*d<high+1000) {
                         val u=offset[x]+d*east
                         val v=offset[y]+d*south
                         if (abs(u)>extent || abs(v)>extent) break
-                        if (heightAt(u,v)>z+1.7+d*rise+d*d/(2*EARTH)) { dim=.53;break }
+                        val margin=heightAt(u,v)-z-1.7-d*rise-d*d/(2*EARTH)
+                        if (margin>0) {
+                            // Blend the penumbra over a fraction of a cell.
+                            val shade=(margin/max(1.0,cell*.22)).coerceIn(0.0,1.0)
+                            dim=min(dim,.53+(.04+.64*cosine)*(1.0-shade))
+                            if (shade>=1.0) break
+                        }
                         d+=max(cell,d*.22)
                     }
                 }
@@ -152,6 +187,14 @@ class TerrainScene(
             incline[i] = color(slopeTones,degrees/10f,.54f + .46f*shade)
         }
         route = surface(points)
+        for(p in route) {
+            val x=(p[0]/cell+n*.5+rim).roundToInt()
+            val y=(p[1]/cell+n*.5+rim).roundToInt()
+            for(i in -2..2) {
+                if (x+i in 0..last) corridorX[x+i]=true
+                if (y+i in 0..last) corridorY[y+i]=true
+            }
+        }
     }
 
     private fun color(tones: IntArray, level: Float, shade: Float): Int {
@@ -270,11 +313,18 @@ class TerrainScene(
         slopeMap: Boolean = false, landscape: Boolean = false, details: TerrainDetails? = null,
         uiScale: Float = 0f, flight: FlightMarker? = null,
         sun:SunRay?=null, walking:Boolean=false, drape:EarthDrape?=null,
-        check: () -> Unit = {},
+        overlay:android.graphics.Picture?=null, shadow:Int=1, hd:Boolean=false, staleFix:Boolean=false,
+        parallel:Boolean=false, check: () -> Unit = {},
     ): Bitmap {
         check()
         val wide = landscape && surroundings
-        val colors = if (sun!=null) relight(sun,wide,slopeMap,check) else if (slopeMap) incline else if (wide) natural else light
+        val colors = when {
+            sun!=null -> relight(sun,wide,slopeMap,shadow,check)
+            shadow==0 && !slopeMap -> flat(wide)
+            slopeMap -> incline
+            wide -> natural
+            else -> light
+        }
         val w = raster.width
         val h = raster.height
         val size = w*h
@@ -301,7 +351,7 @@ class TerrainScene(
         val mid = (anchor?.get(2) ?: ((high+low)*.5f)) + if (eye) 1.7f else 0f
         val cx = w*.5f + span*pose.x
         val cy = h*.5f + span*pose.y
-        val width = max(.65f,span/800f)
+        val width = if (overlay!=null && uiScale>0) (.36f*uiScale).coerceAtLeast(.32f) else max(.65f,span/800f)
         val interval = when { !contours->0; eye->if (detailed) 5 else 10; else->contourInterval(radius,pose.zoom,detailed) }
         fun project(i: Int, x: Float, y: Float, z: Float) {
             val horizontal = (x-east)*co-(y-south)*si
@@ -336,10 +386,10 @@ class TerrainScene(
         fun shade(i:Int)=if(i<count) illumination[i] else clippedLight[i-count]
         fun altitude(i:Int)=if (i<count) samples[i] else cutZ[i-count]
         fun tone(i:Int)=if (i<count) colors[i] else cutColor[i-count]
-        fun tri(a: Int, b: Int, c: Int, wall: Int = 0) {
+        fun tri(a: Int, b: Int, c: Int, wall: Int = 0, left:Int=0, right:Int=w-1) {
             if (wide && (rec[a] == 0f || rec[b] == 0f || rec[c] == 0f)) return
-            val x0 = min(px[a],min(px[b],px[c])).toInt().coerceAtLeast(0)
-            val x1 = max(px[a],max(px[b],px[c])).toInt().coerceAtMost(w-1)
+            val x0 = min(px[a],min(px[b],px[c])).toInt().coerceAtLeast(left)
+            val x1 = max(px[a],max(px[b],px[c])).toInt().coerceAtMost(right)
             val y0 = min(py[a],min(py[b],py[c])).toInt().coerceAtLeast(0)
             val y1 = max(py[a],max(py[b],py[c])).toInt().coerceAtMost(h-1)
             if (x0 > x1 || y0 > y1) return
@@ -461,8 +511,13 @@ class TerrainScene(
                         val image=patch.pixels
                         val margin=min(min(tx,ty),min(image.w-1-tx,image.h-1-ty))
                         val fade=(margin/(image.w*.055f)).coerceIn(0f,1f)
-                        val tone=image.sample(tx,ty)
-                        val lux=la+lb*fu+lc*fv
+                        // Two taps on the long texture axis tame shimmer at grazing angles.
+                        val tone=if(hd && !raster.preview && (eye || pose.tilt<32f)) {
+                            val sx=(ub*uy+uc*vy).coerceIn(-2f,2f)*.28f
+                            val sy=(vb*uy+vc*vy).coerceIn(-2f,2f)*.28f
+                            mixEarth(image.sample(tx-sx,ty-sy),image.sample(tx+sx,ty+sy),128)
+                        } else image.sample(tx,ty)
+                        val lux=if(shadow==0 && sun==null) .84f else la+lb*fu+lc*fv
                         val strength=fade*(if (sun==null) .30f+lux*.84f else .13f+lux*.96f)
                         red=red*(1-fade)+(tone ushr 16 and 255)*strength
                         green=green*(1-fade)+(tone ushr 8 and 255)*strength
@@ -510,8 +565,8 @@ class TerrainScene(
                 tri(u,c,v)
             } else tri(u,b,cut(c,b,1))
         }
-        fun face(a:Int,b:Int,c:Int) {
-            if (!eye || rec[a]>0f && rec[b]>0f && rec[c]>0f) { tri(a,b,c);return }
+        fun face(a:Int,b:Int,c:Int,left:Int,right:Int) {
+            if (!eye || rec[a]>0f && rec[b]>0f && rec[c]>0f) { tri(a,b,c,0,left,right);return }
             when {
                 rec[a]==0f && rec[b]>0f -> clipped(a,b,c)
                 rec[b]==0f && rec[c]>0f -> clipped(b,c,a)
@@ -520,16 +575,39 @@ class TerrainScene(
         }
         val stride = when {
             eye -> 1
-            !raster.preview || pose.zoom >= 4 -> 1
+            !raster.preview || pose.zoom >= 4 || hd && pose.zoom>=2.4f -> 1
             wide && n >= 152 && pose.zoom < 2.1 -> 4
             n >= 220 && pose.zoom < 1.7 -> 4
             else -> 2
         }
         val start = if (wide) 0 else rim
         val end = last-start
-        for (y in start..end step stride) {
+        // Non-uniform rows share all edges. Keep the original grid through the
+        // corridor and the camera neighbourhood, decimate only the outer spans.
+        fun axis(out:IntArray,near:Float,mask:BooleanArray):Int {
+            var i=start
+            var count=0
+            val focus=radius*(if (hd) .36 else .24)
+            while(i<end) {
+                out[count++]=i
+                val fine = stride>1 && (abs(offset[i]-near)<focus || (mask[i] && i in rim..(last-rim)))
+                i+=if (fine) 1 else stride
+            }
+            out[count++]=end
+            return count
+        }
+        // Only the aerial view has an immutable projected grid during rasterization.
+        // First-person clipping and diagram walls need the shared scratch vertices.
+        val split=parallel && wide && !eye && size>=198_000 && w>=192 &&
+            Runtime.getRuntime().availableProcessors()>=4 && ForkJoinPool.getCommonPoolParallelism()>=2
+        val middle=w/2
+        val nx=axis(columns,east,corridorX)
+        val ny=axis(rows,south,corridorY)
+        for (iy in 0 until ny) {
             check()
-            for (x in start..end step stride) {
+            val y=rows[iy]
+            for (ix in 0 until nx) {
+                val x=columns[ix]
                 val index = y*row+x
                 project(index,offset[x],offset[y],samples[index])
                 // Reject whole cells only when all four corners lie outside
@@ -537,7 +615,8 @@ class TerrainScene(
                 val sx = px[index]
                 val sy = py[index]
                 clip[index] = (if (sx < 0f) 1 else if (sx >= w) 2 else 0) or
-                    (if (sy < 0f) 4 else if (sy >= h) 8 else 0)
+                    (if (sy < 0f) 4 else if (sy >= h) 8 else 0) or
+                    (if (!split) 0 else if (sx < middle) 16 else 32)
             }
         }
         fun wall(i: Int, j: Int, color: Int) {
@@ -547,257 +626,300 @@ class TerrainScene(
             tri(count,i,j,color)
             tri(count,j,count+1,color)
         }
-        for (y in start until end step stride) {
-            check()
-            for (x in start until end step stride) {
-                val i = y*row+x
-                val j = i+row*stride
-                if (light[i] == 0 || light[i+stride] == 0 || light[j] == 0 || light[j+stride] == 0) continue
-                if ((clip[i] and clip[i+stride] and clip[j] and clip[j+stride]) == 0) {
-                    face(i,i+stride,j+stride)
-                    face(i,j+stride,j)
+        val abort=if(split) AtomicBoolean() else null
+        fun cells(left:Int,right:Int,worker:Boolean) {
+            val reject=15 or (if(worker) 16 else 32)
+            for (iy in 0 until ny-1) {
+                if (worker) { if (abort?.get()==true) return } else check()
+                val y=rows[iy]
+                for (ix in 0 until nx-1) {
+                    val x=columns[ix]
+                    val dx=columns[ix+1]-x
+                    val i=y*row+x
+                    val j=rows[iy+1]*row+x
+                    if (light[i]==0 || light[i+dx]==0 || light[j]==0 || light[j+dx]==0) continue
+                    if ((clip[i] and clip[i+dx] and clip[j] and clip[j+dx] and reject)==0) {
+                        face(i,i+dx,j+dx,left,right)
+                        face(i,j+dx,j,left,right)
+                    }
+                    if (wide) continue
+                    if (x==start) wall(i,j,0xff446554.toInt())
+                    if (x+dx==end) wall(i+dx,j+dx,0xff2f5348.toInt())
+                    if (y==start) wall(i,i+dx,0xff274a3f.toInt())
+                    if (rows[iy+1]==end) wall(j,j+dx,0xff395b50.toInt())
                 }
-                // A side can still extend into the viewport below an invisible summit.
-                if (wide) continue
-                if (x == start) wall(i,j,0xff446554.toInt())
-                if (x+stride == end) wall(i+stride,j+stride,0xff2f5348.toInt())
-                if (y == start) wall(i,i+stride,0xff274a3f.toInt())
-                if (y+stride == end) wall(j,j+stride,0xff395b50.toInt())
+            }
+        }
+        if (!split) cells(0,w-1,false)
+        else {
+            // Disjoint half-open pixel spans. Both visit triangles in source order
+            // and do exactly the same depth tests as the single-worker renderer.
+            val other=CompletableFuture.runAsync { cells(middle,w-1,true) }
+            try {
+                cells(0,middle-1,false)
+            } catch (failure:Throwable) {
+                abort?.set(true)
+                throw failure
+            } finally {
+                // Do not reuse depth or colour buffers until the last write, even
+                // when the camera has moved and this frame has been cancelled.
+                other.join()
             }
         }
         check()
+        if (wide && h>2) {
+            // Blend just the first covered pixel against the transparent sky.
+            // Leave depth untouched so this never uncovers hidden trails.
+            for (x in 0 until w) {
+                if (x%128==0) check()
+                var i=x
+                while (i<size && rgb[i]==0) i+=w
+                if (i<w || i>=size) continue
+                val tone=rgb[i] and 0xffffff
+                val a=if ((x>0 && !depth[i-1].isFinite()) || (x<w-1 && !depth[i+1].isFinite())) 68 else 36
+                rgb[i]=((255-a) shl 24) or tone
+                rgb[i-w]=(a shl 24) or tone
+            }
+        }
         val result = createBitmap(w,h)
         result.setPixels(rgb,0,w,0,0,w,h)
-        val out = android.graphics.Canvas(result)
-        val brush = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            strokeCap = android.graphics.Paint.Cap.ROUND
-            strokeJoin = android.graphics.Paint.Join.ROUND
-        }
-        // Depth is in projected pixels. Do not let a coarse, far-away frame
-        // hide the line behind the nearest ridge or paint through the mountain.
-        val bias = if (wide) max(3.5f,6f*width) + if (raster.preview) (stride*cell*mult*.45f).toFloat() else 0f
-            else max(8f, 1.7f/mult) + if (raster.preview) (stride*cell*.4f).toFloat() else 0f
-        fun visible(x: Float,y: Float,z: Float) = x >= 0f && y >= 0f && x <= w-1f && y <= h-1f &&
-            z + (if (eye) max(.01f,z*.03f) else bias) >= depth[y.roundToInt()*w + x.roundToInt()]
-        fun drawLine(input: List<FloatArray>, color: Int, context: Boolean = false) {
-            if (input.isEmpty()) return
-            val line=if (!eye || context) input else buildList {
-                var before:FloatArray?=null
-                for (q in input) {
-                    val prev=before
-                    if (q[3]==0f && prev!=null) {
-                        val u=forward(prev[0],prev[1],prev[2])
-                        val v=forward(q[0],q[1],q[2])
-                        if ((u<near)!=(v<near)) {
-                            val t=((near+.01f-u)/(v-u)).coerceIn(0f,1f)
-                            add(floatArrayOf(prev[0]+(q[0]-prev[0])*t,prev[1]+(q[1]-prev[1])*t,
-                                prev[2]+(q[2]-prev[2])*t,0f))
-                        }
-                    }
-                    add(q)
-                    before=q
-                }
+        // Keep depth tests in raster space. A recorded vector layer replays at display
+        // resolution together with its matching surface, never on a different camera.
+        val out = overlay?.beginRecording(w,h) ?: android.graphics.Canvas(result)
+        try {
+            val brush = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                strokeCap = android.graphics.Paint.Cap.ROUND
+                strokeJoin = android.graphics.Paint.Join.ROUND
             }
-            val path = android.graphics.Path()
-            var pen = false
-            var lastX = 0f
-            var lastY = 0f
-            var lastZ = 0f
-            var behind = false
-            val simplify = raster.preview && context
-            for ((index,pt) in line.withIndex()) {
-                if (index%1024 == 0) check()
-                project(count,pt[0],pt[1],pt[2])
-                val x = px[count]
-                val y = py[count]
-                val z = pz[count]
-                // A stream can have thousands of subpixel edges. Keep every
-                // endpoint and break, simplify only the live preview in pixels.
-                if (simplify && !behind && rec[count] > 0f && index > 0 && index < line.lastIndex &&
-                    pt[3] == 0f && line[index+1][3] == 0f &&
-                    abs(x-lastX) < 1.7f && abs(y-lastY) < 1.7f) continue
-                if (index == 0 || rec[count] == 0f || behind || pt[3] != 0f || min(x,lastX) > w || max(x,lastX) < 0 ||
-                    min(y,lastY) > h || max(y,lastY) < 0) pen = false
-                else {
-                    val dx = x-lastX
-                    val dy = y-lastY
-                    val steps = ceil(max(abs(dx),abs(dy))).toInt().coerceIn(1,max(w,h)*2)
-                    // Retain the depth test at pixel spacing but emit only visibility transitions.
-                    var lastVisible = false
-                    var lastU = 0f
-                    var lastV = 0f
-                    for (k in 0..steps) {
-                        val t = k.toFloat()/steps
-                        val u = lastX+t*dx
-                        val v = lastY+t*dy
-                        if (visible(u,v,lastZ+t*(z-lastZ))) {
-                            if (!pen) path.moveTo(u,v)
-                            lastU = u
-                            lastV = v
-                            lastVisible = true
-                            pen = true
-                        } else {
-                            if (lastVisible) path.lineTo(lastU,lastV)
-                            lastVisible = false
-                            pen = false
+            // Depth is in projected pixels. Do not let a coarse, far-away frame
+            // hide the line behind the nearest ridge or paint through the mountain.
+            val bias = if (wide) max(3.5f,6f*width) + if (raster.preview) (stride*cell*mult*.45f).toFloat() else 0f
+                else max(8f, 1.7f/mult) + if (raster.preview) (stride*cell*.4f).toFloat() else 0f
+            fun visible(x: Float,y: Float,z: Float) = x >= 0f && y >= 0f && x <= w-1f && y <= h-1f &&
+                z + (if (eye) max(.01f,z*.03f) else bias) >= depth[y.roundToInt()*w + x.roundToInt()]
+            fun drawLine(input: List<FloatArray>, color: Int, context: Boolean = false) {
+                if (input.isEmpty()) return
+                val line=if (!eye || context) input else buildList {
+                    var before:FloatArray?=null
+                    for (q in input) {
+                        val prev=before
+                        if (q[3]==0f && prev!=null) {
+                            val u=forward(prev[0],prev[1],prev[2])
+                            val v=forward(q[0],q[1],q[2])
+                            if ((u<near)!=(v<near)) {
+                                val t=((near+.01f-u)/(v-u)).coerceIn(0f,1f)
+                                add(floatArrayOf(prev[0]+(q[0]-prev[0])*t,prev[1]+(q[1]-prev[1])*t,
+                                    prev[2]+(q[2]-prev[2])*t,0f))
+                            }
                         }
+                        add(q)
+                        before=q
                     }
-                    if (lastVisible) path.lineTo(lastU,lastV)
                 }
-                behind = rec[count] == 0f
-                lastX=x
-                lastY=y
-                lastZ=z
-            }
-            brush.style = android.graphics.Paint.Style.STROKE
-            if (context) {
-                brush.strokeWidth = 3.6f*width
-                brush.color = 0x8ffbfff4.toInt()
+                val path = android.graphics.Path()
+                var pen = false
+                var lastX = 0f
+                var lastY = 0f
+                var lastZ = 0f
+                var behind = false
+                val simplify = raster.preview && context
+                for ((index,pt) in line.withIndex()) {
+                    if (index%1024 == 0) check()
+                    project(count,pt[0],pt[1],pt[2])
+                    val x = px[count]
+                    val y = py[count]
+                    val z = pz[count]
+                    // A stream can have thousands of subpixel edges. Keep every
+                    // endpoint and break, simplify only the live preview in pixels.
+                    if (simplify && !behind && rec[count] > 0f && index > 0 && index < line.lastIndex &&
+                        pt[3] == 0f && line[index+1][3] == 0f &&
+                        abs(x-lastX) < 1.7f && abs(y-lastY) < 1.7f) continue
+                    if (index == 0 || rec[count] == 0f || behind || pt[3] != 0f || min(x,lastX) > w || max(x,lastX) < 0 ||
+                        min(y,lastY) > h || max(y,lastY) < 0) pen = false
+                    else {
+                        val dx = x-lastX
+                        val dy = y-lastY
+                        val steps = ceil(max(abs(dx),abs(dy))).toInt().coerceIn(1,max(w,h)*2)
+                        // Retain the depth test at pixel spacing but emit only visibility transitions.
+                        var lastVisible = false
+                        var lastU = 0f
+                        var lastV = 0f
+                        for (k in 0..steps) {
+                            val t = k.toFloat()/steps
+                            val u = lastX+t*dx
+                            val v = lastY+t*dy
+                            if (visible(u,v,lastZ+t*(z-lastZ))) {
+                                if (!pen) path.moveTo(u,v)
+                                lastU = u
+                                lastV = v
+                                lastVisible = true
+                                pen = true
+                            } else {
+                                if (lastVisible) path.lineTo(lastU,lastV)
+                                lastVisible = false
+                                pen = false
+                            }
+                        }
+                        if (lastVisible) path.lineTo(lastU,lastV)
+                    }
+                    behind = rec[count] == 0f
+                    lastX=x
+                    lastY=y
+                    lastZ=z
+                }
+                brush.style = android.graphics.Paint.Style.STROKE
+                if (context) {
+                    brush.strokeWidth = 3.6f*width
+                    brush.color = 0x8ffbfff4.toInt()
+                    out.drawPath(path,brush)
+                    brush.strokeWidth = 1.85f*width
+                    brush.color = color
+                    out.drawPath(path,brush)
+                    return
+                }
+                brush.strokeWidth = (if(hd) 12f else 11f)*width
+                brush.color = 0xb5233939.toInt()
                 out.drawPath(path,brush)
-                brush.strokeWidth = 1.85f*width
+                brush.strokeWidth = 9f*width
+                brush.color = Color.WHITE
+                out.drawPath(path,brush)
+                brush.strokeWidth = 5f*width
                 brush.color = color
                 out.drawPath(path,brush)
-                return
             }
-            brush.strokeWidth = 11f*width
-            brush.color = 0xb5233939.toInt()
-            out.drawPath(path,brush)
-            brush.strokeWidth = 9f*width
-            brush.color = Color.WHITE
-            out.drawPath(path,brush)
-            brush.strokeWidth = 5f*width
-            brush.color = color
-            out.drawPath(path,brush)
-        }
-        if (wide && details != null) {
-            drawLine(details.streams,0xea157cba.toInt(),context=true)
-            drawLine(details.paths,0xe962422a.toInt(),context=true)
-        }
-        drawLine(route,if (slopeMap) 0xff332e91.toInt() else 0xffed5118.toInt())
-        if (recorded.isNotEmpty()) {
-            if (recorded !== previous) {
-                recordedPath = surface(recorded)
-                previous = recorded
+            if (wide && details != null) {
+                drawLine(details.streams,0xea157cba.toInt(),context=true)
+                drawLine(details.paths,0xe962422a.toInt(),context=true)
             }
-            drawLine(recordedPath,0xff00875e.toInt())
-        }
-        if (wide && details != null || interval>0 && !raster.preview && !eye) {
-            val occupied = ArrayList<android.graphics.RectF>()
-            brush.typeface = android.graphics.Typeface.DEFAULT_BOLD
-            val labelScale = if (uiScale > 0f) .50f*uiScale else width
-            brush.textSize = 22f*labelScale
-            if (uiScale > 0f) {
-                // Reserve the controls, attribution, gesture hint and slope key.
-                occupied.add(android.graphics.RectF(w-68*uiScale,0f,w.toFloat(),h.toFloat()))
-                occupied.add(android.graphics.RectF(0f,0f,168*uiScale,(if (slopeMap) 160 else 130)*uiScale))
-                occupied.add(android.graphics.RectF(0f,h-(if (slopeMap) 124 else 82)*uiScale,
-                    (if (slopeMap) 320 else 178)*uiScale,h.toFloat()))
+            drawLine(route,if (slopeMap) 0xff332e91.toInt() else 0xffed5118.toInt())
+            if (recorded.isNotEmpty()) {
+                if (recorded !== previous) {
+                    recordedPath = surface(recorded)
+                    previous = recorded
+                }
+                drawLine(recordedPath,0xff00875e.toInt())
             }
-            brush.style = android.graphics.Paint.Style.FILL
-            for ((title,pt) in (if (wide) details?.names.orEmpty() else emptyList())) {
+            if (wide && details != null || interval>0 && !raster.preview && !eye) {
+                val occupied = ArrayList<android.graphics.RectF>()
+                brush.typeface = android.graphics.Typeface.DEFAULT_BOLD
+                val labelScale = if (uiScale > 0f) .50f*uiScale else width
+                brush.textSize = 22f*labelScale
+                if (uiScale > 0f) {
+                    // Reserve the controls, attribution, gesture hint and slope key.
+                    occupied.add(android.graphics.RectF(w-68*uiScale,0f,w.toFloat(),h.toFloat()))
+                    occupied.add(android.graphics.RectF(0f,0f,168*uiScale,(if (slopeMap) 160 else 130)*uiScale))
+                    occupied.add(android.graphics.RectF(0f,h-(if (slopeMap) 124 else 82)*uiScale,
+                        (if (slopeMap) 320 else 178)*uiScale,h.toFloat()))
+                }
+                brush.style = android.graphics.Paint.Style.FILL
+                for ((title,pt) in (if (wide) details?.names.orEmpty() else emptyList())) {
+                    project(count,pt[0],pt[1],pt[2])
+                    val x = px[count]
+                    val y = py[count]
+                    if (rec[count] <= 0f || !visible(x,y,pz[count])) continue
+                    val half = brush.measureText(title)*.5f
+                    val pad = 10*labelScale
+                    val rectX = x.coerceIn(0f,w.toFloat())
+                    fun box(mid: Float, bottom: Float) = android.graphics.RectF(
+                        mid-half-pad,bottom-37*labelScale,mid+half+pad,bottom)
+                    val r = listOf(box(rectX,y-14*labelScale),box(rectX-half-26*labelScale,y+18*labelScale),
+                        box(rectX+half+26*labelScale,y+18*labelScale),box(rectX,y+51*labelScale)).firstOrNull { slot ->
+                        slot.left >= pad && slot.right < w-pad && slot.top >= pad && slot.bottom < h-pad &&
+                            occupied.none { android.graphics.RectF.intersects(it,slot) }
+                    } ?: continue
+                    brush.color = 0xeef9fbf3.toInt()
+                    out.drawRoundRect(r,10f*width,10f*width,brush)
+                    out.drawCircle(x,y,7f*width,brush)
+                    brush.color = 0xff163b35.toInt()
+                    out.drawCircle(x,y,4f*width,brush)
+                    out.drawText(title,r.centerX()-half,r.bottom-11f*labelScale,brush)
+                    r.inset(-8*width,-12*width)
+                    occupied.add(r)
+                    if (occupied.size >= (if (uiScale > 0f) 9 else 6)) break
+                }
+                if (interval>0 && !raster.preview && !eye) {
+                    // Interpolate the contour crossing, not a rounded vertex.
+                    brush.textSize=20f*labelScale
+                    val used=hashSetOf<Int>()
+                    val major=interval*5
+                    val pad=6*labelScale
+                    outer@for (y in rim+1 until last-rim step 3) for (x in rim+1 until last-rim) {
+                        val i=y*row+x
+                        if (!samples[i].isFinite() || !samples[i+1].isFinite() || samples[i]==samples[i+1]) continue
+                        val band=ceil(min(samples[i],samples[i+1])/major).toInt()*major
+                        if (band<=0 || band in used || band>max(samples[i],samples[i+1])) continue
+                        val f=(band-samples[i])/(samples[i+1]-samples[i])
+                        project(count,offset[x]+f*(offset[x+1]-offset[x]),offset[y],band.toFloat())
+                        val sx=px[count];val sy=py[count]
+                        if (rec[count]<=0 || !visible(sx,sy,pz[count])) continue
+                        val title="$band m"
+                        val half=brush.measureText(title)*.5f
+                        val r=android.graphics.RectF(sx-half-pad,sy-2.3f*pad,sx+half+pad,sy+2.3f*pad)
+                        if (r.left<w*.08 || r.right>w*.85 || r.top<h*.12 || r.bottom>h*.76 ||
+                            occupied.any { android.graphics.RectF.intersects(it,r) }) continue
+                        brush.color=0xdffdf5df.toInt()
+                        out.drawRoundRect(r,pad,pad,brush)
+                        brush.color=0xff473622.toInt()
+                        out.drawText(title,sx-half,sy+pad,brush)
+                        r.inset(-3*pad,-5*pad)
+                        occupied.add(r)
+                        used.add(band)
+                        if (used.size>=5) break@outer
+                    }
+                }
+            }
+            if (fix != null) surface(listOf(fix)).firstOrNull()?.let { pt ->
+                project(count,pt[0],pt[1],pt[2])
+                if (rec[count] <= 0f || !visible(px[count],py[count],pz[count])) return@let
+                brush.style = android.graphics.Paint.Style.FILL
+                brush.color = Color.WHITE
+                out.drawCircle(px[count],py[count],15f*width,brush)
+                brush.color = if(staleFix) 0xffb76606.toInt() else 0xff1465de.toInt()
+                out.drawCircle(px[count],py[count],10f*width,brush)
+                if (staleFix) {
+                    brush.color=Color.WHITE
+                    out.drawCircle(px[count],py[count],5f*width,brush)
+                }
+            }
+            if (!eye && flight != null) surface(listOf(flight.at)).firstOrNull()?.let { pt ->
                 project(count,pt[0],pt[1],pt[2])
                 val x = px[count]
                 val y = py[count]
-                if (rec[count] <= 0f || !visible(x,y,pz[count])) continue
-                val half = brush.measureText(title)*.5f
-                val pad = 10*labelScale
-                val rectX = x.coerceIn(0f,w.toFloat())
-                fun box(mid: Float, bottom: Float) = android.graphics.RectF(
-                    mid-half-pad,bottom-37*labelScale,mid+half+pad,bottom)
-                val r = listOf(box(rectX,y-14*labelScale),box(rectX-half-26*labelScale,y+18*labelScale),
-                    box(rectX+half+26*labelScale,y+18*labelScale),box(rectX,y+51*labelScale)).firstOrNull { slot ->
-                    slot.left >= pad && slot.right < w-pad && slot.top >= pad && slot.bottom < h-pad &&
-                        occupied.none { android.graphics.RectF.intersects(it,slot) }
-                } ?: continue
-                brush.color = 0xeef9fbf3.toInt()
-                out.drawRoundRect(r,10f*width,10f*width,brush)
-                out.drawCircle(x,y,7f*width,brush)
-                brush.color = 0xff163b35.toInt()
-                out.drawCircle(x,y,4f*width,brush)
-                out.drawText(title,r.centerX()-half,r.bottom-11f*labelScale,brush)
-                r.inset(-8*width,-12*width)
-                occupied.add(r)
-                if (occupied.size >= (if (uiScale > 0f) 9 else 6)) break
-            }
-            if (interval>0 && !raster.preview && !eye) {
-                // Interpolate the contour crossing, not a rounded vertex.
-                brush.textSize=20f*labelScale
-                val used=hashSetOf<Int>()
-                val major=interval*5
-                val pad=6*labelScale
-                outer@for (y in rim+1 until last-rim step 3) for (x in rim+1 until last-rim) {
-                    val i=y*row+x
-                    if (!samples[i].isFinite() || !samples[i+1].isFinite() || samples[i]==samples[i+1]) continue
-                    val band=ceil(min(samples[i],samples[i+1])/major).toInt()*major
-                    if (band<=0 || band in used || band>max(samples[i],samples[i+1])) continue
-                    val f=(band-samples[i])/(samples[i+1]-samples[i])
-                    project(count,offset[x]+f*(offset[x+1]-offset[x]),offset[y],band.toFloat())
-                    val sx=px[count];val sy=py[count]
-                    if (rec[count]<=0 || !visible(sx,sy,pz[count])) continue
-                    val title="$band m"
-                    val half=brush.measureText(title)*.5f
-                    val r=android.graphics.RectF(sx-half-pad,sy-2.3f*pad,sx+half+pad,sy+2.3f*pad)
-                    if (r.left<w*.08 || r.right>w*.85 || r.top<h*.12 || r.bottom>h*.76 ||
-                        occupied.any { android.graphics.RectF.intersects(it,r) }) continue
-                    brush.color=0xdffdf5df.toInt()
-                    out.drawRoundRect(r,pad,pad,brush)
-                    brush.color=0xff473622.toInt()
-                    out.drawText(title,sx-half,sy+pad,brush)
-                    r.inset(-3*pad,-5*pad)
-                    occupied.add(r)
-                    used.add(band)
-                    if (used.size>=5) break@outer
-                }
-            }
-        }
-        if (fix != null) surface(listOf(fix)).firstOrNull()?.let { pt ->
-            project(count,pt[0],pt[1],pt[2])
-            if (rec[count] <= 0f || !visible(px[count],py[count],pz[count])) return@let
-            brush.style = android.graphics.Paint.Style.FILL
-            brush.color = Color.WHITE
-            out.drawCircle(px[count],py[count],15f*width,brush)
-            brush.color = 0xff1465de.toInt()
-            out.drawCircle(px[count],py[count],10f*width,brush)
-        }
-        if (!eye && flight != null) surface(listOf(flight.at)).firstOrNull()?.let { pt ->
-            project(count,pt[0],pt[1],pt[2])
-            val x = px[count]
-            val y = py[count]
-            if (rec[count] <= 0f || x !in 0f..w.toFloat() || y !in 0f..h.toFloat()) return@let
-            val size = max(6f,if (uiScale > 0f) 12f*uiScale else 16f*width)
-            val exposed = visible(x,y,pz[count])
-            // A hollow reticle still identifies the simulated location if a
-            // ridge intervenes. Never paint the track itself through a ridge.
-            brush.style = android.graphics.Paint.Style.STROKE
-            brush.strokeWidth = size*.40f
-            brush.color = 0xe51a253b.toInt()
-            out.drawCircle(x,y,size,brush)
-            brush.strokeWidth = size*.24f
-            brush.color = Color.WHITE
-            out.drawCircle(x,y,size,brush)
-            if (exposed) {
-                brush.style = android.graphics.Paint.Style.FILL
-                brush.color = 0xff6130ba.toInt()
-                out.drawCircle(x,y,size*.89f,brush)
+                if (rec[count] <= 0f || x !in 0f..w.toFloat() || y !in 0f..h.toFloat()) return@let
+                val size = max(6f,if (uiScale > 0f) 12f*uiScale else 16f*width)
+                val exposed = visible(x,y,pz[count])
+                // A hollow reticle still identifies the simulated location if a
+                // ridge intervenes. Never paint the track itself through a ridge.
+                brush.style = android.graphics.Paint.Style.STROKE
+                brush.strokeWidth = size*.40f
+                brush.color = 0xe51a253b.toInt()
+                out.drawCircle(x,y,size,brush)
+                brush.strokeWidth = size*.24f
                 brush.color = Color.WHITE
-                val heading = flight.heading
-                if (heading == null) out.drawCircle(x,y,size*.36f,brush)
-                else {
-                    val angle = (heading+pose.angle)*RAD
-                    val turn = atan2(sin(angle),cos(angle)*ax)/RAD
-                    out.save()
-                    out.rotate(turn.toFloat(),x,y)
-                    val arrow = android.graphics.Path()
-                    arrow.moveTo(x,y-.72f*size)
-                    arrow.lineTo(x+.55f*size,y+.53f*size)
-                    arrow.lineTo(x,y+.30f*size)
-                    arrow.lineTo(x-.55f*size,y+.53f*size)
-                    arrow.close()
-                    out.drawPath(arrow,brush)
-                    out.restore()
+                out.drawCircle(x,y,size,brush)
+                if (exposed) {
+                    brush.style = android.graphics.Paint.Style.FILL
+                    brush.color = 0xff6130ba.toInt()
+                    out.drawCircle(x,y,size*.89f,brush)
+                    brush.color = Color.WHITE
+                    val heading = flight.heading
+                    if (heading == null) out.drawCircle(x,y,size*.36f,brush)
+                    else {
+                        val angle = (heading+pose.angle)*RAD
+                        val turn = atan2(sin(angle),cos(angle)*ax)/RAD
+                        out.withRotation(turn.toFloat(),x,y) {
+                            val arrow = android.graphics.Path()
+                            arrow.moveTo(x,y-.72f*size)
+                            arrow.lineTo(x+.55f*size,y+.53f*size)
+                            arrow.lineTo(x,y+.30f*size)
+                            arrow.lineTo(x-.55f*size,y+.53f*size)
+                            arrow.close()
+                            out.drawPath(arrow,brush)
+                        }
+                    }
                 }
             }
-        }
+        } finally { overlay?.endRecording() }
         return result
     }
 }

@@ -1,4 +1,8 @@
-# Pelacakan pendakian di Haula 4.1.0
+# Pelacakan pendakian di Haula 4.2.0
+
+[Status 82 penyempurnaan](docs/tracking/status-4.2.0.md) · [Perbandingan dengan 4.1.0](docs/tracking/haula-4.2.0.md) · [Panduan](PANDUAN.md)
+
+Versi 4.2.0 mencakup peta 2D, Jelajahi Bumi, Tur GPX, Medan 3D serta pengaturan grafis dan performa. Kode pengembangan baru merujuk ke baris pemeriksaan per fitur. Nomor pintasan lama pada **Cari fitur** tetap dapat digunakan.
 
 [Daftar implementasi dan cakupan H01–H66 beserta S01–S07](docs/tracking/haula-4.0.0.md) · [Pengujian](VERIFIKASI.md) · [Rujukan riset](docs/tracking/RISET.md)
 

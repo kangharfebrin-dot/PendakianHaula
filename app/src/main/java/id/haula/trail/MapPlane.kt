@@ -2,6 +2,27 @@ package id.haula.trail
 
 import kotlin.math.*
 
+/** Width needed to turn the visible map through any bearing. The view
+ * keeps the same pair of surfaces through the first pinch and rotation. */
+internal fun turnSpan(w: Int, h: Int) = ceil(hypot(w.toDouble(), h.toDouble()) * 1.02).toInt()
+
+/** Mapsforge centres the bitmap at (view - buffer) / 2. Choose each axis
+ * independently so an integral zoom at north-up never starts on half a
+ * pixel, which would filter out the solid centre of narrow footpaths. */
+internal fun turnExtent(pixels: Int, diagonal: Int, overdraw: Double): Int {
+    val n = max(diagonal, (pixels * overdraw).toInt())
+    return n + ((n - pixels) and 1)
+}
+
+internal fun canReserveTurn(w: Int, h: Int, maxBytes: Long, spareBytes: Long): Boolean {
+    if (w <= 0 || h <= 0) return false
+    val side = turnSpan(w, h).toLong() + 1L
+    if (side > 8192) return false
+    // Include room for both surfaces, tile references and work in flight.
+    val estimate = side * side * 8L
+    return estimate <= maxBytes / 4 && spareBytes - estimate > (84L shl 20)
+}
+
 /** All distances here are physical screen pixels relative to the *visible* centre.
  * Preserve doubles up to the final subtraction, especially at street-level zoom. */
 internal const val MIN_ZOOM = 3.0
@@ -54,6 +75,17 @@ internal data class MapPlane(val center: Geo, val zoom: Double, val angle: Doubl
 
     fun pan(dx: Double, dy: Double) = transform(0.0, 0.0, dx, dy)
 
+    /** Long journeys should show the destination immediately, not request
+     * every tile between the previous region and the new GPS fix. Keep the
+     * last part of the approach on screen, in the original travel direction. */
+    fun landing(target:Geo,z:Double,w:Int,h:Int):MapPlane {
+        val goal=copy(center=Geo(target.lat,target.lon),zoom=z)
+        val dx=goal.px(center)
+        val dy=goal.py(center)
+        val amount=min(1.0,min(w,h).coerceAtLeast(0)*.14/hypot(dx,dy).coerceAtLeast(1.0))
+        return goal.copy(center=goal.at(dx*amount,dy*amount))
+    }
+
     /** Ease in projected space, keeping the user's zoom and bearing intact. */
     fun towards(target: Geo, fraction: Double): MapPlane {
         if (fraction <= 0.0) return this
@@ -74,6 +106,17 @@ internal data class MapPlane(val center: Geo, val zoom: Double, val angle: Doubl
 
     /** Shift the optical centre in the outgoing GPX direction. The actual
      * marker stays at its real fix, inside the middle 60% at any rotation. */
+    /** Keep the marker on screen and leave room to read the next turn.
+     * Near the end of a leg the lead tends to zero without a cutoff. */
+    fun tourTarget(p:Geo, next:Geo?, w:Int, h:Int):Geo {
+        if (next==null || min(w,h)<=0) return p
+        val located=copy(center=p)
+        val dx=located.px(next)
+        val dy=located.py(next)
+        val scale=min(.70,min(w,h)*.15/hypot(dx,dy).coerceAtLeast(1.0))
+        return located.at(dx*scale,dy*scale)
+    }
+
     fun lead(p:Geo, next:Geo?,w:Int,h:Int): Geo {
         if (next==null || min(w,h)<=0 || distance(p,next)<4) return p
         val located=copy(center=p)

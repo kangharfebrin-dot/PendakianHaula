@@ -33,6 +33,7 @@ data class FieldSetup(
     val gloves: Boolean = false,
     val red: Boolean = false,
     val partner: Boolean = false,
+    val graphics: Graphics = Graphics(),
 )
 internal fun Store.fieldEdit(update:(FieldSetup)->FieldSetup) =
     editProfile { it.copy(field=update(it.field)) }
@@ -44,6 +45,7 @@ internal fun FieldOptions() {
     val f=p.field
     val v=hub
     Page("Mode lapangan") {
+        GraphicsLink()
         Panel {
             Cap("Saat mengikuti GPS")
             SwitchRow("Pratinjau simpang",f.forks,"Tampilkan cabang pada peta dan beri peringatan saat GPX cocok.") { b->

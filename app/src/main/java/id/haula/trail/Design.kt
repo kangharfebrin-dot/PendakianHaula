@@ -3,6 +3,14 @@ package id.haula.trail
 import android.app.DatePickerDialog
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -178,14 +186,14 @@ fun Txt(
 }
 
 @Composable
-fun Sub(s: String, mod: Modifier = Modifier, color: Color = muted) = Txt(s, 12, color, mod = mod)
+fun Sub(s: String, mod: Modifier = Modifier, color: Color = muted) = Txt(s, 13, color, mod = mod)
 
 @Composable
-fun Cap(s: String, color: Color = muted) = Txt(s.uppercase(), 10, color, bold, spacing = 1.4f)
+fun Cap(s: String, color: Color = muted) = Txt(s.uppercase(), 11, color, bold, Modifier.semantics { heading() }, spacing = 1.1f)
 
 @Composable
 fun Title(text: String, mod: Modifier = Modifier) =
-    Txt(text, 24, ink, FontWeight.ExtraBold, mod, spacing = -.7f)
+    Txt(text, 24, ink, FontWeight.ExtraBold, mod.semantics { heading() }, spacing = -.7f)
 
 @Composable
 fun Ic(v: ImageVector, tint: Color = ink, sz: Int = 22, label: String? = null) =
@@ -205,9 +213,9 @@ internal enum class TrailTone(val day: Color, val pale: Color, val night: Color,
 }
 
 internal fun iconTone(v: ImageVector): TrailTone? = when (v.name.substringAfterLast('.')) {
-    "WaterDrop","WbCloudy","Umbrella","Sensors","TrendingDown","GpsFixed","MyLocation" -> TrailTone.Water
-    "Terrain","WbSunny","TrendingUp","Backpack","Inventory2","Restaurant","LocalFireDepartment" -> TrailTone.Climb
-    "CalendarMonth","CalendarToday","EventNote","Schedule","Alarm","Bed","Cabin" -> TrailTone.Time
+    "WaterDrop","WbCloudy","Umbrella","Sensors","TrendingDown","GpsFixed","MyLocation","Public","FileUpload","Layers","GpsNotFixed" -> TrailTone.Water
+    "Terrain","WbSunny","TrendingUp","Backpack","Inventory2","Restaurant","LocalFireDepartment","AutoStories","Inventory","ShowChart" -> TrailTone.Climb
+    "CalendarMonth","CalendarToday","EventNote","Schedule","Alarm","Bed","Cabin","Timer","History","Event" -> TrailTone.Time
     "HealthAndSafety","Warning","MedicalServices","BatteryAlert","ContactPhone" -> TrailTone.Safety
     "Route","Navigation","Hiking","Map","Explore","DirectionsWalk","Landscape" -> TrailTone.Travel
     else -> null
@@ -227,11 +235,11 @@ fun Glyph(
     label: String,
     bg: Color = soft,
     tint: Color = accent,
-    sz: Int = 44,
+    sz: Int = 48,
     click: () -> Unit,
 ) {
     IconButton(click, Modifier.size(sz.dp).clip(CircleShape).background(bg)) {
-        Ic(v, tint, 21, label)
+        Ic(v, tint, if (sz >= 48) 23 else 21, label)
     }
 }
 
@@ -291,7 +299,7 @@ fun Action(
 
 @Composable
 fun Link(label: String, color: Color = accent, click: () -> Unit) {
-    TextButton(onClick = click, contentPadding = PaddingValues(6.dp)) {
+    TextButton(onClick = click, modifier=Modifier.heightIn(min=48.dp), contentPadding = PaddingValues(6.dp)) {
         Txt(label, 13, color, bold)
     }
 }
@@ -308,7 +316,7 @@ fun Panel(
         mod.fillMaxWidth()
             .clip(round)
             .background(bg)
-            .then(if (click != null) Modifier.clickable(onClick = click) else Modifier)
+            .then(if (click != null) Modifier.clickable(role=Role.Button,onClick = click) else Modifier)
             .padding(pad.dp),
         verticalArrangement = gap,
         content = content,
@@ -321,7 +329,7 @@ fun Section(title: String, link: String = "", action: () -> Unit = {}) {
         Modifier.fillMaxWidth().heightIn(min = 34.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Txt(title, 17, ink, FontWeight.ExtraBold, Modifier.weight(1f), spacing = -.35f)
+        Txt(title, 17, ink, FontWeight.ExtraBold, Modifier.weight(1f).semantics { heading() }, spacing = -.35f)
         if (link.isNotBlank()) Link(link, click = action)
     }
 }
@@ -343,9 +351,9 @@ fun Item(
     Row(
         mod.fillMaxWidth()
             .clip(small)
-            .then(if (click != null) Modifier.clickable(onClick = click) else Modifier)
+            .then(if (click != null) Modifier.clickable(role=Role.Button,onClick = click) else Modifier)
             .padding(vertical = 6.dp)
-            .heightIn(min = 40.dp),
+            .heightIn(min = if (LocalLibrary.current.profile.field.gloves) 48.dp else 40.dp),
         horizontalArrangement = gap,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -409,7 +417,7 @@ fun Metrics(vararg data: Pair<String, String>, fg: Color = ink, dim: Color = mut
 @Composable
 fun Gauge(value: Number, of: Number, c: Color = accent, bg: Color = edge) {
     val p = if (of.toFloat() > 0) (value.toFloat() / of.toFloat()).coerceIn(0f, 1f) else 0f
-    Box(Modifier.fillMaxWidth().height(8.dp).background(bg, pill)) {
+    Box(Modifier.fillMaxWidth().semantics { progressBarRangeInfo=ProgressBarRangeInfo(p,0f..1f) }.height(8.dp).background(bg, pill)) {
         Box(Modifier.fillMaxWidth(p).fillMaxHeight().background(c, pill))
     }
 }
@@ -429,7 +437,10 @@ fun Field(
         value,
         update,
         mod,
-        label = { Txt(label, 12, muted) },
+        label = { Txt(label, 13, muted) },
+        trailingIcon = if (value.isNotEmpty() && (label.startsWith("Cari") || label.startsWith("Telusuri"))) {
+            { IconButton({update("")}) { Ic(I.Close,muted,20,"Bersihkan pencarian") } }
+        } else null,
         singleLine = !multi,
         minLines = if (multi) 3 else 1,
         placeholder =
@@ -468,7 +479,8 @@ fun Number.input() = if (toDouble() == 0.0) "" else num(this, 4)
 @Composable
 fun SwitchRow(label: String, on: Boolean, desc: String = "", change: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(small).clickable { change(!on) }.heightIn(min = 48.dp),
+        Modifier.fillMaxWidth().clip(small).toggleable(on, role=Role.Switch,onValueChange=change)
+            .heightIn(min=if (LocalLibrary.current.profile.field.gloves) 60.dp else 52.dp).padding(vertical=4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = gap,
     ) {
@@ -476,19 +488,20 @@ fun SwitchRow(label: String, on: Boolean, desc: String = "", change: (Boolean) -
             Txt(label, 14, ink, FontWeight.SemiBold)
             if (desc != "") Sub(desc)
         }
-        Switch(on, change)
+        Switch(on, onCheckedChange=null)
     }
 }
 
 @Composable
 fun CheckRow(label: String, on: Boolean, desc: String = "", change: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(small).clickable { change(!on) }.heightIn(min = 46.dp),
+        Modifier.fillMaxWidth().clip(small).toggleable(on, role=Role.Checkbox,onValueChange=change)
+            .heightIn(min=if (LocalLibrary.current.profile.field.gloves) 60.dp else 50.dp).padding(vertical=4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Checkbox(on, change)
+        Checkbox(on, onCheckedChange=null, modifier=Modifier.padding(start=6.dp,end=12.dp))
         Column(Modifier.weight(1f)) {
-            Txt(label, 13, if (on) accent else ink, FontWeight.SemiBold)
+            Txt(label, 14, if (on) accent else ink, FontWeight.SemiBold)
             if (desc.isNotEmpty()) Sub(desc)
         }
     }
@@ -496,11 +509,11 @@ fun CheckRow(label: String, on: Boolean, desc: String = "", change: (Boolean) ->
 
 @Composable
 internal fun InlineChoices(labels: List<String>, selected:Int, change:(Int)->Unit) {
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.fillMaxWidth().selectableGroup(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
         labels.forEachIndexed {i,label->
             val active=selected==i
             Box(Modifier.weight(1f).clip(round).background(if (active) accent else soft)
-                .clickable {change(i)}.heightIn(min=48.dp).padding(horizontal=4.dp,vertical=7.dp),
+                .selectable(active,role=Role.RadioButton) {change(i)}.heightIn(min=48.dp).padding(horizontal=4.dp,vertical=7.dp),
                 contentAlignment=Alignment.Center) {
                 Txt(label,12,if (active) MaterialTheme.colorScheme.onPrimary else ink,bold,align=TextAlign.Center)
             }
@@ -511,7 +524,7 @@ internal fun InlineChoices(labels: List<String>, selected:Int, change:(Int)->Uni
 @Composable
 fun Choices(labels: List<String>, selected: Int, change: (Int) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        Modifier.fillMaxWidth().selectableGroup().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         labels.forEachIndexed { n, name ->
@@ -519,10 +532,12 @@ fun Choices(labels: List<String>, selected: Int, change: (Int) -> Unit) {
             Box(
                 Modifier.clip(pill)
                     .background(if (yes) accent else soft)
-                    .clickable { change(n) }
-                    .padding(horizontal = 15.dp, vertical = 11.dp)
+                    .selectable(yes,role=Role.RadioButton) { change(n) }
+                    .heightIn(min=48.dp)
+                    .padding(horizontal = 15.dp, vertical = 9.dp),
+                contentAlignment=Alignment.Center
             ) {
-                Txt(name, 12, if (yes) MaterialTheme.colorScheme.onPrimary else muted, bold)
+                Txt(name, 13, if (yes) MaterialTheme.colorScheme.onPrimary else ink, bold)
             }
         }
     }
@@ -560,7 +575,7 @@ fun Pick(label: String, selected: String, options: List<String>, select: (Int) -
             .clip(small)
             .border(1.dp, edge, small)
             .background(card)
-            .clickable { show = true }
+            .clickable(role=Role.Button) { show = true }
             .padding(horizontal = 15.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -579,12 +594,14 @@ fun Pick(label: String, selected: String, options: List<String>, select: (Int) -
             text = {
                 Column(verticalArrangement = gap) {
                     if (options.size > 7) Field("Cari", q) { q = it }
-                    Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                    Column(Modifier.heightIn(max = 360.dp).selectableGroup().verticalScroll(rememberScrollState())) {
+                        if (options.none { it.contains(q,true) }) Sub("Tidak ada pilihan yang cocok.")
                         options.forEachIndexed { i, s ->
                             if (s.contains(q, true)) {
                                 Row(
                                     Modifier.fillMaxWidth()
-                                        .clickable {
+                                        .heightIn(min=48.dp)
+                                        .selectable(s==selected,role=Role.RadioButton) {
                                             show = false
                                             select(i)
                                         }
@@ -623,7 +640,7 @@ fun Confirm(
         onDismissRequest = dismiss,
         containerColor = card,
         title = { Title(title) },
-        text = { Txt(msg, 14, muted) },
+        text = { Txt(msg, 14, ink, mod=Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = {
             Link(ok, bad) {
                 dismiss()

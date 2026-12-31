@@ -3,8 +3,15 @@ package id.haula.trail
 import kotlin.math.*
 
 internal data class OrbitSize(val width:Int,val height:Int)
-internal fun orbitSize(w:Int,h:Int,preview:Boolean,small:Boolean):OrbitSize {
-    val budget=when {preview && small->82_000;preview->170_000;small->720_000;else->1_720_000}
+internal fun orbitSize(w:Int,h:Int,preview:Boolean,small:Boolean,quality:Int=-1):OrbitSize {
+    val budget=when {
+        preview && small -> 82_000
+        preview && quality<0 -> 170_000
+        preview -> when(quality) {1->135_000;2->215_000;3->360_000;4->510_000;else->255_000}
+        small -> 720_000
+        quality<0 -> 1_720_000
+        else -> when(quality) {1->940_000;3->2_340_000;4->3_200_000;else->1_850_000}
+    }
     val factor=min(1.0,sqrt(budget.toDouble()/max(1.0,w.toDouble()*h)))
     return OrbitSize(max(1,(w*factor).toInt()),max(1,(h*factor).toInt()))
 }

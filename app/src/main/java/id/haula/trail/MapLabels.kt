@@ -63,15 +63,85 @@ internal class MapLabels {
 
     fun contour(x: Float, y: Float, w: Float, h: Float) = occupy(x, y, w, h)
 
-    fun place(x: Float, y: Float, w: Float, h: Float, gap: Float): Boolean =
-        occupy(x + gap, y - h * .5f, w, h) ||
-            occupy(x - gap - w, y - h * .5f, w, h) ||
-            occupy(x - w * .5f, y - gap - h, w, h) ||
-            occupy(x - w * .5f, y + gap, w, h) ||
-            occupy(x + gap, y + gap, w, h) ||
-            occupy(x + gap, y - gap - h, w, h) ||
-            occupy(x - gap - w, y + gap, w, h) ||
-            occupy(x - gap - w, y - gap - h, w, h)
+    fun reserveControls(s: Scene, w: Int, h: Int, viewportWidth: Int, viewportHeight: Int, clipped: Boolean, dp: Float) {
+        if (viewportWidth > 0 && viewportHeight > 0) {
+            val left = (w - viewportWidth) / 2f
+            val top = (h - viewportHeight) / 2f
+            // Mapsforge includes an off-screen buffer. Prefer a complete label in the viewport.
+            avoid(0f, 0f, left + 2 * dp, h.toFloat())
+            avoid(left + viewportWidth - 2 * dp, 0f, left + 2 * dp, h.toFloat())
+            avoid(0f, 0f, w.toFloat(), top + 2 * dp)
+            avoid(0f, top + viewportHeight - 2 * dp, w.toFloat(), top + 2 * dp)
+            // Keep mountain names clear of the control strip and center target.
+            if (s.mapTools) {
+                if (!s.immersive) {
+                    avoid(left, top, viewportWidth.toFloat(), 68 * dp)
+                    avoid(left, top + viewportHeight - 75*dp, viewportWidth.toFloat(), 75 * dp)
+                }
+                val compact = viewportHeight / dp < (if (s.immersive) 366 else 510)
+                if (compact) {
+                    avoid(left, h / 2f - 28*dp, 174*dp, 56*dp)
+                    avoid(left + viewportWidth - 116*dp, h / 2f - 28*dp, 116*dp, 56*dp)
+                } else {
+                    avoid(left, h / 2f - 112*dp, 66*dp, 224*dp)
+                    val controls = (if (s.immersive) 182 else 254) * dp
+                    avoid(left + viewportWidth - 65*dp, top, 65*dp, controls)
+                    avoid(left + viewportWidth - 65*dp, top + viewportHeight - controls, 65*dp, controls)
+                }
+                val footer = top + viewportHeight - (if (s.immersive) 12 else 72) * dp
+                avoid(left, footer - 26*dp, 204*dp, 32*dp)
+                val scaleLeft = if (compact && viewportWidth / dp >= 500) 184*dp else 0f
+                avoid(left + scaleLeft, footer - 54*dp, 134*dp, 30*dp)
+            }
+            if (s.previewTools || clipped) {
+                val offset = if (clipped) 70 * dp else 0f
+                if (clipped) {
+                    avoid(left, top, viewportWidth.toFloat(), offset)
+                    avoid(left,h / 2f - 25*dp,88*dp,50*dp)
+                    marker(w / 2f,h / 2f,18*dp)
+                }
+                if (clipped && viewportHeight / dp < 294)
+                    avoid(left + viewportWidth - 213*dp, top + offset, 213*dp, 51*dp)
+                else avoid(left + viewportWidth - 65*dp, top + offset, 65*dp, 211*dp)
+                avoid(left, top + viewportHeight - 35*dp, 207*dp, 35*dp)
+                avoid(left, top + viewportHeight - 68*dp, 135*dp, 35*dp)
+            }
+            if (s.other.isNotEmpty() && clipped) {
+                avoid(left + viewportWidth - 70*dp,h/2f - 90*dp,70*dp,180*dp)
+            }
+            if (s.ruler) {
+                marker(w / 2f, h / 2f, 18 * dp)
+                avoid(left + viewportWidth - 65 * dp, h / 2f - 81*dp, 65*dp, 162*dp)
+            }
+        }
+    }
+
+    private val anchors = LinkedHashMap<Long,Int>(96,.75f,true)
+    fun place(x: Float, y: Float, w: Float, h: Float, gap: Float, key:Long=0L): Boolean {
+        val preferred = if (key==0L) -1 else anchors[key] ?: -1
+        for (n in -1..7) {
+            if (n==preferred) continue
+            val i = if (n==-1) preferred else n
+            val left = when(i) {
+                0,4,5 -> x + gap
+                2,3 -> x - w*.5f
+                else -> x - gap - w
+            }
+            val top = when(i) {
+                0,1 -> y-h*.5f
+                2,5,7 -> y-gap-h
+                else -> y+gap
+            }
+            if (occupy(left,top,w,h)) {
+                if (key!=0L) {
+                    anchors[key]=i
+                    if (anchors.size>512) anchors.remove(anchors.entries.first().key)
+                }
+                return true
+            }
+        }
+        return false
+    }
 
     private fun occupy(x: Float, y: Float, w: Float, h: Float, force: Boolean = false): Boolean {
         if (!force && (x < 0 || y < 0 || x + w > width || y + h > height)) return false

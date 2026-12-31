@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Typeface
+import androidx.core.graphics.withTranslation
 import java.io.DataInputStream
 import kotlin.math.*
 import org.mapsforge.core.model.Point
@@ -29,53 +30,64 @@ class Overview(assets: AssetManager) {
                 Island(shape, local, box)
             }
         }
-    private val paint =
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    // The UI and the map worker can draw different edges concurrently.
+    // Per-thread scratch must never refer to the view, a route, or a Context.
+    private class LandBrush {
+        val viewport=android.graphics.RectF()
+        val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = Typeface.DEFAULT_BOLD
             textAlign = Paint.Align.CENTER
         }
+    }
 
-    internal fun draw(c: Canvas, origin: Point, total: Double, dp: Float, z: Int, dark: Boolean, earth:EarthMap?=null) {
+    private companion object {
+        val brushes = ThreadLocal.withInitial { LandBrush() }
+    }
+
+    internal fun draw(c: Canvas, origin: Point, total: Double, dp: Float, z: Int, dark: Boolean, earth:EarthMap?=null, fraction:Double=0.0, labels:Boolean=true) {
+        val brush=checkNotNull(brushes.get())
+        val paint=brush.paint
+        paint.style=Paint.Style.FILL
         val factor = (total / 16384).toFloat()
         c.drawColor((if (dark) 0xff0b2c34 else 0xffcce5e3).toInt())
-        c.save()
-        c.translate(-origin.x.toFloat(), -origin.y.toFloat())
-        c.scale(factor, factor)
-        val viewport =
-            android.graphics.RectF(
+        c.withTranslation(-origin.x.toFloat(), -origin.y.toFloat()) {
+            c.scale(factor, factor)
+            val viewport = brush.viewport
+            viewport.set(
                 (origin.x / factor).toFloat(),
                 (origin.y / factor).toFloat(),
                 ((origin.x + c.width) / factor).toFloat(),
                 ((origin.y + c.height) / factor).toFloat(),
             )
-        paint.color = if (dark) 0x0dffffff else 0x16155448
-        paint.strokeWidth = .65f * dp / factor
-        for (i in -80..180 step if (z > 5) 2 else 5) {
-            val x = (tileX(i.toDouble(), 0) * 16384).toFloat()
-            val y = (tileY(i.toDouble(), 0) * 16384).toFloat()
-            c.drawLine(x, viewport.top, x, viewport.bottom, paint)
-            if (i <= 80) c.drawLine(viewport.left, y, viewport.right, y, paint)
-        }
-        paint.strokeJoin = Paint.Join.ROUND
-        for (island in land) {
-            if (!android.graphics.RectF.intersects(island.box, viewport)) continue
-            if (island.local) {
-                paint.style = Paint.Style.STROKE
-                paint.strokeWidth = dp * 4 / factor
-                paint.color = if (dark) 0x288dddb9 else 0x223b8883
+            paint.color = if (dark) 0x0dffffff else 0x16155448
+            paint.strokeWidth = .65f * dp / factor
+            if (labels) for (i in -80..180 step if (z > 5) 2 else 5) {
+                val x = (tileX(i.toDouble(), 0) * 16384).toFloat()
+                val y = (tileY(i.toDouble(), 0) * 16384).toFloat()
+                c.drawLine(x, viewport.top, x, viewport.bottom, paint)
+                if (i <= 80) c.drawLine(viewport.left, y, viewport.right, y, paint)
+            }
+            paint.strokeJoin = Paint.Join.ROUND
+            for (island in land) {
+                if (!android.graphics.RectF.intersects(island.box, viewport)) continue
+                if (island.local) {
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = dp * 4 / factor
+                    paint.color = if (dark) 0x288dddb9 else 0x223b8883
+                    c.drawPath(island.path, paint)
+                }
+                paint.style = Paint.Style.FILL_AND_STROKE
+                paint.strokeWidth = .8f * dp / factor
+                paint.color =
+                    (if (island.local) {
+                            if (dark) 0xff386454 else 0xff8db792
+                        } else if (dark) 0xff243e3d else 0xffe0e7d6)
+                        .toInt()
                 c.drawPath(island.path, paint)
             }
-            paint.style = Paint.Style.FILL_AND_STROKE
-            paint.strokeWidth = .8f * dp / factor
-            paint.color =
-                (if (island.local) {
-                        if (dark) 0xff386454 else 0xff8db792
-                    } else if (dark) 0xff243e3d else 0xffe0e7d6)
-                    .toInt()
-            c.drawPath(island.path, paint)
         }
-        c.restore()
-        earth?.draw(c,origin,total,z,dark)
+        if (!labels) return
+        earth?.draw(c,origin,total,z,dark,fraction)
         val dim=dark || earth!=null
         fun label(
             name: String,

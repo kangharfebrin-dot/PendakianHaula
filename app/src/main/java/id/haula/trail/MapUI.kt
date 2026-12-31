@@ -65,20 +65,29 @@ fun MapSurface(
     onTurn: () -> Unit = {},
     advance: Geo? = null,
     focusMeters: Double? = null,
+    recenter: Int = 0,
     ready: (HaulaMap) -> Unit = {},
 ) {
     val v = hub
-    MeasureMapFrames(when (v.dest.page) {
+    val task=when (v.dest.page) {
         Screen.EXPLORE, Screen.REPLAY -> MapTask.ROUTE
         Screen.TRACK -> MapTask.RECORD
         else -> MapTask.MAP
-    })
+    }
+    if(v.dest.page!=Screen.TERRAIN) MeasureMapFrames(task)
+    val stats=activeFrames(task)
+    val canPrefetch=scene.profile.field.graphics.quality!=1 &&
+        (!scene.mapTools || !reducedGraphics(scene.profile.field.graphics))
     var handle by remember { mutableStateOf<HaulaMap?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     val viewport = with(androidx.compose.ui.platform.LocalDensity.current) {
         frame?.let { IntSize(it.visible.width.roundToPx(), it.visible.height.roundToPx()) } ?: IntSize.Zero
     }
-    var followed by remember(handle, follow) { mutableStateOf(false) }
+    val session=remember(v) { v.viewportSession }
+    if (rememberCenter) androidx.lifecycle.compose.LifecycleResumeEffect(handle) {
+        onPauseOrDispose { handle?.let { v.rememberViewport(session,it.plane) } }
+    }
+    var followed by remember(handle, follow, recenter) { mutableStateOf(false) }
     Box(modifier.clip(if (simple) round else RectangleShape).background(soft)) {
         AndroidView(
             factory = { ctx ->
@@ -98,19 +107,18 @@ fun MapSurface(
             modifier = if (frame == null) Modifier.fillMaxSize() else Modifier.requiredSize(frame.canvas),
             onRelease = { map ->
                 camera.detach(map)
-                if (rememberCenter) {
-                    v.mapCenter = map.centerPoint
-                    v.mapZoom = map.level
-                    v.nationalCamera = map.plane
-                }
+                if (rememberCenter) v.rememberViewport(session,map.plane)
                 map.release()
             },
             update = { map ->
                 map.viewport(viewport.width, viewport.height)
+                map.stats=stats
+                map.prefetch=canPrefetch
                 map.setScene(scene.fieldLayers())
                 map.onMove = {
                     if (scene.mapTools || v.dest.page==Screen.TRACK) v.views.add(map.plane)
                     map.manualCamera()
+                    if(heading)map.manualTurn()
                     onPan()
                 }
                 map.onTurn = onTurn
@@ -136,12 +144,16 @@ fun MapSurface(
             val dx = frame?.let { (it.canvas.width - it.visible.width).value * .5f } ?: 0f
             view.scaleMargins((scaleLeft + dx) * density, (bottomSpace + 24 + dy) * density)
         }
-        HeadingEffect(handle, heading, scene.position.takeUnless { scene.lastKnown })
+        HeadingEffect(handle, heading, scene.position.takeUnless { scene.lastKnown }, scene.mapTools || v.dest.page==Screen.TRACK)
         if (!heading) handle?.let { NorthButton(it, scene.previewTools, topSpace) }
-        LaunchedEffect(handle, scene.position?.lat, scene.position?.lon, follow, scene.lastKnown, advance, focusMeters) {
+        LaunchedEffect(handle, scene.position?.lat, scene.position?.lon, follow, scene.lastKnown, advance, focusMeters, recenter) {
             val map = handle ?: return@LaunchedEffect
             val p = scene.position ?: return@LaunchedEffect
-            if (follow && !scene.lastKnown && map.centerGps(p,!followed,scene.accuracy,advance,focusMeters)) followed = true
+            if (!follow) return@LaunchedEffect
+            if (scene.lastKnown) {
+                if (scene.mapTools && !followed) map.centerGps(p,true,scene.accuracy, north=!heading)
+            } else if (map.centerGps(p,!followed,scene.accuracy,advance,focusMeters,
+                    north=scene.mapTools && !heading)) followed = true
         }
         if (!simple && zoomButtons) {
             val side=scene.profile.field.hand
@@ -240,8 +252,15 @@ fun MapPage(d: Destination) {
     val comparison = data.trail(d.extra)
     val cell = remember(d) { codeCell(d.extra)?.takeIf { it.center == d.at } }
     val ref = t ?: h?.let { data.trail(if (it.done) it.trail else it.navigationId) }
-    var follow by rememberSaveable { mutableStateOf(false) }
-    val search = watchPosition(follow && !active)
+    // The receiver belongs to the visible page. Panning only releases the camera.
+    var allowed by remember { mutableStateOf(ctx.precise()) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(ctx) {
+        allowed = ctx.precise()
+        onPauseOrDispose { }
+    }
+    var follow by rememberSaveable { mutableStateOf(v.stack.size==1 && d.at==null && d.id.isEmpty()) }
+    var recenter by remember { mutableIntStateOf(0) }
+    val search = watchPosition(allowed && !active, mapOnly = true, request=recenter)
     val fix = search.current ?: search.preview
     val fresh = active && currentRecordedPosition(live) && data.current?.paused != true
     var layers by rememberSaveable { mutableStateOf(d.tool=="F03" || d.tool=="E03") }
@@ -304,8 +323,18 @@ fun MapPage(d: Destination) {
             fitInitially = d.at == null,
             zoomButtons = !compact,
             scaleLeft = if (compact && maxWidth >= 500.dp) 186 else 12,
-            onPan = { follow = false },
-            ready = { map = it },
+            recenter = recenter,
+            onPan = { follow = false; heading = false },
+            ready = {
+                map = it
+                if (!it.restoredView && d.viewAngle!=null && d.at!=null) {
+                    val p=it.plane
+                    val span=d.viewSpan
+                    val z=if (span!=null && span>0) log2(cos(d.at.lat*RAD)*2*PI*EARTH*minOf(
+                        it.resources.displayMetrics.widthPixels,it.resources.displayMetrics.heightPixels)/span/p.tile) else p.zoom
+                    it.restore(d.at,z,d.viewAngle)
+                }
+            },
         )
         if (!expanded) Row(
             Modifier.fillMaxWidth().padding(13.dp),
@@ -339,14 +368,21 @@ fun MapPage(d: Destination) {
             Glyph(I.Public, "Jelajahi Bumi", if (scene.satellite) Pine else card,
                 if (scene.satellite) white else accent, sz = 48) {
                 follow=false
-                v.push(Screen.EARTH_VIEW,t?.id ?: h?.id.orEmpty(),
-                    if ((map?.level ?: 4)>8) "dekat" else "",map?.centerPoint ?: d.at ?: v.mapCenter)
+                val m=map
+                val center=m?.centerPoint ?: d.at ?: v.mapCenter
+                v.changeView(Screen.EARTH_VIEW,t?.id ?: h?.id.orEmpty(),center,
+                    if ((m?.level ?: 4)>8) "dekat" else "",m?.plane?.angle?:0.0,
+                    m?.let { it.plane.metersPerPixel(center)*minOf(it.viewportWidth,it.viewportHeight) })
             }
             Glyph(I.Layers, "Lapisan peta", card, sz = 48) { layers = true }
         }
         fun field() { v.push(Screen.FIELD, at = map?.centerPoint ?: d.at ?: v.mapCenter) }
         val leftControls: @Composable () -> Unit = {
-            DirectionButtons(heading) { heading = it }
+            DirectionButtons(heading) { rotate ->
+                heading=rotate
+                if (rotate && (active || allowed)) { follow=true; recenter++ }
+                if (!rotate) map?.north()
+            }
             Column(
                 Modifier.clip(small).background(card).clickable {
                     val center = map?.centerPoint ?: d.at ?: v.mapCenter
@@ -363,20 +399,26 @@ fun MapPage(d: Destination) {
             Glyph(
                 I.MyLocation,
                 "Lokasi saya",
-                if (follow) Pine else card,
-                if (follow) white else accent,
+                if (follow && (active || allowed)) Pine else card,
+                if (follow && (active || allowed)) white else accent,
                 sz = 48,
             ) {
-                if (follow) follow = false
-                else
-                    v.locate { ok ->
-                        if (ok && ctx.gpsOn()) follow = true
-                        else v.message = "Aktifkan GPS dan izinkan lokasi presisi"
-                    }
+                v.locate { ok ->
+                    allowed = ok
+                    if (ok) {
+                        heading = false
+                        follow = true
+                        recenter++
+                        if (!ctx.gpsOn()) v.message = "GPS mati • aktifkan lokasi untuk memperbarui posisi"
+                    } else v.message = "Izinkan lokasi presisi untuk menemukan posisi"
+                }
             }
         }
         fun terrain() {
-            v.push(Screen.TERRAIN, id = t?.id ?: h?.id.orEmpty(), extra = "Pusat peta", at = map?.centerPoint)
+            val m=map
+            val center=m?.centerPoint ?: d.at ?: v.mapCenter
+            v.changeView(Screen.TERRAIN,t?.id ?: h?.id.orEmpty(),center,"Pusat peta",
+                m?.plane?.angle?:0.0,m?.let { it.plane.metersPerPixel(center)*minOf(it.viewportWidth,it.viewportHeight) })
         }
         fun mark() { map?.centerPoint?.let { v.push(Screen.PIN, at = it) } }
         if (compact) {
@@ -427,20 +469,20 @@ fun MapPage(d: Destination) {
         if (prof.densityProbe && map != null) {
             DensityProbe(requireNotNull(map),if (expanded) 9 else 72,follow || scene.lastKnown)
         }
-        if (follow || scene.lastKnown) {
+        if ((follow && (active || (allowed && (search.enabled || recenter>0)))) || scene.position!=null) {
             val status = when {
                 scene.lastKnown && scene.position != null -> if (active)
                     "Posisi terakhir • " + dateText(scene.position.time, "HH:mm:ss")
-                    else "Posisi terakhir • ${search.ageSeconds} dtk lalu"
+                    else "Posisi terakhir • ${fixAge(search.ageSeconds)} lalu" + if (!search.enabled) " • GPS mati" else ""
                 scene.position == null && active -> live.status
                 scene.position == null -> search.message
-                else -> "GPS ±" + meters(scene.accuracy)
+                else -> "GPS ±" + meters(scene.accuracy) + when { !follow->" • Jelajah bebas"; heading->" • Ikuti arah"; else->" • Ikuti lokasi" }
             }
-            Box(Modifier.align(Alignment.TopCenter).padding(top = if (expanded) 8.dp else 70.dp)
+            Box(Modifier.align(Alignment.TopCenter).padding(horizontal=if (compact) 36.dp else 65.dp).padding(top = if (expanded) 8.dp else 70.dp)
                 .clip(pill).clickable(onClickLabel = "Diagnostik GPS") { v.push(Screen.DEVICE) }
-                .heightIn(min = 44.dp),contentAlignment = Alignment.Center) {
+                .heightIn(min = 48.dp),contentAlignment = Alignment.Center) {
                 if (scene.lastKnown || scene.position == null) Tag(status,Deep,Lime)
-                else Tag(status,white,Pine)
+                else Tag(status,white,if (follow) Pine else Deep)
             }
         }
         if (!expanded) Row(
@@ -522,6 +564,7 @@ fun LayerDialog(guides: Boolean? = null, setGuides: (Boolean) -> Unit = {},
                 }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                GraphicsLink()
                 var legend by rememberSaveable { mutableStateOf(false) }
                 Link(if (legend) "Sembunyikan legenda" else "Tampilkan legenda") { legend = !legend }
                 if (legend) {

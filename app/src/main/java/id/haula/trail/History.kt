@@ -3,6 +3,7 @@ package id.haula.trail
 import android.graphics.Bitmap
 import android.graphics.Paint
 import android.graphics.Typeface
+import androidx.core.graphics.createBitmap
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -42,6 +43,13 @@ fun History() {
     val h = lib.history
     var q by rememberSaveable { mutableStateOf("") }
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    val results=remember(q,tab,h) {
+        h.filter { (it.name+" "+it.journal).contains(q.trim(),true) && when(tab) {
+            1 -> it.favorite
+            2 -> it.journal.isNotBlank()
+            else -> true
+        } }
+    }
     Column {
         Top(
             "Riwayat & jurnal",
@@ -66,17 +74,19 @@ fun History() {
             else {
                 item { Field("Cari perjalanan atau catatan", q) { q = it } }
                 item { Choices(listOf("Semua", "Favorit", "Ada jurnal"), tab) { tab = it } }
-                items(
-                    h.filter {
-                        (it.name + " " + it.journal).contains(q, true) &&
-                            when (tab) {
-                                1 -> it.favorite
-                                2 -> it.journal.isNotBlank()
-                                else -> true
-                            }
-                    },
-                    key = { it.id },
-                ) {
+                if (results.isEmpty()) item {
+                    Panel {
+                        Sub(when {
+                            q.isNotBlank() -> "Tidak ada perjalanan atau catatan yang cocok."
+                            tab==1 -> "Belum ada perjalanan favorit."
+                            else -> "Belum ada jurnal perjalanan."
+                        })
+                        Link("Tampilkan semua") { q=""; tab=0 }
+                    }
+                } else if (tab!=0 || q.isNotBlank()) item {
+                    Sub("${results.size} perjalanan • "+km(results.sumOf { it.length })+" • "+clock(results.sumOf { it.activeTime }))
+                }
+                items(results, key = { it.id }) {
                     HistoryCard(it)
                 }
             }
@@ -368,7 +378,7 @@ fun Journal(id: String) {
 }
 
 private fun drawSummary(h: Hike, points: List<Geo>, output: OutputStream) {
-    val bitmap = Bitmap.createBitmap(1080, 1350, Bitmap.Config.ARGB_8888)
+    val bitmap = createBitmap(1080, 1350)
     val c = android.graphics.Canvas(bitmap)
     c.drawColor(0xff0d3d33.toInt())
     val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD }

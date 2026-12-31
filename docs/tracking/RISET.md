@@ -1,6 +1,6 @@
 # Riset fitur pendakian Haula
 
-[Katalog interaktif](katalog.html) · [Rencana dan kriteria uji](../../RENCANA-FITUR.md) · [Fitur tersedia pada 4.1.0](../../FITUR.md)
+[Riset dan lisensi 4.2.0](riset-4.2.0.md) · [Katalog interaktif](katalog.html) · [Rencana dan kriteria uji](../../RENCANA-FITUR.md) · [Fitur tersedia pada 4.2.0](../../FITUR.md)
 
 ## Haula 4.1.0 • Citra dan navigasi
 

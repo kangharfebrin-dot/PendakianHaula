@@ -126,8 +126,8 @@ fun Home() {
                         verticalArrangement = Arrangement.spacedBy(7.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Mark(icon, card, accent, 49)
-                        Txt(label, 11, ink, bold, align = TextAlign.Center)
+                        Mark(icon, sz=49)
+                        Txt(label, 12, ink, bold, align = TextAlign.Center)
                     }
                 }
         }
@@ -219,17 +219,26 @@ fun PeaksPage() {
     var mode by rememberSaveable { mutableIntStateOf(if (v.dest.tool=="B05") 2 else 0) }
     val visited =
         remember(data.hikes) { data.history.filter { it.reached }.map { it.peakKey }.toSet() }
-    val peaks =
-        remember(all, text, filter, data.profile.saved, visited) {
-            all.filter { p ->
-                p.matches(text.trim()) &&
-                    when (filter) {
-                        1 -> p.key in data.profile.saved
+    val query=text.trim()
+    val saved=data.profile.saved
+    val choice=filter
+    var pending by remember { mutableStateOf(false) }
+    // A long regional search must not run on the UI thread for every key.
+    val peaks by produceState<List<Peak>>(emptyList(), all, query, choice, saved, visited, mode) {
+        if (mode!=0) return@produceState
+        pending=true
+        try {
+            value=if (choice==0 && query.isBlank()) all else withContext(Dispatchers.Default) {
+                all.filter { p ->
+                    p.matches(query) && when (choice) {
+                        1 -> p.key in saved
                         2 -> p.key in visited
                         else -> true
                     }
+                }
             }
-        }
+        } finally { pending=false }
+    }
     Column(Modifier.fillMaxSize()) {
         Top("Jelajah Indonesia")
         Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = gap) {
@@ -247,18 +256,20 @@ fun PeaksPage() {
             Choices(listOf("Semua (${all.size})", "Ingin didaki", "Pernah dicapai"), filter) {
                 filter = it
             }
-            Sub("Cek izin dan kondisi terkini sebelum berangkat.")
+            if (pending || all.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
+            else Sub(if (query.isNotBlank() || filter!=0) "${peaks.size} hasil • Cek kondisi sebelum berangkat."
+                else "Cek izin dan kondisi terkini sebelum berangkat.")
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(bottom = 24.dp),
             ) {
-                if (peaks.isEmpty())
+                if (peaks.isEmpty() && !pending && all.isNotEmpty())
                     item {
                         Note(
                             "Belum ada hasil. Kamu tetap bisa membuat rencana dengan nama tujuan sendiri."
                         )
                     }
-                items(peaks) { p ->
+                items(peaks, key={it.key}) { p ->
                     Panel(pad = 10) {
                         Item(
                             p.name,

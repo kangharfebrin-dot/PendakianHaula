@@ -56,7 +56,7 @@ internal fun RouteExplorer(d: Destination) {
         }
         return
     }
-    val start = d.extra.toDoubleOrNull()?.takeIf { it.isFinite() }?.coerceIn(0.0, route.last) ?: 0.0
+    val start = d.routeCursor ?: d.extra.toDoubleOrNull()?.takeIf { it.isFinite() }?.coerceIn(0.0, route.last) ?: 0.0
     ExplorerBody(trail, route, start, recorded, stops, source?.second)
 }
 
@@ -72,7 +72,7 @@ private fun ExplorerBody(
         "P05","N01" -> 4
         else -> 0
     }) }
-    var fullscreen by rememberSaveable { mutableStateOf(false) }
+    var fullscreen by rememberSaveable { mutableStateOf(profile.field.graphics.full) }
     var layers by remember { mutableStateOf(false) }
     var probe by remember { mutableStateOf(v.dest.tool=="B15") }
     var measurement by remember { mutableStateOf<Geo?>(null) }
@@ -91,7 +91,7 @@ private fun ExplorerBody(
     val part = remember(route, from, to) {
         if (from >= 0 && to >= from) RoutePart(route.point(from), route.point(to)) else null
     }
-    val player = rememberPlayer(route, initial, map, part)
+    val player = rememberPlayer(route, initial, map, part, knownStops=stops)
     val section = remember(route, part) { if (part == null) emptyList() else route.slice(part) }
     fun pick(point: RouteSample, center: Boolean = true) {
         player.seek(point)
@@ -124,7 +124,7 @@ private fun ExplorerBody(
     }
     BackHandler(fullscreen) { fullscreen = false }
     BackHandler(probe) { probe = false }
-    BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
+    BoxWithConstraints(Modifier.fillMaxSize().imePadding().tourTouch(player)) {
         val side = maxWidth >= 600.dp && maxWidth > maxHeight
         val chartWidth = if (side && !fullscreen) (maxWidth * .46f).coerceAtMost(440.dp) else 0.dp
         val chartHeight = if (side || fullscreen) 0.dp else (maxHeight * .49f).coerceAtMost(460.dp)
@@ -132,11 +132,22 @@ private fun ExplorerBody(
         val frame = MapFrame(DpSize(maxWidth, maxHeight), DpSize(maxWidth-chartWidth, maxHeight-chartHeight))
         Box(Modifier.fillMaxSize().padding(end = chartWidth, bottom = chartHeight)) {
             MapSurface(
-                Scene(profile, reference = route.points, pins = pins,
+                Scene(profile, reference = route.points, pins = pins, previewTools = true,
                     highlight = section, guides = guides, rings = rings, quality = quality.takeIf { showQuality }, dark = card.luminance() < .45f),
                 Modifier.fillMaxSize(), route.points.first(), 13, route.points,
                 onPan = player::freeCamera,
-                ready = { map = it },
+                fitInitially = v.dest.routeCursor==null,
+                ready = { view->
+                    map=view
+                    if(v.dest.routeCursor!=null && !view.restoredView) {
+                        val pt=player.head.value.at
+                        val plane=view.plane
+                        val span=v.dest.viewSpan
+                        val z=if(span!=null && span>0) kotlin.math.log2(kotlin.math.cos(pt.lat*RAD)*2*kotlin.math.PI*EARTH*
+                            view.resources.displayMetrics.widthPixels/span/plane.tile) else 15.0
+                        view.restore(pt,z,v.dest.viewAngle?:0.0)
+                    }
+                },
                 inspect = { at ->
                     val found = route.nearest(at, map?.touchRadius(at) ?: 0.0)
                     if (found != null) {
@@ -153,7 +164,23 @@ private fun ExplorerBody(
                 Glyph(I.ArrowBack, "Kembali", card) { if (fullscreen) fullscreen = false else v.back() }
                 Column(Modifier.weight(1f).clip(small).background(card).padding(horizontal = 12.dp, vertical = 7.dp)) {
                     Txt(trail.name, 13, ink, bold, lines = 1)
-                    Sub(km(sample.along) + " / " + km(route.distance) + "  •  " + meters(sample.at.ele))
+                    val post=player.nextCheck?.takeIf { player.playing || player.autoPause }
+                    if (post!=null) Txt(post.pin.name+" • "+trailDistance(kotlin.math.abs(sample.along-post.along)),12,muted,lines=1)
+                    else Sub(km(sample.along) + " / " + km(route.distance) + "  •  " + meters(sample.at.ele))
+                }
+                var views by remember { mutableStateOf(false) }
+                Box {
+                    Glyph(I.Public, "Ubah tampilan tur", card) { views=true }
+                    DropdownMenu(views,{views=false}) {
+                        for (earth in listOf(true,false)) DropdownMenuItem(text={Txt(if(earth) "Jelajahi Bumi" else "Medan 3D")},
+                            onClick={
+                                views=false
+                                val pos=player.head.value.at
+                                v.changeView(if(earth) Screen.EARTH_VIEW else Screen.TERRAIN,v.dest.id,pos,
+                                    if(earth)"dekat" else "Titik jalur",map?.plane?.angle ?: 0.0,
+                                    map?.let { it.plane.metersPerPixel(pos)*minOf(it.viewportWidth,it.viewportHeight) },player)
+                            })
+                    }
                 }
                 Glyph(if (fullscreen) I.FullscreenExit else I.Fullscreen,
                     if (fullscreen) "Keluar layar penuh" else "Layar penuh", card) { fullscreen = !fullscreen }

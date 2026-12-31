@@ -281,7 +281,7 @@ fun PlanPage(id: String, checksFirst: Boolean = false) {
         if (!p.template && v.dest.tool in listOf("N03","S07")) ContactPanel(p,trail)
         if (!p.template && !p.closed && v.dest.tool=="E07") Departure(p,trail,kit)
         if (checksFirst) checks()
-        Panel(click = { v.push(Screen.PACK, id) }) {
+        Panel {
             Item(
                 "Checklist otomatis",
                 "${kit.packed} dari ${kit.rows.size} dikemas / dikonfirmasi",
@@ -291,7 +291,11 @@ fun PlanPage(id: String, checksFirst: Boolean = false) {
                 v.push(Screen.PACK, id)
             }
             Gauge(kit.packed, kit.rows.size)
-            Sub("${kit.ready} siap • ${kit.rows.size-kit.ready} perlu perhatian")
+            if (kit.rows.size>kit.ready) {
+                Item("${kit.rows.size-kit.ready} perlu perhatian","${kit.ready} siap • Buka daftar yang kurang",I.Warning) {
+                    v.push(Screen.PACK,id,"missing")
+                }
+            } else Sub("${kit.ready} siap • 0 perlu perhatian")
         }
         Panel {
             if (trail == null)

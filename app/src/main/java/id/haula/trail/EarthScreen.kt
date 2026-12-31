@@ -113,6 +113,8 @@ internal fun EarthScreen(d:Destination) {
     val control=rememberOrbit(remember(d) {
         val p=d.at ?: v.mapCenter
         when {
+            d.viewAngle!=null -> OrbitCamera().panorama(p,d.viewSpan?.coerceIn(900.0,15_000_000.0)
+                ?: if(d.extra=="dekat")10500.0 else 14_000_000.0).copy(roll=d.viewAngle)
             d.extra=="dekat" -> OrbitCamera().panorama(p,10500.0)
             d.extra=="jalur" && points.isNotEmpty() -> orbitRouteCamera(points)
             else -> OrbitCamera(p.lat,p.lon)
@@ -128,14 +130,17 @@ internal fun EarthScreen(d:Destination) {
     var search by rememberSaveable {mutableStateOf(d.tool=="E02")}
     var labels by rememberSaveable {mutableStateOf(true)}
     var tools by rememberSaveable {mutableStateOf(d.tool=="E05")}
-    var plain by rememberSaveable {mutableStateOf(false)}
+    var plain by rememberSaveable {mutableStateOf(data.profile.field.graphics.full)}
     val routeCover=rememberOrbitCoverage(points)
     val flight=key(id) {rememberFlightRoute(points,if(id==d.id)d else d.copy(routeCursor=null))}
     val index=flight?.first
     var touring by rememberSaveable(id) {mutableStateOf(id==d.id && (d.tool=="E06" || d.routeCursor!=null))}
-    val player=if(flight!=null)key(id) {rememberPlayer(flight.first,flight.second,null)} else null
+    val player=if(flight!=null)key(id) {rememberPlayer(flight.first,flight.second,null,pins=trail?.pins.orEmpty())} else null
+    val initialCamera=lib.profile.field.graphics.camera
     val active=player?.takeIf { touring }
     if(active!=null) OrbitFollow(control,active)
+    val gps=globePosition(control)
+    LaunchedEffect(active) { if(active!=null) control.followFix=false }
     val camera=control.drawn ?: control.pose
     val point=if(active?.following==true)active.readout.at else camera.center
     val close=camera.level>=6.45
@@ -178,19 +183,21 @@ internal fun EarthScreen(d:Destination) {
             browse()
             return
         }
-        v.push(if(three) Screen.TERRAIN else Screen.MAP,id,if(three)"Pusat peta" else "Satelit dan jalur",point,
-            if(three && active?.following==true) active.head.value.index else null)
+        val aim=if(active?.following==true)active.head.value.at else point
+        val page=when {three->Screen.TERRAIN;active!=null->Screen.EXPLORE;else->Screen.MAP}
+        val label=when {three->"Pusat peta";active==null->"Satelit dan jalur";session?.done==true->"rekaman";else->""}
+        v.changeView(page,id,aim,label,camera.roll,camera.shortSide(),active)
     }
-    MeasureMapFrames(MapTask.MAP)
+    MeasureMapFrames(if(active!=null)MapTask.EARTH_TOUR else MapTask.EARTH)
     androidx.activity.compose.BackHandler(touring && !plain && !search){endTour()}
     androidx.activity.compose.BackHandler(plain && !search){plain=false}
-    BoxWithConstraints(Modifier.fillMaxSize().background(space)) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(space).tourTouch(active)) {
         val height=maxHeight
         val short=height<515.dp
         val zoomKeys=height>365.dp
         val narrow=maxWidth<365.dp
         Box(Modifier.fillMaxSize().then(if(search)Modifier.clearAndSetSemantics {} else Modifier)) {
-        OrbitView(control,atlas,points,refs,labels,active,::save)
+        OrbitView(control,atlas,points,refs,labels,active,gps,plain,::save)
         if (!plain) {
             Row(Modifier.align(Alignment.TopStart).widthIn(max=640.dp).fillMaxWidth().padding(12.dp),
                 horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -213,10 +220,34 @@ internal fun EarthScreen(d:Destination) {
                         Box(Modifier.graphicsLayer {rotationZ=camera.roll.toFloat()}) {Ic(I.Navigation,Color(0xffff886e),23,"Utara di atas")}
                     }
                     if(zoomKeys) {
-                        Glyph(I.Add,"Perbesar Bumi",space,white) {free();control.zoom(1.2)}
-                        Glyph(I.Remove,"Perkecil Bumi",space,white) {free();control.zoom(-1.2)}
+                        Glyph(I.Add,"Perbesar Bumi",space,white) {control.zoom(1.2)}
+                        Glyph(I.Remove,"Perkecil Bumi",space,white) {control.zoom(-1.2)}
                     }
                 }
+            }
+            if(active==null && !control.circling) {
+                Box(Modifier.align(Alignment.CenterStart).padding(start=12.dp)) {
+                    Glyph(I.MyLocation,"Lokasi saya di Bumi",if(control.followFix) Lime else space,
+                        if(control.followFix) Deep else white) {
+                        v.locate { ok ->
+                            if(ok) {control.followFix=true;control.gpsRequest++}
+                            else v.message="Izinkan lokasi presisi untuk melihat posisi di Bumi"
+                        }
+                    }
+                }
+            }
+            if(gps!=null) Box(Modifier.align(Alignment.TopStart)
+                .padding(start=12.dp,end=74.dp,top=if(short) 110.dp else 148.dp)
+                .clip(pill).background(space).clickable(onClickLabel="Matikan indikator GPS di Bumi") {
+                    control.followFix=false;control.gpsRequest=0
+                }.padding(horizontal=10.dp,vertical=7.dp)) {
+                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=tight) {
+                    Txt(gps.text,11,if(gps.stale)Lime else white,bold,lines=2,mod=Modifier.weight(1f,fill=false))
+                    Ic(I.Close,white,17)
+                }
+            }
+            if(control.circling) Box(Modifier.align(Alignment.CenterStart).padding(12.dp)) {
+                Glyph(I.Pause,"Hentikan orbit",space,Lime) { control.halt() }
             }
             if(!short) {
                 Row(Modifier.align(Alignment.TopStart).padding(start=14.dp,top=76.dp,end=72.dp)
@@ -280,7 +311,16 @@ internal fun EarthScreen(d:Destination) {
                             free();control.fly(indonesiaCamera(),850)
                         }
                         if (index!=null) OrbitAction(if(touring)"Rute" else "Tur GPX",if(touring)I.Route else I.PlayArrow){
-                            if(touring){endTour();track()}else {control.halt();touring=true;player?.follow()}
+                            if(touring) {
+                                endTour()
+                                track()
+                            } else {
+                                control.halt()
+                                touring=true
+                                if (player?.stayFree==true) {
+                                    if (initialCamera==0) track()
+                                } else player?.follow()
+                            }
                         }
                         if (!point.inAtlas() || !close) OrbitAction("Gunung",I.Terrain) {browse()}
                         if(point.inAtlas()){
@@ -310,6 +350,9 @@ internal fun EarthScreen(d:Destination) {
                 else OrbitCoverageDetails(routeCover,::choose)
                 if(index!=null) Link("Buka tur GPX"){tools=false;touring=true;player?.follow()}
                 Txt("Saat tur diputar, geser untuk melihat sekitar tanpa menjeda. Ketuk bidik untuk mengikuti lagi atau Rute untuk melihat seluruh jalur.",13)
+            }
+            if(close && point.inAtlas()) Link("Kelilingi gunung 360°") {
+                tools=false;free();control.orbit()
             }
             if(close && point.inAtlas()) Link("Tandai pusat Bumi"){tools=false;save(point)}
             Txt("Geser untuk memutar. Cubit untuk memperbesar dan putar dua jari untuk mengubah arah utara. Ketuk dua kali untuk mendekat. Tekan lama untuk menyiapkan penanda.")

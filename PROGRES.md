@@ -1,3 +1,17 @@
+# Haula 4.2.0 • kode 16
+
+[Perubahan dan ukuran](docs/tracking/haula-4.2.0.md) · [82 butir](docs/tracking/status-4.2.0.md) · [Verifikasi](VERIFIKASI.md) · [Petunjuk pemakaian](PANDUAN.md)
+
+- Peta tetap menerima posisi saat kamera dilepas. Posisi baru yang layak diutamakan, posisi lama diberi usia, arah keluar layar diwakili panah dan pusat peta utama disimpan di HP.
+- Tampilan baru mengikuti cakupan ubin yang sudah ada selama pergeseran, pembesaran dan rotasi. Gambar dasar disimpan terpisah dari titik pribadi. Saat daya atau memori terbatas, permintaan tambahan dikurangi.
+- Tur membawa indeks pecahan, arah, laju dan pilihan segmen saat berganti tampilan. Kamera, grafik dan informasi pos menyesuaikan titik tersebut. Jelajah Bumi dapat mengitari puncak. Medan menyesuaikan resolusi terhadap waktu olah dan kondisi perangkat.
+- Halaman grafis menyatukan pengaturan visual dan pengukuran lokal. Kontrol tur mendatar, kontras, pilihan yang aktif, target sentuh, hasil pencarian dan jalan pintas ke barang yang belum dikemas ikut ditinjau.
+- Katalog nama dipadatkan tanpa mengubah koordinat. Peta, elevasi, koridor dan citra cocok dengan 4.1.0. Rilis bertanda tangan **99.718.671 byte**. Selisih ke batas 100 MB sebesar 281.329 byte.
+- **302 pengujian komputer lulus** di 43 kelompok. Nol gambar kosong dalam 144 pengambilan saat bergerak di mode Otomatis dan Hemat. Android Lint melaporkan 0 kesalahan dan 24 peringatan. Galeri lokal mencakup 124 tampilan simulasi.
+- Belum ada instalasi, perubahan izin atau uji fisik Motorola untuk rilis ini. FPS nyata, GPS hutan atau gedung, panas, daya, kestabilan saat terkunci dan pemeriksaan data pribadi setelah pembaruan masih memerlukan perangkat.
+
+---
+
 # Haula 4.1.0 • kode 15
 
 [Panduan dan cakupan](docs/tracking/haula-4.1.0.md) · [Katalog interaktif](docs/tracking/katalog.html) · [Riset dan lisensi](docs/tracking/RISET.md)

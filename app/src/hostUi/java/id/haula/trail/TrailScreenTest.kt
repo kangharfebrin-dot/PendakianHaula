@@ -93,7 +93,7 @@ class TrailScreenTest {
         }
     }
 
-    private fun waitForMap(night: Boolean? = false): Int {
+    private fun waitForMap(night: Boolean? = false, requireTrail:Boolean=false, requireDetail:Boolean=false): Int {
         val map = ui.runOnIdle { requireNotNull(findMap(ui.activity.window.decorView)) }
         assertNull(map.failure)
         val frame = Bitmap.createBitmap(map.width, map.height, Bitmap.Config.ARGB_8888)
@@ -101,6 +101,11 @@ class TrailScreenTest {
         val surface = Canvas(frame)
         var lastFrame = 0
         var stable = 0
+        val pathColor = if (night == true) 0xffffbb83.toInt() else 0xff8b321f.toInt()
+        // RGB_565 backing buffers quantize red/blue by up to 7 and green by up to 3.
+        fun hiking(c:Int)=kotlin.math.abs((c shr 16 and 255) - (pathColor shr 16 and 255)) <= 7 &&
+            kotlin.math.abs((c shr 8 and 255) - (pathColor shr 8 and 255)) <= 3 &&
+            kotlin.math.abs((c and 255) - (pathColor and 255)) <= 7
         ui.waitUntil(15000) {
             ui.runOnUiThread { map.draw(surface) }
             frame.getPixels(pixels, 0, frame.width, 0, 0, frame.width, frame.height)
@@ -109,15 +114,12 @@ class TrailScreenTest {
             lastFrame = next
             val dark = pixels.count { (it shr 8 and 255) < 120 } > pixels.size / 2
             (night==null || night == dark) && stable >= 15 && pixels.count { !placeholder(it) } > pixels.size / 3 &&
-                pixels.asSequence().distinct().take(121).count() > 120
+                pixels.asSequence().distinct().take(121).count() > 120 &&
+                (!requireDetail || map.detailReady) &&
+                (!requireTrail || (map.detailReady &&
+                    pixels.count(::hiking)>=20))
         }
-        val pathColor = if (night == true) 0xffffbb83.toInt() else 0xff8b321f.toInt()
-        // RGB_565 backing buffers quantize red/blue by up to 7 and green by up to 3.
-        val ink = pixels.count {
-            kotlin.math.abs((it shr 16 and 255) - (pathColor shr 16 and 255)) <= 7 &&
-                kotlin.math.abs((it shr 8 and 255) - (pathColor shr 8 and 255)) <= 3 &&
-                kotlin.math.abs((it and 255) - (pathColor and 255)) <= 7
-        }
+        val ink = pixels.count(::hiking)
         println("Rendered tile colors: highlighted path pixels = $ink")
         frame.recycle()
         // A direct draw consumes a completed Mapsforge frame. Give the host window its own draw pass.
@@ -751,11 +753,11 @@ class TrailScreenTest {
             vm.root(Screen.MAP)
         }
         ui.waitForIdle()
-        val on = waitForMap()
+        val on = waitForMap(requireTrail=true)
         screen("map")
         ui.runOnIdle { vm.db.editProfile { it.copy(highlightPaths = false) } }
         ui.waitForIdle()
-        val off = waitForMap()
+        val off = waitForMap(requireDetail=true)
         screen("map-plain")
         assertTrue("Map has no additional visible paths, on=$on off=$off", on >= off + 60)
         ui.runOnIdle { vm.db.editProfile { it.copy(highlightPaths = true) } }
@@ -885,8 +887,14 @@ class TrailScreenTest {
         assertEquals(15 + kotlin.math.log2(87.0/36.0), map.plane.zoom, .001)
         assertEquals(8.0,map.plane.px(focus),.1)
         assertEquals(47.0,map.plane.py(focus),.1)
-        assertTrue(map.frameBuffer.dimension.width > size.width)
         val stable = map.frameBuffer.dimension
+        val span = turnSpan(map.width,map.height)
+        assertEquals(0,(stable.width-map.width)%2)
+        assertEquals(0,(stable.height-map.height)%2)
+        assertTrue(stable.width >= span && stable.height >= span)
+        // The main map can already have this margin at first layout.
+        if (size.width >= span && size.height >= span) assertEquals(size,stable)
+        else assertTrue(stable.width > size.width || stable.height > size.height)
         icon("Kembalikan utara ke atas").assertIsDisplayed()
         waitForMap()
         screen("peta-putar")
@@ -979,7 +987,224 @@ class TrailScreenTest {
         ui.onNodeWithText("Terrain Tiles",substring=true).assertExists()
     }
 
-    @Test fun gpsOnMainMapIgnoresAndroidPreviewThenShowsFreshAccuracyAndDiagnostics() {
+    @Test fun lateNarrowLayoutRestoresTheSameMapWithoutLosingTheTrail() {
+        val vm=start()
+        ui.runOnIdle {
+            vm.mapCenter=Geo(-7.454,110.44)
+            vm.mapZoom=14
+            vm.root(Screen.MAP)
+        }
+        ui.waitForIdle()
+        val map=ui.runOnIdle { requireNotNull(findMap(ui.activity.window.decorView)) }
+        val pose=map.plane
+        ui.runOnUiThread { map.applyPlane(pose.copy(angle=10.0)); map.applyPlane(pose) }
+        val ink=waitForMap(requireTrail=true)
+        val frame=Bitmap.createBitmap(map.width,map.height,Bitmap.Config.ARGB_8888)
+        try {
+            val initial=map.frameBuffer.dimension
+            assertTrue(initial.width>=turnSpan(map.width,map.height))
+            ui.runOnUiThread {
+                // Simulate a renderer layout completing after the Android view
+                // had already installed its diagonal margins.
+                map.frameBuffer.setDimension(org.mapsforge.core.model.Dimension(map.width,map.height))
+                map.draw(Canvas(frame))
+                assertEquals(initial,map.frameBuffer.dimension)
+            }
+            val color=IntArray(frame.width*frame.height)
+            frame.getPixels(color,0,frame.width,0,0,frame.width,frame.height)
+            assertTrue(color.count { it ushr 24 != 0 && !placeholder(it) }>color.size/2)
+            assertEquals(ink,waitForMap(requireTrail=true))
+            assertSame(map,ui.runOnIdle { findMap(ui.activity.window.decorView) })
+            assertEquals(pose,map.plane)
+        } finally { frame.recycle() }
+    }
+
+    @Test fun rapidPansReversalsAndTwistsKeepARealMapInTheViewport() = motionFrames(false)
+
+    @Test fun coldRotationRetainsTheMapWithPreloadingDisabled() = motionFrames(true)
+
+    private fun motionFrames(saving: Boolean) {
+        val vm=start()
+        ui.runOnIdle {
+            if (saving) vm.db.fieldEdit { it.copy(graphics=Graphics(quality=1)) }
+            vm.mapCenter=Geo(-7.454,110.44)
+            vm.mapZoom=14
+            vm.root(Screen.MAP)
+        }
+        ui.waitForIdle()
+        waitForMap()
+        val map=ui.runOnIdle { requireNotNull(findMap(ui.activity.window.decorView)) }
+        val initial=map.plane
+        if (saving) assertFalse(map.prefetch)
+        val size=requireNotNull(map.frameBuffer.dimension)
+        val heap=Runtime.getRuntime()
+        val ample=canReserveTurn(map.width,map.height,heap.maxMemory(),heap.maxMemory()-heap.totalMemory()+heap.freeMemory())
+        if (ample) {
+            val note="${map.width} × ${map.height} placed on $size • tools=${map.mapTools} • crop=${map.clipped}"
+            assertTrue(note,size.width>=turnSpan(map.width,map.height))
+            assertTrue(note,size.height>=turnSpan(map.width,map.height))
+        }
+        val mode=if (saving) "Eco" else "Auto"
+        println("Turn $mode start ${map.frameBuffer.dimension} preload=${map.prefetch} image=${map.model.frameBufferModel.mapPosition?.zoomLevel}")
+        val frame=Bitmap.createBitmap(map.width,map.height,Bitmap.Config.ARGB_8888)
+        val pixels=IntArray(frame.width*frame.height)
+        val canvas=Canvas(frame)
+        var worst=0.0
+        var bad=0
+        var all=0
+        var emptyBlocks=0
+        val costs=LongArray(72)
+        val worstPixels=IntArray(pixels.size)
+        var exactPeak=0
+        var worstStep=0
+        var worstRisk=-1.0
+        var longestRun=0
+        var widestSquare=0
+        val w=frame.width; val h=frame.height
+        val previous=IntArray(w/5+2)
+        try {
+            // Always move in geographic coordinates, then sample the Android
+            // view immediately. Do not wait for the layer manager to settle.
+            repeat(3) { cycle ->
+                for (step in 0 until 24) {
+                    val t=step*kotlin.math.PI/12.0
+                    val next=initial.copy(zoom=14.0+2.45*(1-kotlin.math.cos(t))*.5,
+                        angle=62.0*kotlin.math.sin(t)).pan(117.0*kotlin.math.sin(t*2),95.0*kotlin.math.sin(t))
+                    ui.runOnUiThread {
+                        frame.eraseColor(0)
+                        val begin=System.nanoTime()
+                        map.applyPlane(next,touch=true)
+                        map.draw(canvas)
+                        costs[all]=System.nanoTime()-begin
+                    }
+                    frame.getPixels(pixels,0,w,0,0,w,h)
+                    var wrong=0
+                    var samples=0
+                    var exact=0
+                    var frameRun=0
+                    var frameSquare=0
+                    previous.fill(0)
+                    for (y in 18 until h-32 step 5) {
+                        var run=0
+                        var index=0
+                        var diagonal=0
+                        for (x in 15 until w-15 step 5) {
+                            val c=pixels[y*w+x]
+                            if (c ushr 24 == 0 || c==0xffe8eadf.toInt() || c==0xffe7ebde.toInt()) exact++
+                            val above=previous[++index]
+                            if (c ushr 24 == 0 || placeholder(c)) {
+                                wrong++
+                                run++
+                                frameRun=maxOf(frameRun,run)
+                                previous[index]=1+minOf(above,previous[index-1],diagonal)
+                                frameSquare=maxOf(frameSquare,previous[index])
+                            } else {
+                                run=0
+                                previous[index]=0
+                            }
+                            diagonal=above
+                            samples++
+                        }
+                    }
+                    exactPeak=maxOf(exactPeak,exact)
+                    val ratio=wrong.toDouble()/samples
+                    longestRun=maxOf(longestRun,frameRun)
+                    widestSquare=maxOf(widestSquare,frameSquare)
+                    // Save the frame closest to the actual failing condition.
+                    // A pale but fully shaded ridge can dominate the histogram.
+                    val risk=maxOf(exact/30.0,frameRun/20.0,frameSquare/6.0,ratio/.8)
+                    if (risk>worstRisk) {
+                        worstRisk=risk
+                        worstStep=all
+                        pixels.copyInto(worstPixels)
+                    }
+                    worst=maxOf(worst,ratio)
+                    if(ratio>.8)bad++
+                    if (risk>=1.0) {
+                        val m=map.model.frameBufferModel.mapPosition
+                        val delta=m?.latLong?.geo()?.let { next.px(it).toInt() to next.py(it).toInt() }
+                        println("Exposure $cycle.$step z=${next.level} image=${m?.zoomLevel} offset=$delta native=$exact run=$frameRun square=$frameSquare complete=${map.detailReady} dimensions=${map.frameBuffer.dimension}")
+                    }
+                    for (row in 0..3) for(col in 0..2) {
+                        val l=w*col/3; val top=h*row/4
+                        var filled=false
+                        loop@for (y in top+9 until top+h/4-9 step 6) for(x in l+9 until l+w/3-9 step 6) {
+                            val color=pixels[y*w+x]
+                            if(color ushr 24 != 0 && !placeholder(color)) {filled=true;break@loop}
+                        }
+                        if (!filled) emptyBlocks++
+                    }
+                    all++
+                    ui.mainClock.advanceTimeBy(16)
+                }
+                if (cycle!=2) {
+                    ui.runOnUiThread { map.applyPlane(initial) }
+                    waitForMap()
+                }
+            }
+            val note="$mode Samples $all • blank $bad • empty regions $emptyBlocks • worst background ratio $worst"
+            println(note)
+            println("$mode Edge probe frame $worstStep exact background $exactPeak longest run $longestRun square $widestSquare")
+            System.getProperty("haula.screens")?.let { dir ->
+                frame.setPixels(worstPixels,0,w,0,0,w,h)
+                File(dir).mkdirs()
+                File(dir,if (saving) "peta-gerak-hemat.png" else "peta-gerak.png").outputStream().use { frame.compress(Bitmap.CompressFormat.PNG,100,it) }
+            }
+            costs.sort()
+            println("$mode Map pose and draw CPU ${w}x${h} median ${costs[35]/1e6} ms P95 ${costs[68]/1e6} ms P99 ${costs[71]/1e6} ms")
+            assertEquals(note,0,bad)
+            assertEquals(note,0,emptyBlocks)
+            // Pale ridges may have similar colours across the whole map.
+            // Test actual background (including RGB_565) and contiguous
+            // unpainted areas independently of the global colour histogram.
+            assertTrue("$note • native $exactPeak • width $longestRun • square $widestSquare",
+                exactPeak<30 && longestRun<20 && widestSquare<6)
+            if (ample) assertEquals(size,map.frameBuffer.dimension)
+            assertSame(map,ui.runOnIdle { findMap(ui.activity.window.decorView) })
+            assertNull(map.failure)
+        } finally { frame.recycle() }
+    }
+
+    @Suppress("DEPRECATION")
+    @Test fun freshSatelliteWinsOverNewerPassiveEstimateWhenOpeningMap() {
+        val vm=start()
+        val provider=android.location.LocationManager.GPS_PROVIDER
+        val passive=android.location.LocationManager.PASSIVE_PROVIDER
+        val simulation=org.robolectric.Shadows.shadowOf(ui.activity.getSystemService(android.location.LocationManager::class.java))
+        val good=Geo(-7.454243,110.439688)
+        ui.mainClock.advanceTimeBy(1600)
+        ui.runOnIdle {
+            org.robolectric.Shadows.shadowOf(ui.activity.application).grantPermissions(
+                android.Manifest.permission.ACCESS_COARSE_LOCATION,android.Manifest.permission.ACCESS_FINE_LOCATION)
+            simulation.setProviderEnabled(provider,true)
+            val tick=android.os.SystemClock.elapsedRealtimeNanos()
+            simulation.setLastKnownLocation(provider,android.location.Location(provider).apply {
+                latitude=good.lat
+                longitude=good.lon
+                accuracy=7f
+                time=now()-1000
+                elapsedRealtimeNanos=(tick-1_000_000_000L).coerceAtLeast(1L)
+            })
+            simulation.setLastKnownLocation(passive,android.location.Location(android.location.LocationManager.NETWORK_PROVIDER).apply {
+                latitude=good.lat+.025
+                longitude=good.lon+.025
+                accuracy=105f
+                time=now()
+                elapsedRealtimeNanos=tick
+            })
+            vm.root(Screen.MAP)
+        }
+        ui.waitUntil(8000) { ui.onAllNodesWithText("GPS ±7",substring=true).fetchSemanticsNodes().isNotEmpty() }
+        ui.mainClock.advanceTimeBy(800)
+        val map=ui.runOnIdle { requireNotNull(findMap(ui.activity.window.decorView)) }
+        assertFalse(map.preview)
+        assertTrue(distance(good,requireNotNull(map.indicator))<.1)
+        assertTrue(distance(good,map.centerPoint)<.1)
+        assertTrue(vm.db.data.hikes.isEmpty())
+    }
+
+    @Suppress("DEPRECATION")
+    @Test fun gpsOnMainMapCentersCachedFixKeepsReceiverOnPanAndRestoresAfterSignalLoss() {
         val vm = start()
         // Only the in-process Robolectric providers receive these synthetic samples.
         val app = ui.activity.application
@@ -1008,8 +1233,9 @@ class TrailScreenTest {
         }
         waitForMap()
         press(icon("Lokasi saya"))
-        ui.waitUntil(6000) { ui.onAllNodesWithText("Posisi terakhir",substring=true).fetchSemanticsNodes().isNotEmpty() }
-        assertTrue(distance(map.centerPoint,here) < .02)
+        ui.mainClock.advanceTimeBy(600)
+        ui.waitForIdle()
+        assertTrue(distance(map.centerPoint,here.copy(lat=here.lat+.012)) < .02)
         val new = here.copy(lat=here.lat+.001)
         ui.runOnIdle { simulated.simulateLocation(sample(new)) }
         ui.waitUntil(6000) { ui.onAllNodesWithText("GPS ±6",substring=true).fetchSemanticsNodes().isNotEmpty() }
@@ -1017,8 +1243,43 @@ class TrailScreenTest {
         ui.waitForIdle()
         assertTrue(distance(map.centerPoint,new) < .02)
         assertTrue(vm.db.data.hikes.isEmpty())
-        waitForMap()
+        assertTrue(waitForMap(requireTrail=true)>=20)
         screen("gps-peta")
+        dragMap(72f,58f)
+        val manual=map.centerPoint
+        val next=new.copy(lon=new.lon+.00025)
+        fun receiverTick()=ui.runOnIdle {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(1200))
+        }
+        receiverTick()
+        ui.mainClock.advanceTimeBy(1400)
+        ui.runOnIdle { simulated.simulateLocation(sample(next)) }
+        ui.mainClock.advanceTimeBy(600)
+        ui.waitForIdle()
+        assertEquals(manual,map.centerPoint)
+        assertTrue(distance(next,requireNotNull(map.indicator))<.02)
+        ui.runOnIdle { map.move(here.copy(lon=here.lon+.035),16) }
+        waitForMap()
+        screen("gps-bebas")
+        press(icon("Lokasi saya"))
+        ui.mainClock.advanceTimeBy(500)
+        ui.waitForIdle()
+        assertTrue(distance(next,map.centerPoint)<.02)
+        ui.runOnIdle { simulated.setProviderEnabled(provider,false) }
+        ui.mainClock.advanceTimeBy(1400)
+        ui.waitForIdle()
+        assertTrue(map.preview)
+        assertTrue(distance(next,requireNotNull(map.indicator))<.02)
+        ui.onNodeWithText("Posisi terakhir",substring=true).assertIsDisplayed()
+        ui.runOnIdle { simulated.setProviderEnabled(provider,true) }
+        receiverTick()
+        ui.mainClock.advanceTimeBy(1200)
+        ui.runOnIdle { simulated.simulateLocation(sample(new)) }
+        ui.mainClock.advanceTimeBy(700)
+        ui.waitForIdle()
+        assertFalse(map.preview)
+        assertTrue(distance(new,map.centerPoint)<.02)
+        assertTrue(vm.db.data.hikes.isEmpty())
         press(ui.onNodeWithText("GPS ±6",substring=true))
         awaitLabel("Diagnostik")
     }
@@ -1087,6 +1348,47 @@ class TrailScreenTest {
         }
     }
 
+    @Test fun holdAndPanDelayAutomaticFollowUntilEightSecondsAfterRelease() {
+        val vm=start()
+        val trail=hillTrail()
+        ui.runOnIdle {
+            vm.db.save(trail)
+            vm.db.fieldEdit { it.copy(graphics=Graphics(autoFollow=true,rate=6)) }
+            vm.push(Screen.EXPLORE,trail.id)
+        }
+        awaitLabel("Profil")
+        waitForMap()
+        val map=ui.runOnIdle { requireNotNull(findMap(ui.activity.window.decorView)) }
+        val center=mapCenterInWindow()
+        ui.mainClock.autoAdvance=false
+        fun advance(time:Long) { ui.mainClock.advanceTimeBy(time);ui.waitForIdle() }
+        try {
+            press(icon("Simulasikan jalur"))
+            advance(700)
+            assertTrue(map.playbackFollowing)
+            ui.onRoot().performTouchInput {
+                down(center)
+                moveTo(center+androidx.compose.ui.geometry.Offset(66f,-32f),64)
+            }
+            advance(128)
+            val free=map.centerPoint
+            val progress=map.displayedSample!!.along
+            advance(8250)
+            assertFalse(map.playbackFollowing)
+            assertEquals(free,map.centerPoint)
+            ui.onRoot().performTouchInput { cancel() }
+            advance(7200)
+            assertFalse(map.playbackFollowing)
+            assertTrue(map.displayedSample!!.along>progress)
+            advance(1450)
+            assertTrue(map.playbackFollowing)
+            assertTrue(map.plane.fits(map.displayedSample!!.at,map.viewportWidth,map.viewportHeight))
+            press(icon("Jeda simulasi"))
+            advance(50)
+        } finally { ui.mainClock.autoAdvance=true }
+        assertEquals(trail,vm.db.data.trail(trail.id))
+    }
+
     @Test fun playbackFollowsUntilPanAndRejoinsWithoutPausingInFullscreen() {
         val vm = start()
         val trail = hillTrail()
@@ -1116,18 +1418,28 @@ class TrailScreenTest {
             assertTrue("No motion within 144 ms of Play", current().along > 0.0)
             val values = List(15) { advance(16); current().along }
             assertTrue("Motion samples $values", values.zipWithNext().all { (a,b) -> b > a && b-a < 1.0 })
-            assertEquals(pace*.224,values.last()-values.first(),.25)
+            // The 4.2 tour starts at half pace. Test both the rate and the geometric lead.
+            assertEquals(pace*.112,values.last()-values.first(),.25)
             advance(800)
             assertTrue(current().along < 55)
             assertTrue(distance(camera,map.centerPoint) > 10.0)
-            assertTrue(distance(current().at, map.centerPoint) < .01)
+            fun followsAhead() {
+                val cursor=current()
+                val lead=route.ahead(cursor,false,32.0).at
+                val view=map.plane
+                val target=view.tourTarget(cursor.at,lead,map.viewportWidth,map.viewportHeight)
+                assertTrue(distance(target,view.center)<.1)
+                assertTrue(view.fits(cursor.at,map.viewportWidth,map.viewportHeight))
+                assertTrue(distance(lead,view.center) < distance(lead,cursor.at))
+            }
+            followsAhead()
             screen("play-profil")
             clickIcon("Kecepatan putar")
-            text("0,5×").performSemanticsAction(SemanticsActions.OnClick)
+            text("1×").performSemanticsAction(SemanticsActions.OnClick)
             advance(400)
             val a = current().along
             advance(480)
-            assertEquals(pace*.24,current().along-a,.5)
+            assertEquals(pace*.48,current().along-a,.5)
             ui.onRoot().performTouchInput {
                 down(view)
                 moveTo(view + androidx.compose.ui.geometry.Offset(26f,-23f),45)
@@ -1145,7 +1457,7 @@ class TrailScreenTest {
             clickIcon("Ikuti indikator")
             advance(480)
             assertTrue(current().along > free.along)
-            assertTrue(distance(current().at, map.centerPoint) < .01)
+            followsAhead()
             screen("play-penuh")
             clickIcon("Jeda simulasi")
             val end = current()
@@ -1579,7 +1891,7 @@ class TrailScreenTest {
         press(text("Koordinat dan Plus Code"))
         ui.onNode(hasSetTextAction()).performTextInput("6PH57VP3+PR")
         press(text("Lihat di peta").performScrollTo())
-        waitForMap()
+        waitForMap(requireDetail=true)
         screen("batas-sel")
         assertEquals(20.0,ui.runOnIdle { findMap(ui.activity.window.decorView)!!.plane.zoom },0.001)
         assertEquals(db,vm.db.data)
@@ -1643,6 +1955,80 @@ class TrailScreenTest {
         ui.waitUntil(25000) {ui.onAllNodes(condition).fetchSemanticsNodes().isNotEmpty()}
         ui.waitForIdle()
         icon("Globe interaktif").assertIsDisplayed()
+    }
+
+    @Test fun graphicChoicesPersistAndResetWithoutChangingOtherSettings() {
+        val vm=start()
+        val before=vm.db.data
+        ui.runOnIdle { vm.push(Screen.SETTINGS) }
+        press(text("Peta dan grafis"))
+        screen("grafis")
+        fun select(label:String,choice:String) {
+            press(text(label).performScrollTo())
+            press(text(choice))
+        }
+        select("Kualitas grafis","HD")
+        select("Batas animasi","30 FPS")
+        select("Detail medan","Tinggi")
+        select("Bayangan lereng","Detail")
+        press(text("Cahaya mengikuti waktu").performScrollTo())
+        select("Kamera awal","Sinematik")
+        select("Kecepatan awal","0,25×")
+        press(text("Kembali mengikuti").performScrollTo())
+        press(text("Buka peta layar penuh").performScrollTo())
+        val applied=Graphics(quality=3,fps=1,terrain=2,shadow=2,sun=true,camera=4,rate=5,autoFollow=true,full=true)
+        assertEquals(applied,vm.db.data.profile.field.graphics)
+        screen("grafis-tur")
+        press(text("Mulai pengukuran").performScrollTo())
+        assertTrue(vm.meter?.running==true)
+        press(text("Hentikan pengukuran").performScrollTo())
+        assertTrue(vm.meter?.running==false)
+        press(icon("Kembali"))
+        ui.runOnIdle { vm.root(Screen.MAP) }
+        ui.waitForIdle()
+        icon("Keluar layar penuh").assertIsDisplayed()
+        press(icon("Keluar layar penuh"))
+        press(icon("Lapisan peta"))
+        press(text("Peta dan grafis"))
+        assertEquals(applied,vm.db.data.profile.field.graphics)
+        press(text("Pulihkan pengaturan grafis").performScrollTo())
+        assertEquals(before,vm.db.data)
+    }
+
+    @Test fun globeGpsCanDetachAndRecenterWithoutCreatingATrack() {
+        val vm=start()
+        val manager=ui.activity.getSystemService(android.location.LocationManager::class.java)
+        val provider=android.location.LocationManager.GPS_PROVIDER
+        val simulation=org.robolectric.Shadows.shadowOf(manager)
+        ui.runOnIdle {
+            org.robolectric.Shadows.shadowOf(ui.activity.application).grantPermissions(
+                android.Manifest.permission.ACCESS_COARSE_LOCATION,android.Manifest.permission.ACCESS_FINE_LOCATION)
+            simulation.setProviderEnabled(provider,true)
+            vm.push(Screen.EARTH_VIEW)
+        }
+        waitEarth()
+        press(icon("Lokasi saya di Bumi"))
+        ui.runOnIdle {
+            simulation.simulateLocation(android.location.Location(provider).apply {
+                latitude = -7.454243;longitude = 110.439688
+                accuracy=8f;time=now();elapsedRealtimeNanos=android.os.SystemClock.elapsedRealtimeNanos()
+            })
+        }
+        waitEarth()
+        ui.onNodeWithText("GPS ±8",substring=true).assertIsDisplayed()
+        text("Gunung Merbabu").assertIsDisplayed()
+        screen("bumi-gps")
+        icon("Globe interaktif").performTouchInput {
+            swipe(center,center+androidx.compose.ui.geometry.Offset(140f,30f),230)
+        }
+        waitEarth()
+        ui.onNodeWithText("Jelajah bebas",substring=true).assertIsDisplayed()
+        press(icon("Lokasi saya di Bumi"))
+        waitEarth()
+        ui.onNodeWithText("Ikuti lokasi",substring=true).assertIsDisplayed()
+        press(text("Peta 2D"))
+        assertTrue(distance(Geo(-7.454243,110.439688),requireNotNull(vm.dest.at))<1)
+        assertTrue(vm.db.data.hikes.isEmpty())
     }
 
     @Test fun earthGlobeSelectsMountainSwitchesToPhotoAndKeepsSettings() {
@@ -1782,6 +2168,104 @@ class TrailScreenTest {
                 vm.root(Screen.HOME)
             }
         }
+    }
+
+    @Test fun sameCursorSurvivesReturningFromGlobeAndSwitchingToTerrain() {
+        val vm=start()
+        val trail=hillTrail()
+        ui.runOnIdle { vm.db.save(trail); vm.push(Screen.EXPLORE,trail.id,routeCursor=20.25) }
+        waitForMap()
+        press(icon("Ubah tampilan tur"))
+        press(text("Jelajahi Bumi"))
+        waitEarth()
+        assertEquals(20.25,requireNotNull(vm.dest.routeCursor),1e-8)
+        icon("Jarak tur Bumi").performSemanticsAction(SemanticsActions.SetProgress){it(.62f)}
+        waitEarth()
+        press(icon("Kecepatan putar"))
+        press(text("Putar terbalik"))
+        press(icon("Kecepatan putar"))
+        press(text("0,1×").performScrollTo())
+        val route=RouteIndex(trail.points)
+        val target=route.at(route.distance*.62f)
+        press(icon("Kembali"))
+        waitForMap()
+        val map=ui.runOnIdle { requireNotNull(findMap(ui.activity.window.decorView)) }
+        assertEquals(target.index,requireNotNull(map.displayedSample).index,.0001)
+        text("0,1×").assertIsDisplayed()
+        press(icon("Ubah tampilan tur"))
+        press(text("Medan 3D"))
+        waitForTerrain()
+        assertEquals(target.index,requireNotNull(vm.dest.routeCursor),.0001)
+        assertTrue(vm.dest.backward)
+        assertEquals(6,vm.dest.tourRate)
+        press(icon("Jalur 2D"))
+        waitForMap()
+        val returned=ui.runOnIdle { requireNotNull(findMap(ui.activity.window.decorView)) }
+        assertEquals(target.index,requireNotNull(returned.displayedSample).index,.0001)
+        assertEquals(trail,vm.db.data.trail(trail.id))
+    }
+
+    @Test fun overviewAndFreeTerrainCanKeepPlayingWithoutAutoReturn() {
+        val vm=start()
+        val route=hillTrail()
+        ui.runOnIdle {
+            vm.db.save(route)
+            vm.db.fieldEdit { it.copy(graphics=Graphics(autoFollow=true)) }
+            vm.push(Screen.TERRAIN,route.id)
+        }
+        waitForTerrain()
+        press(text("Seluruh GPX").performScrollTo())
+        waitForTerrain()
+        fun flight(ms:Long,returnToRoute:Boolean) {
+            ui.mainClock.autoAdvance=false
+            try {
+                press(icon("Putar 3D"))
+                ui.mainClock.advanceTimeBy(ms)
+                icon("Ikuti indikator 3D").assertIsDisplayed()
+                if (returnToRoute) {
+                    press(icon("Ikuti indikator 3D"))
+                    ui.mainClock.advanceTimeBy(420)
+                    icon("Lepas kamera 3D").assertIsDisplayed()
+                }
+                press(icon("Jeda 3D"))
+                ui.mainClock.advanceTimeBy(64)
+            } finally { ui.mainClock.autoAdvance=true }
+        }
+        flight(440,false)
+        waitForTerrain()
+        screen("tur-ikhtisar")
+        press(text("Bebas").performScrollTo())
+        flight(8400,true)
+        waitForTerrain()
+        press(text("Sinematik").performScrollTo())
+        waitForTerrain()
+        screen("tur-sinematik")
+        assertEquals(route,vm.db.data.trail(route.id))
+    }
+
+    @Test
+    @Config(sdk=[34],qualifiers="w740dp-h360dp-land-mdpi")
+    fun horizontalGlobeTourKeepsProgressAboveTheControls() {
+        val vm=start()
+        val route=hillTrail()
+        ui.runOnIdle { vm.db.save(route);vm.push(Screen.EARTH_VIEW,route.id,"jalur") }
+        waitEarth()
+        press(text("Tur GPX"))
+        waitEarth()
+        val slider=icon("Jarak tur Bumi").assertIsDisplayed()
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { it(.33f) }
+        waitEarth()
+        val globe=icon("Globe interaktif").fetchSemanticsNode().boundsInRoot
+        val track=slider.fetchSemanticsNode().boundsInRoot
+        assertTrue("Slider covers the cursor: $track",track.top>globe.center.y+20f)
+        icon("Putar tur").assertIsDisplayed()
+        icon("Lepas kamera tur").assertIsDisplayed()
+        text("Medan 3D").assertIsDisplayed()
+        screen("bumi-tur-mendatar")
+        val initial=RouteIndex(route.points)
+        press(text("Medan 3D"))
+        waitForTerrain()
+        assertEquals(initial.at(initial.distance*.33).index,requireNotNull(vm.dest.routeCursor),.0001)
     }
 
     @Test fun earthTourCanDetachWithoutPausingAndPickTheSame3dProgress() {

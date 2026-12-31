@@ -34,6 +34,10 @@ internal class RouteIndex(val points: List<Geo>, check: () -> Unit = {}) {
     val segments get() = breaks.size
     val verticalKnown get() = totals.high != null && grades.take(4).any { it > 0 }
     val last get() = points.lastIndex.toDouble()
+    var timed = points.size>1
+        private set
+    private var fingerprint=1L
+    val bookmarkKey get() = "tour42:" + fingerprint.toString(36)
 
     init {
         val stats = PathStats()
@@ -52,6 +56,8 @@ internal class RouteIndex(val points: List<Geo>, check: () -> Unit = {}) {
         for (i in points.indices) {
             if (i % 512 == 0) check()
             val p = points[i]
+            if (p.time<=0L || i>0 && !p.start && p.time<=points[i-1].time) timed=false
+            fingerprint = 31L*fingerprint+p.hashCode()
             if (i == 0 || p.start) {
                 finish()
                 starts.add(i)
@@ -114,6 +120,9 @@ internal class RouteIndex(val points: List<Geo>, check: () -> Unit = {}) {
         if (c[b] == m || points[b].start || c[b] == c[a]) return point(b.toDouble())
         return point(a + (m-c[a])/(c[b]-c[a]))
     }
+
+    fun ahead(at:RouteSample, reverse:Boolean, metres:Double) =
+        this.at(at.along + if(reverse) -metres else metres,at.segment)
 
     /** A match can arrive before the new backtrack has replaced the old course.
      * Never advance a live preview across a break or use a mismatched distance. */

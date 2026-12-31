@@ -8,6 +8,33 @@ import androidx.core.graphics.withTranslation
 import androidx.core.graphics.withSave
 import kotlin.math.*
 
+/** Physical dimensions of the selected code cell, independent of rotation
+ * and GPS accuracy. Use the south and west geodesic edges, not its screen box. */
+internal fun codeBoxSize(points: List<Geo>): String {
+    if (points.size != 4 || points.any { !it.valid() }) return ""
+    val width = distance(points[0],points[1])
+    val height = distance(points[0],points[3])
+    if (width <= 0 || height <= 0) return ""
+    val unit = if (min(width, height) < 0.1) 100 else 1
+    return String.format(java.util.Locale.forLanguageTag("id-ID"),
+        "Sel ≈ %.1f × %.1f %s", width*unit, height*unit, if (unit==1) "m" else "cm")
+}
+
+/** Ray intersection in screen space, after both fractional scale and rotation. */
+internal fun edgeFraction(dx:Float, dy:Float, halfW:Float, halfH:Float):Float {
+    if (!dx.isFinite() || !dy.isFinite() || halfW<=0f || halfH<=0f) return 1f
+    return 1f / maxOf(1f,abs(dx)/halfW,abs(dy)/halfH)
+}
+
+internal fun edgeForControls(dx:Float,dy:Float,cx:Float,cy:Float,dp:Float,immersive:Boolean):Float {
+    // Keep enough room for a 60 dp glove target and the arrow's 13 dp halo.
+    // The short landscape toolbar extends inward on both sides.
+    val wide=cy*2/dp < if(immersive)366f else 510f
+    val marginX=min(cx*.64f,if(wide) 176*dp else 89*dp)
+    val marginY=min(cy*.56f,if(immersive) 40*dp else 122*dp)
+    return edgeFraction(dx,dy,cx-marginX,cy-marginY)
+}
+
 /** Display-rate drawing only. Never rebuild the tile layer for a moving playback dot. */
 internal class MapForeground(private val dp: Float) {
     var left = 12 * dp
@@ -16,7 +43,87 @@ internal class MapForeground(private val dp: Float) {
     var second: Geo? = null
     var sample: RouteSample? = null
     var heading: Double? = null
+    var bearing: Float? = null
+    var weakBearing = false
+    var animating = false
+        private set
+    private var target: Geo? = null
+    private var fixFrom: Geo? = null
+    private var began = 0L
+
+    // Animate only nearby fixes and only here. The recorder and map data keep raw fixes.
+    private fun displayed(p: Geo, stale: Boolean): Geo {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (target != p || stale) {
+            fixFrom = target?.takeIf { !stale && distance(it,p) in .2..45.0 && p.time-it.time in 1L..8000L }
+            began = now
+            target = p
+        }
+        val a = fixFrom ?: return p
+        val f = ((now-began)/320.0).coerceIn(0.0,1.0)
+        if (f == 1.0) { fixFrom=null; return p }
+        animating = true
+        val u = f*f*(3-2*f)
+        return Geo(a.lat+(p.lat-a.lat)*u,a.lon+(p.lon-a.lon)*u)
+    }
     private val area = Path()
+    private val cellBounds = android.graphics.RectF()
+    private var lastCell: List<Geo> = emptyList()
+    private var cellCaption = ""
+    private var captionWidth = 0f
+    private val road = Path()
+    private val routePen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style=Paint.Style.STROKE
+        strokeCap=Paint.Cap.ROUND
+        strokeJoin=Paint.Join.ROUND
+    }
+    private val dash = android.graphics.DashPathEffect(floatArrayOf(dp*8,dp*4),0f)
+    private var lastTrack:ProjectedTrack?=null
+    private var lastPlane:MapPlane?=null
+    private var spanW=0
+    private var spanH=0
+
+    fun route(c:Canvas,p:MapPlane,t:ProjectedTrack,w:Int,h:Int,s:Scene) {
+        if (lastTrack!==t || lastPlane!=p || spanW!=w || spanH!=h) {
+            road.rewind()
+            val side = ceil(hypot(w.toDouble(),h.toDouble())+40*dp).toInt()
+            val cx=w*.5; val cy=h*.5
+            var end = -1
+            t.visible(p.scale,p.x*p.scale-side*.5,p.y*p.scale-side*.5,side,side) { first,last ->
+                for(i in first until last) {
+                    val u=(t.x[i]-p.x)*p.scale
+                    val v=(t.y[i]-p.y)*p.scale
+                    val x=(cx+u*p.cosA-v*p.sinA).toFloat()
+                    val y=(cy+u*p.sinA+v*p.cosA).toFloat()
+                    if (i==0 || t.source[i].start) {
+                        end=-1
+                        if(i==t.source.lastIndex || t.source[i+1].start) {
+                            road.moveTo(x,y); road.lineTo(x+.05f,y)
+                        }
+                        continue
+                    }
+                    val a=(t.x[i-1]-p.x)*p.scale
+                    val b=(t.y[i-1]-p.y)*p.scale
+                    val xx=(cx+a*p.cosA-b*p.sinA).toFloat()
+                    val yy=(cy+a*p.sinA+b*p.cosA).toFloat()
+                    if (max(xx,x)<-12*dp || min(xx,x)>w+12*dp || max(yy,y)<-12*dp || min(yy,y)>h+12*dp) continue
+                    if (end!=i-1) road.moveTo(xx,yy)
+                    road.lineTo(x,y)
+                    end=i
+                }
+            }
+            spanW=w; spanH=h; lastPlane=p; lastTrack=t
+        }
+        val width=((if(s.profile.field.graphics.crisp)3.4f else 2.7f)+(p.zoom.toFloat()-9f).coerceIn(0f,9f)*.17f)*dp
+        routePen.color=if(s.dark) 0xee142630.toInt() else 0xf9ffffff.toInt()
+        routePen.strokeWidth=width+2*dp
+        c.drawPath(road,routePen)
+        routePen.strokeWidth=width
+        routePen.color=if (s.dark) 0xffffa565.toInt() else 0xffdc500c.toInt()
+        routePen.pathEffect=dash
+        c.drawPath(road,routePen)
+        routePen.pathEffect=null
+    }
     private val pointer = Path().apply {
         moveTo(-6.5f*dp,-5f*dp)
         lineTo(0f,-17f*dp)
@@ -62,18 +169,39 @@ internal class MapForeground(private val dp: Float) {
     private var label = ""
     private var lastMeters = 0
 
-    // Project the actual fix, never a value smoothed for the camera. Both the
-    // halo and the centre use the current rotation and fractional zoom.
+    // Interpolate only this on-screen dot. Its centre and accuracy circle
+    // share the current rotation and fractional zoom.
     private fun position(canvas: Canvas, plane: MapPlane, cx: Float, cy: Float, s: Scene) {
-        val p = s.position?.takeIf { it.valid() } ?: return
-        val x = cx + plane.px(p).toFloat()
-        val y = cy + plane.py(p).toFloat()
+        animating = false
+        val raw = s.position?.takeIf { it.valid() } ?: run { target=null; origin=null; return }
+        val p = displayed(raw, s.lastKnown)
+        val dx = plane.px(p).toFloat()
+        val dy = plane.py(p).toFloat()
+        val x = cx + dx
+        val y = cy + dy
         val color = when {
             s.lastKnown -> 0xffb76606.toInt()
             s.off -> 0xffcf292c.toInt()
             else -> 0xff166be2.toInt()
         }
         pen.style = Paint.Style.FILL
+        val edge = if (abs(dx)>cx || abs(dy)>cy)
+            edgeForControls(dx,dy,cx,cy,dp,s.immersive)
+            else 1f
+        if (edge < 1f) {
+            canvas.withSave {
+                canvas.translate(cx + dx*edge, cy + dy*edge)
+                canvas.rotate(atan2(dy,dx)*180f/PI.toFloat()+90f)
+                pen.color = -1
+                canvas.drawCircle(0f,0f,13*dp,pen)
+                pen.color = color
+                canvas.drawCircle(0f,0f,11*dp,pen)
+                canvas.translate(0f,10*dp)
+                pen.color = -1
+                canvas.drawPath(pointer,pen)
+            }
+            return
+        }
         s.accuracy?.takeIf { it.isFinite() && it > 0 }?.let { acc ->
             val radius = (acc / plane.metersPerPixel(p)).toFloat().coerceIn(0f, 6000f)
             pen.color = (color and 0xffffff) or 0x26000000
@@ -83,6 +211,20 @@ internal class MapForeground(private val dp: Float) {
             pen.style = Paint.Style.STROKE
             canvas.drawCircle(x, y, radius, pen)
             pen.style = Paint.Style.FILL
+        }
+        if (!s.lastKnown) bearing?.let { direction ->
+            canvas.withSave {
+                canvas.translate(x,y)
+                canvas.rotate(direction + plane.angle.toFloat())
+                canvas.scale(1.45f,1.45f)
+                pen.color=-1
+                pen.style=Paint.Style.STROKE
+                pen.strokeWidth=2.4f*dp
+                canvas.drawPath(pointer,pen)
+                pen.style=Paint.Style.FILL
+                pen.color=if (weakBearing) 0xffb45a05.toInt() else color
+                canvas.drawPath(pointer,pen)
+            }
         }
         pen.color = -1
         canvas.drawCircle(x, y, 10*dp, pen)
@@ -143,6 +285,26 @@ internal class MapForeground(private val dp: Float) {
             pen.color = color
             pen.strokeWidth = 2f*dp
             canvas.drawPath(area,pen)
+            if (scene.codeBox.size == 4 && scene.zones.isEmpty() && plane.level >= 17) {
+                @Suppress("DEPRECATION")
+                area.computeBounds(cellBounds, true)
+                if (lastCell != scene.codeBox) {
+                    lastCell = scene.codeBox
+                    cellCaption = codeBoxSize(lastCell)
+                    captionWidth = pen.measureText(cellCaption)
+                }
+                val x = cellBounds.centerX()
+                val y = cellBounds.top - 20 * dp
+                val half = captionWidth * .5f
+                if (cellCaption.isNotEmpty() && x > half + 10*dp && x < w-half-10*dp &&
+                    y > 84*dp && cellBounds.bottom < h-68*dp) {
+                    pen.style = Paint.Style.FILL
+                    pen.color = 0xf312436f.toInt()
+                    canvas.drawRoundRect(x-half-9*dp,y-11*dp,x+half+9*dp,y+11*dp,9*dp,9*dp,pen)
+                    pen.color = -1
+                    canvas.drawText(cellCaption,x-half,y+3.5f*dp,pen)
+                }
+            }
         }
         scene.companion?.let { p->
             val x=cx+plane.px(p).toFloat()
@@ -162,7 +324,7 @@ internal class MapForeground(private val dp: Float) {
             replay?.let { trail ->
                 trace(canvas, plane, trail, point, cx, cy, x, y)
             }
-            val color = if (replay == null) 0xffad2952.toInt() else 0xff1262de.toInt()
+            val color = if (replay == null) 0xffad2952.toInt() else 0xff6437b8.toInt()
             pen.style = Paint.Style.FILL
             pen.color = color and 0x00ffffff or 0x32000000
             canvas.drawCircle(x, y, dp * 14, pen)

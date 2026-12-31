@@ -15,7 +15,7 @@ class Places(context: Context) {
 
     init {
         if (context.assets.list("")?.contains("spots.tsv") == true)
-            context.assets.open("spots.tsv").bufferedReader().useLines { lines ->
+            context.assets.open("spots.tsv").catalogReader().useLines { lines ->
                 lines.forEach { line ->
                     val fields = line.split('\t')
                     if (fields.size >= 4) {

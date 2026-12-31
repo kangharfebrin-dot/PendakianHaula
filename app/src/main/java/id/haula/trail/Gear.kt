@@ -84,18 +84,21 @@ fun Inventory() {
     val data = lib.gear
     var query by rememberSaveable { mutableStateOf("") }
     var type by rememberSaveable { mutableIntStateOf(0) }
-    val list =
+    val date=today()
+    val ready=remember(data,date) { data.count { it.state(date)=="Siap" } }
+    val list = remember(data,date,type,query) {
         data
             .filter { g ->
                 ("${g.name} ${g.brand} ${g.kind}").contains(query.trim(), true) &&
                     when (type) {
-                        1 -> g.state(today()) == "Siap"
+                        1 -> g.state(date) == "Siap"
                         2 -> g.consumable
-                        3 -> g.state(today()) != "Siap"
+                        3 -> g.state(date) != "Siap"
                         else -> true
                     }
             }
             .sortedBy { it.name.lowercase() }
+    }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(18.dp),
@@ -117,12 +120,12 @@ fun Inventory() {
                 }
                 Metrics(
                     "Barang" to data.size.toString(),
-                    "Siap" to data.count { it.state(today()) == "Siap" }.toString(),
-                    "Perlu dicek" to data.count { it.state(today()) != "Siap" }.toString(),
+                    "Siap" to ready.toString(),
+                    "Perlu dicek" to (data.size-ready).toString(),
                     fg = white,
                     dim = white.copy(.8f),
                 )
-                Gauge(data.count { it.state(today()) == "Siap" }, data.size, Lime, white.copy(.2f))
+                Gauge(ready, data.size, Lime, white.copy(.2f))
             }
         }
         item {
@@ -148,9 +151,14 @@ fun Inventory() {
                     Choices(listOf("Semua", "Siap", "Stok", "Perlu dicek"), type) { type = it }
                 }
             }
-            if (list.isEmpty()) item { Note("Tidak ada barang yang cocok.") }
+            if (list.isEmpty()) item {
+                Panel {
+                    Sub("Tidak ada barang yang cocok.")
+                    Link("Tampilkan semua") { type=0; query="" }
+                }
+            } else if (type!=0 || query.isNotBlank()) item { Sub("${list.size} dari ${data.size} barang") }
             items(list, key = { it.id }) { g ->
-                val status = g.state(today())
+                val status = g.state(date)
                 Panel(pad = 12, click = { v.push(Screen.GEAR_ITEM, g.id) }) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,

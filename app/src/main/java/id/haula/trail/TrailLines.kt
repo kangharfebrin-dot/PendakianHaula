@@ -146,20 +146,22 @@ internal class TrailLines(private val dp: Float) {
         }
     }
 
-    fun draw(canvas: Canvas, z: Int, size: Int, origin: Point, dark: Boolean) {
+    fun draw(canvas: Canvas, z: Int, size: Int, origin: Point, dark: Boolean, fraction:Double=0.0, crisp:Boolean=true) {
         if (z < 13) return
         val n = 1 shl z
         val firstX = floor(origin.x/size).toInt().coerceAtLeast(0)
         val firstY = floor(origin.y/size).toInt().coerceAtLeast(0)
         val lastX = floor((origin.x+canvas.width)/size).toInt().coerceAtMost(n-1)
         val lastY = floor((origin.y+canvas.height)/size).toInt().coerceAtMost(n-1)
+        val weight = ((if (crisp) 1f else .94f) *
+            (.94f + (z+fraction-12).toFloat().coerceIn(0f,7f)*.036f))
         fun stroke(path: Path, color: Int, width: Float, dashed: Boolean = false) {
             if (path.isEmpty) return
             paint.color = if (dark) 0xe40b2023.toInt() else 0xe6fffff3.toInt()
-            paint.strokeWidth = (width+1.5f) * dp
+            paint.strokeWidth = (width*weight+1.5f) * dp
             canvas.drawPath(path,paint)
             paint.color = color
-            paint.strokeWidth = width * dp
+            paint.strokeWidth = width * weight * dp
             if (dashed) paint.pathEffect = dashes
             canvas.drawPath(path,paint)
             paint.pathEffect = null
@@ -174,7 +176,7 @@ internal class TrailLines(private val dp: Float) {
                 canvas.clipRect(0,0,size,size)
                 stroke(lines.stream, if (dark) 0xff6cddff.toInt() else 0xff1784b1.toInt(), 1.35f)
                 stroke(lines.track, if (dark) 0xffeecb91.toInt() else 0xff704521.toInt(), 1.65f, true)
-                stroke(lines.foot, if (dark) 0xffffbb83.toInt() else 0xff8b321f.toInt(), if (z < 15) 1.7f else 2.1f)
+                stroke(lines.foot, if (dark) 0xffffbb83.toInt() else 0xff8b321f.toInt(), 1.7f+.4f*(z+fraction-14).toFloat().coerceIn(0f,1f))
                 if (!lines.bridges.isEmpty || !lines.stairs.isEmpty) {
                     paint.strokeCap = Paint.Cap.BUTT
                     if (!lines.bridges.isEmpty) {

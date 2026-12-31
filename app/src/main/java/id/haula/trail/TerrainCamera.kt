@@ -21,7 +21,7 @@ internal data class TerrainPose(
         if (!factor.isFinite() || factor <= 0 || !turn.isFinite() ||
             !fx.isFinite() || !fy.isFinite() || !dx.isFinite() || !dy.isFinite()) return this
         val z = (zoom * factor).coerceIn(.6f, 8f)
-        val foreshorten = sin(tilt * RAD).toFloat()
+        val foreshorten = sin(tilt.coerceIn(12f,86f) * RAD).toFloat()
         val u = (x-fx) * z/zoom
         val v = (y-fy) * z/zoom / foreshorten
         val c = cos(turn * RAD).toFloat()
@@ -37,18 +37,34 @@ internal data class TerrainPose(
     fun zoomBy(factor: Float) = move(0f,0f,0f,0f,factor,0f)
 }
 
+/** The hand-off starts from the last image the user saw, including pan.
+ * Never interpolate across distinct GPX legs or a distant block change. */
+internal data class TerrainReturn(val start:TerrainPose, val origin:Geo, val segment:Int,
+                                  val progress:Float=0f) {
+    private val t=progress.coerceIn(0f,1f).let { it*it*(3-2*it) }
+    fun view(target:TerrainPose):TerrainPose = target.copy(
+        angle=signedAngle(start.angle+signedAngle(target.angle.toDouble()-start.angle)*t).toFloat(),
+        tilt=start.tilt+(target.tilt-start.tilt)*t, zoom=start.zoom+(target.zoom-start.zoom)*t,
+        x=start.x+(target.x-start.x)*t,y=start.y+(target.y-start.y)*t)
+    fun pivot(pos:RouteSample):Geo {
+        val p=pos.at
+        if (pos.segment!=segment || distance(p,origin)>FLY_RADIUS*.45 || t>=1) return p
+        return Geo(origin.lat+(p.lat-origin.lat)*t,signedAngle(origin.lon+signedAngle(p.lon-origin.lon)*t))
+    }
+}
+
 internal data class TerrainRaster(val width: Int, val height: Int, val preview: Boolean = false) {
     companion object {
         // Bound both the long side and the number of pixels on tall phones and tablets.
-        fun fit(width: Int, height: Int, preview: Boolean, zoom: Float, extraDetail: Boolean = false): TerrainRaster {
+        fun fit(width: Int, height: Int, preview: Boolean, zoom: Float, extraDetail: Boolean = false, motionEdge: Int = 528): TerrainRaster {
             val w = width.coerceAtLeast(1)
             val h = height.coerceAtLeast(1)
             // Spend the extra pixels only when looking close up on a dense
-            // display. Interactive frames always keep the same small budget.
+            // display. The interactive budget depends on the rolling render cost.
             val close = !preview && extraDetail && zoom >= 2.5f && max(w,h) >= 1440
-            val target = if (preview) 528.0 else
+            val target = if (preview) motionEdge.toDouble().coerceIn(400.0,960.0) else
                 max(1160.0, max(w,h) * (1.15 + min(zoom,4f) * .1)).coerceAtMost(if (close) 2560.0 else 2048.0)
-            val maxPixels = if (preview) 245_000.0 else if (close) 3_300_000.0 else 2_560_000.0
+            val maxPixels = if (preview) min(650_000.0,target*target*.878) else if (close) 3_300_000.0 else 2_560_000.0
             val scale = min(target / max(w,h), sqrt(maxPixels / (w.toDouble()*h)))
             return TerrainRaster(max(1,(w*scale).toInt()),max(1,(h*scale).toInt()),preview)
         }
@@ -60,6 +76,7 @@ internal data class TerrainRaster(val width: Int, val height: Int, val preview: 
 internal class RenderBudget {
     var level = 0
         private set
+    private var boosted=false
     private var slow = 0
     private var fast = 0
 
@@ -68,6 +85,7 @@ internal class RenderBudget {
         slow = if (nanos > 36_000_000L) slow+1 else 0
         fast = if (nanos < 21_000_000L) fast+1 else 0
         if (slow >= 3 || fast >= 12) {
+            boosted = fast>=12 && level==0
             level = (level + if (slow >= 3) 1 else -1).coerceIn(0,2)
             slow = 0
             fast = 0
@@ -75,12 +93,19 @@ internal class RenderBudget {
     }
 
     fun choose(w: Int,h: Int,preview: Boolean,zoom: Float,heapMb: Long,freeMb: Long,
-               lowRam: Boolean,saving: Boolean): TerrainRaster {
+               lowRam: Boolean,saving: Boolean,quality:Int=0): TerrainRaster {
         val lean = lowRam || heapMb < 192 || freeMb < 48
-        val normal = TerrainRaster.fit(w,h,preview,zoom,!lowRam && heapMb>=256 && freeMb>=72)
-        val tier = if (preview) maxOf(level, if (lean) 2 else if (saving) 1 else 0) else 0
+        val cap=when {
+            lean -> 480
+            saving || quality==1 -> 540
+            quality==4 -> 960
+            quality==3 || quality==0 && boosted && freeMb>=96 -> 900
+            else -> 720
+        }
+        val edge=when(level) { 2->min(492,cap); 1->min(600,cap); else->cap }
+        val normal = TerrainRaster.fit(w,h,preview,zoom,!lowRam && heapMb>=256 && freeMb>=72,edge)
         val scale = when {
-            preview -> when (tier) { 2 -> .68; 1 -> .84; else -> 1.0 }
+            preview -> 1.0
             lean -> min(1.0, sqrt((if (freeMb < 24) 520_000.0 else 1_240_000.0) /
                 (normal.width.toDouble()*normal.height)))
             else -> 1.0

@@ -85,13 +85,21 @@ internal fun OrbitRuler(camera:OrbitCamera,short:Double,modifier:Modifier) {
 internal fun OrbitFollow(control:OrbitControl,player:RoutePlayer) {
     val density=androidx.compose.ui.platform.LocalDensity.current.density
     SideEffect { player.maxSpeed=min(90.0,44*control.pose.metres(control.short)*density) }
-    LaunchedEffect(player,player.playing,player.following) {
-        if(!player.following)return@LaunchedEffect
+    DisposableEffect(control,player) {
+        player.onFollow={control.join(player)}
+        onDispose { player.onFollow=null }
+    }
+    LaunchedEffect(player,player.playing,player.following,control.joining) {
+        if(!player.following || control.joining)return@LaunchedEffect
         var segment=-1
         androidx.compose.runtime.snapshotFlow { player.head.value }.collect { point->
             val next=player.playing && segment==point.segment
-            if(!next || distance(control.pose.center,point.at)>control.pose.shortSide()*.038)
-                control.focus(point.at)
+            val aim=if(next) player.cameraAim ?: point.at else point.at
+            if (!control.touching && !control.joining &&
+                (!next || distance(control.pose.center,aim)>control.pose.shortSide()*.048)) {
+                if(!next && segment<0 && control.pose.level<6) control.focus(aim)
+                else control.moveTo(aim)
+            }
             segment=point.segment
         }
     }
@@ -101,33 +109,42 @@ internal fun OrbitFollow(control:OrbitControl,player:RoutePlayer) {
 internal fun OrbitTripBar(control:OrbitControl,index:RouteIndex,player:RoutePlayer,short:Boolean,
                           coverage:OrbitCoverage?,info:()->Unit,close:()->Unit) {
     val sample=player.readout
-    Column(Modifier.fillMaxWidth().background(card,round).padding(horizontal=5.dp,vertical=3.dp)) {
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(1.dp)) {
-            Glyph(if (player.playing) I.Pause else I.PlayArrow,if (player.playing)"Jeda tur" else "Putar tur",
-                accent,MaterialTheme.colorScheme.onPrimary,46) {
-                if(!player.playing)control.focus(player.head.value.at)
-                player.toggle()
-            }
-            Column(Modifier.weight(1f).clip(small).clickable(onClickLabel="Cakupan jalur",onClick=info)
-                .padding(horizontal=6.dp,vertical=5.dp),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                Txt(trailDistance(sample.along)+" / "+trailDistance(index.distance),12,ink,bold,lines=1)
-                val elev=sample.at.ele?.let{meters(it)+" • "}.orEmpty()
-                Txt(elev+"Citra "+(coverage?.percent?:"…"),11,muted,lines=1)
-            }
-            SpeedButton(player)
-            if(player.following) Glyph(I.GpsFixed,"Lepas kamera tur",accent,MaterialTheme.colorScheme.onPrimary,44){
-                control.focus(player.head.value.at)
-                player.freeCamera()
-            }
-            else Glyph(I.MyLocation,"Ikuti tur",soft,accent,44){control.focus(player.head.value.at);player.follow()}
-            Glyph(I.Close,"Tutup tur",card,accent,44,close)
-        }
-        if(!short) Slider((sample.along/index.distance).toFloat().coerceIn(0f,1f),
+    val display=androidx.compose.ui.platform.LocalDensity.current
+    val inline=short && control.size.width>540*display.density
+    val compact=control.size.width<360*display.density || display.fontScale>1.2f
+    @Composable fun seek(modifier:Modifier) {
+        Slider((sample.along/index.distance).toFloat().coerceIn(0f,1f),
             { f->
                 val dest=index.at(index.distance*f)
                 player.seek(dest)
                 player.follow()
                 control.focus(dest.at)
-            },Modifier.padding(horizontal=10.dp).semantics {contentDescription="Jarak tur Bumi"})
+            },modifier.semantics {contentDescription="Jarak tur Bumi"})
+    }
+    Column(Modifier.fillMaxWidth().background(card,round).padding(horizontal=5.dp,vertical=3.dp)) {
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)) {
+            Glyph(if (player.playing) I.Pause else I.PlayArrow,if (player.playing)"Jeda tur" else "Putar tur",
+                accent,MaterialTheme.colorScheme.onPrimary,48) {
+                if(!player.playing && !player.stayFree) control.focus(player.head.value.at)
+                player.toggle()
+            }
+            Column(Modifier.weight(1f).clip(small).clickable(onClickLabel="Cakupan jalur",onClick=info)
+                .padding(horizontal=if (compact) 1.dp else 4.dp,vertical=5.dp),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                val distanceText=trailDistance(sample.along)+" / "+trailDistance(index.distance)
+                Txt(if(compact) trailDistance(sample.along) else distanceText,12,ink,bold,
+                    Modifier.semantics { contentDescription=distanceText },lines=1)
+                val elev=sample.at.ele?.let{meters(it)+" • "}.orEmpty()
+                Txt(player.nextCheck?.let { it.pin.name+" • "+trailDistance(kotlin.math.abs(it.along-sample.along)) } ?: (elev+"Citra "+(coverage?.percent?:"…")),11,muted,lines=1)
+            }
+            if(inline) seek(Modifier.weight(1.3f).padding(horizontal=5.dp))
+            SpeedButton(player)
+            if(player.following) Glyph(I.GpsFixed,"Lepas kamera tur",accent,MaterialTheme.colorScheme.onPrimary,48){
+                control.focus(player.head.value.at)
+                player.freeCamera()
+            }
+            else Glyph(I.MyLocation,"Ikuti tur",soft,accent,48){player.follow()}
+            Glyph(I.Close,"Tutup tur",Color.Transparent,accent,48,close)
+        }
+        if(!inline) seek(Modifier.fillMaxWidth().padding(horizontal=10.dp))
     }
 }

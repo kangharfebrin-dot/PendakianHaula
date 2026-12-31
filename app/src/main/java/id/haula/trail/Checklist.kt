@@ -12,6 +12,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.*
@@ -73,7 +75,7 @@ fun PackPage(id: String, initial: String = "") {
                     Sub("Berat dikemas " + mass(kit.packedWeight) +
                         if (kit.unknown) " • sebagian berat belum diketahui" else "", color = white)
                     Row(
-                        Modifier.fillMaxWidth().clickable { detail = !detail },
+                        Modifier.fillMaxWidth().heightIn(min=48.dp).clickable { detail = !detail },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Sub(
@@ -248,7 +250,7 @@ fun PackPage(id: String, initial: String = "") {
                         )
                         Txt(
                             (if (r.ready && c.worn) "Dikenakan" else r.state) + " • " + r.priority,
-                            11,
+                            12,
                             if (r.ready) accent else warn,
                             bold,
                         )
@@ -259,6 +261,8 @@ fun PackPage(id: String, initial: String = "") {
                             { on ->
                                 p.packChange(r,on)?.let { db.applyPack(it) }
                             },
+                            modifier=Modifier.size(if (data.profile.field.gloves) 58.dp else 48.dp)
+                                .semantics { contentDescription="Dikemas • "+r.key },
                         )
                     else Box(Modifier.padding(10.dp)) { Ic(I.ChevronRight, muted, 20) }
                 }

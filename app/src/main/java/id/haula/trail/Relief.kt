@@ -1,11 +1,13 @@
 package id.haula.trail
 
 import android.graphics.*
+import androidx.core.graphics.withClip
+import androidx.core.graphics.withTranslation
 import kotlin.math.*
 import org.mapsforge.core.model.Point
 
 /** Draw a translucent shaded relief and vector contour lines on Mapsforge's layer thread. */
-class Relief(private val dem: Terrain, private val density: Float) {
+class Relief(private val dem: Terrain, private val screenScale: Float) {
     private class Block(
         val shade: Bitmap,
         val minor: FloatArray,
@@ -120,6 +122,32 @@ class Relief(private val dem: Terrain, private val density: Float) {
         )
     }
 
+    private fun block(z: Int, x: Int, y: Int): Block? {
+        val code = (z shl 26) + (x shl 13) + y
+        return cache[code] ?: build(z,x,y)?.also { cache[code] = it }
+    }
+
+    // The base renderer has queued work on its own workers. Prepare the
+    // exact same visible elevation blocks now, leaving those workers time
+    // to return real tiles before the empty parts of the map are painted.
+    // Never populate more than the existing bounded cache or read outside
+    // this viewport. Both prepare and draw run on the same layer thread.
+    internal fun prepare(zoom: Int, tileSize: Int, origin: Point, width: Int, height: Int) {
+        if (zoom !in 10..19 || tileSize<=0 || width<=0 || height<=0) return
+        val z = if (zoom < 13) 10 else 12
+        val size = (1 shl (zoom - z)) * tileSize.toDouble()
+        val last = (1 shl z) - 1
+        val west = floor(origin.x/size).toInt().coerceAtLeast(0)
+        val north = floor(origin.y/size).toInt().coerceAtLeast(0)
+        val east = floor((origin.x+width)/size).toInt().coerceAtMost(last)
+        val south = floor((origin.y+height)/size).toInt().coerceAtMost(last)
+        if (west > east || north > south || (east-west+1)*(south-north+1)>40) return
+        for (x in west..east) for (y in north..south) {
+            if (z==12 && !dem.has(12,x,y)) block(10,x/4,y/4)
+            else block(z,x,y)
+        }
+    }
+
     internal fun draw(
         canvas: Canvas,
         zoom: Int,
@@ -134,12 +162,11 @@ class Relief(private val dem: Terrain, private val density: Float) {
         val scale = (1 shl (zoom - 10)) * tileSize.toDouble()
         val used = HashSet<Long>()
         fun paint(z: Int, x: Int, y: Int) {
-            val code = (z shl 26) + (x shl 13) + y
             val sz = scale / (if (z == 10) 1 else 4)
             val left = (x * sz - origin.x).toFloat()
             val top = (y * sz - origin.y).toFloat()
             if (left > canvas.width || top > canvas.height || left + sz < 0 || top + sz < 0) return
-            val tile = cache[code] ?: build(z, x, y)?.also { cache[code] = it } ?: return
+            val tile = block(z,x,y) ?: return
             val unit = sz.toFloat() / 256
             brush.style = Paint.Style.FILL
             brush.alpha = 255
@@ -151,32 +178,33 @@ class Relief(private val dem: Terrain, private val density: Float) {
                     brush,
                 )
             if (!contours || zoom < 11) return
-            canvas.save()
-            canvas.translate(left + unit * .5f, top + unit * .5f)
-            canvas.scale(unit, unit)
-            if (zoom >= 12) {
-                brush.color = if (dark) 0x52d9cda9 else 0x49695127
-                brush.strokeWidth = .55f * density / unit
-                canvas.drawLines(tile.minor, brush)
+            // Canvas.density is a DPI value, not the screen's dp-to-pixel scale.
+            // Use the same scale for this tile's thin lines and its labels.
+            canvas.withTranslation(left + unit * .5f, top + unit * .5f) {
+                canvas.scale(unit, unit)
+                if (zoom >= 12) {
+                    brush.color = if (dark) 0x52d9cda9 else 0x49695127
+                    brush.strokeWidth = .55f * screenScale / unit
+                    canvas.drawLines(tile.minor, brush)
+                }
+                brush.color = if (dark) 0x94ebcc90.toInt() else 0x85684821.toInt()
+                brush.strokeWidth = .9f * screenScale / unit
+                canvas.drawLines(tile.major, brush)
             }
-            brush.color = if (dark) 0x94ebcc90.toInt() else 0x85684821.toInt()
-            brush.strokeWidth = .9f * density / unit
-            canvas.drawLines(tile.major, brush)
-            canvas.restore()
             if (zoom >= 12) {
-                brush.textSize = 9.5f * density
+                brush.textSize = 9.5f * screenScale
                 for ((i, j, h) in tile.labels) {
                     val cx = left + (i + .5f) * unit
                     val cy = top + (j + .5f) * unit
                     if (cx !in 0f..canvas.width.toFloat() || cy !in 0f..canvas.height.toFloat())
                         continue
                     val key =
-                        (cx / (114 * density)).toLong() * 50000 + (cy / (80 * density)).toLong()
-                    if (key in used || !layout.contour(cx - 4*density, cy - 12*density, 33*density, 17*density)) continue
+                        (cx / (114 * screenScale)).toLong() * 50000 + (cy / (80 * screenScale)).toLong()
+                    if (key in used || !layout.contour(cx - 4*screenScale, cy - 12*screenScale, 33*screenScale, 17*screenScale)) continue
                     used.add(key)
                     brush.color = if (dark) 0xdf112c2a.toInt() else 0xdffaf6dc.toInt()
                     brush.style = Paint.Style.STROKE
-                    brush.strokeWidth = 2 * density
+                    brush.strokeWidth = 2 * screenScale
                     canvas.drawText(h.toString(), cx, cy, brush)
                     brush.color = if (dark) 0xffecd7b0.toInt() else 0xff76552e.toInt()
                     brush.style = Paint.Style.FILL
@@ -204,15 +232,12 @@ class Relief(private val dem: Terrain, private val density: Float) {
                         continue
                     if (dem.has(12, tx, ty)) paint(12, tx, ty)
                     else {
-                        canvas.save()
-                        canvas.clipRect(
+                        canvas.withClip(
                             left,
                             top,
                             left + (scale / 4).toFloat(),
                             top + (scale / 4).toFloat(),
-                        )
-                        paint(10, x, y)
-                        canvas.restore()
+                        ) { paint(10, x, y) }
                     }
                 }
         }

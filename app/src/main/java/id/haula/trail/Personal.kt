@@ -93,6 +93,7 @@ fun Settings() {
     var offset by rememberSaveable { mutableStateOf(p.offRoute.input()) }
     var power by rememberSaveable { mutableStateOf(p.lowBattery.toString()) }
     Page("Pengaturan") {
+        GraphicsLink()
         Panel {
             Cap("Tampilan")
             Choices(listOf("Sistem", "Terang", "Gelap", "AMOLED"), p.theme) { i ->
@@ -133,7 +134,11 @@ fun Settings() {
                     offset.dec() !in 10.0..500.0 ||
                     (power.toIntOrNull() ?: 0) !in 5..80
             )
-                v.message = "Cek nama dan ambang peringatan"
+                v.message = when {
+                    name.isBlank() -> "Isi nama untuk profil pribadi"
+                    offset.dec() !in 10.0..500.0 -> "Batas keluar jalur harus 10–500 meter"
+                    else -> "Peringatan baterai harus 5–80%"
+                }
             else {
                 db.editProfile {
                     it.copy(
@@ -161,7 +166,7 @@ fun About() {
     var file by remember { mutableStateOf("") }
     Page("Tentang Haula") {
         Brand()
-        Sub("Versi 4.1.0")
+        Sub("Versi 4.2.0")
         Panel {
             Cap("Peta Indonesia")
             Sub("Peta pendakian nasional tersedia tanpa internet. Jalur jalan kaki, trek dan titik lokasi memakai data asli. Jalan umum, bangunan dan unsur latar disederhanakan. Beberapa jalan lokal dapat tidak terlihat.")
@@ -250,6 +255,7 @@ fun Statistics() {
         Instant.ofEpochMilli(it.started).atZone(ZoneId.systemDefault()).toLocalDate()
     }
     Page("Statistik") {
+        if (h.isEmpty()) Item("Belum ada rekaman","Mulai pendakian untuk mengisi statistik",I.Navigation) { v.root(Screen.TRACK) }
         Panel(bg = Deep) {
             Cap("Total perjalanan", Lime)
             Txt(km(h.sumOf { it.length }), 28, white, FontWeight.ExtraBold)

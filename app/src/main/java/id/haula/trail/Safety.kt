@@ -105,7 +105,8 @@ fun SafetyPage() {
     val live by db.live.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
     var watch by remember { mutableStateOf(false) }
-    val local = watchPosition(watch).current
+    val search = watchPosition(watch)
+    val local = search.current
     val cached by produceState<Geo?>(null,current?.id) {
         if (current != null) value = db.path(current.id).lastOrNull()
     }
@@ -122,7 +123,8 @@ fun SafetyPage() {
     var edit by rememberSaveable { mutableStateOf(false) }
     Page("Darurat") {
         Panel(bg = Deep) {
-            Cap("Posisi terakhir", Lime)
+            Cap(if (at!=null && (at.time==local?.time || fresh && at.time==live.fix?.time)) "Posisi terkini" else "Posisi terakhir", Lime)
+            if (watch && local==null) Sub(search.message,color=white)
             if (at != null) {
                 val time = dateText(at.time,"d MMM yyyy HH:mm:ss z")
                 val details = (if (at.estimated) "DEM " else "Elevasi ") + meters(at.ele) + " • Akurasi " +

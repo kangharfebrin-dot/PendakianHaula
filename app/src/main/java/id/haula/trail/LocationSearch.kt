@@ -37,10 +37,22 @@ private fun Location.age(clock: Long) = clock - elapsedRealtimeNanos / 1_000_000
 private fun Location.usable(clock: Long) = elapsedRealtimeNanos > 0 && hasAccuracy() &&
     usablePreview(age(clock),accuracy) && latitude in -85.0..85.0 && longitude in -180.0..180.0
 
+// A preview is visual context only. The diagnostic and navigation filters stay strict.
+private fun Location.mapPreview(clock: Long) = elapsedRealtimeNanos > 0 && hasAccuracy() &&
+    accuracy > 0 && accuracy <= 150 && age(clock) >= 0 &&
+    latitude in -85.0..85.0 && longitude in -180.0..180.0
+
+internal fun fixAge(seconds: Long) = when {
+    seconds >= 86400 -> "${seconds/86400} hari"
+    seconds >= 3600 -> "${seconds/3600} jam"
+    seconds >= 60 -> "${seconds/60} mnt"
+    else -> "${seconds.coerceAtLeast(0)} dtk"
+}
+
 /** Never send a last-known fix to the recorder, route guidance or emergency screen. */
 @SuppressLint("MissingPermission")
 @Composable
-internal fun watchPosition(active: Boolean, test: ReceiverCheck? = null): PositionSearch {
+internal fun watchPosition(active: Boolean, test: ReceiverCheck? = null, mapOnly: Boolean = false, request: Int = 0): PositionSearch {
     val ctx = LocalContext.current
     val owner = LocalLifecycleOwner.current
     var reading by remember(active) { mutableStateOf<Location?>(null) }
@@ -50,13 +62,29 @@ internal fun watchPosition(active: Boolean, test: ReceiverCheck? = null): Positi
     var firstFix by remember(active) { mutableStateOf<Int?>(null) }
     var enabled by remember(active) { mutableStateOf(false) }
     var clock by remember(active) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    LaunchedEffect(enabled) {
-        while (enabled) {
+    LaunchedEffect(enabled, active, mapOnly) {
+        while (enabled || (mapOnly && active)) {
             clock = SystemClock.elapsedRealtime()
             delay(1000)
         }
     }
-    DisposableEffect(active, owner, test) {
+    // The user can request an immediate cached fix without restarting GNSS.
+    LaunchedEffect(active,request) {
+        if (!mapOnly || !active || request==0 || !ctx.precise()) return@LaunchedEffect
+        val manager=ctx.getSystemService(LocationManager::class.java)
+        val copy=runCatching { manager.getLastKnownLocation(LocationManager.GPS_PROVIDER) }.getOrNull()
+            ?: return@LaunchedEffect
+        clock=SystemClock.elapsedRealtime()
+        if (copy.mapPreview(clock)) {
+            val current=enabled && copy.provider==LocationManager.GPS_PROVIDER &&
+                freshSatelliteFix(copy.age(clock),copy.accuracy)
+            if (current && copy.elapsedRealtimeNanos>(reading?.elapsedRealtimeNanos ?: 0L)) {
+                reading=copy
+                previous=copy
+            } else if (copy.elapsedRealtimeNanos>(previous?.elapsedRealtimeNanos ?: 0L)) previous=copy
+        }
+    }
+    DisposableEffect(active, owner, test, mapOnly) {
         val manager = ctx.getSystemService(LocationManager::class.java)
         var listening = false
         fun clearSky() {
@@ -86,14 +114,16 @@ internal fun watchPosition(active: Boolean, test: ReceiverCheck? = null): Positi
                 if (!location.usable(clock)) return
                 if (location.elapsedRealtimeNanos <= (reading?.elapsedRealtimeNanos ?: 0L)) return
                 if (location.elapsedRealtimeNanos > (previous?.elapsedRealtimeNanos ?: 0L)) previous = location
-                if (location.provider == LocationManager.GPS_PROVIDER && freshSatelliteFix(location.age(clock),location.accuracy))
+                if (location.provider == LocationManager.GPS_PROVIDER && freshSatelliteFix(location.age(clock),location.accuracy)) {
                     reading = location
+                    if (mapOnly) previous = location
+                }
             }
             override fun onProviderDisabled(provider: String) {
                 enabled = false
                 clearSky()
                 reading = null
-                previous = null
+                if (!mapOnly) previous = null
             }
             override fun onProviderEnabled(provider: String) {
                 if (listening) {
@@ -126,10 +156,16 @@ internal fun watchPosition(active: Boolean, test: ReceiverCheck? = null): Positi
             clock = SystemClock.elapsedRealtime()
             test?.begin(clock)
             // Only consult Android's existing cache. No network location request.
-            if (enabled) previous = listOf(LocationManager.GPS_PROVIDER, LocationManager.PASSIVE_PROVIDER)
-                .mapNotNull { runCatching { manager.getLastKnownLocation(it) }.getOrNull() }
-                .filter { it.usable(clock) }
-                .maxByOrNull { it.elapsedRealtimeNanos }
+            if (enabled || mapOnly) {
+                val stored = listOf(LocationManager.GPS_PROVIDER, LocationManager.PASSIVE_PROVIDER)
+                    .mapNotNull { runCatching { manager.getLastKnownLocation(it) }.getOrNull() }
+                    .filter { it.usable(clock) || (mapOnly && it.mapPreview(clock)) }
+                // A newer, coarse passive estimate must not mask a still usable GPS fix.
+                if (mapOnly && enabled) reading = stored.filter {
+                    it.provider == LocationManager.GPS_PROVIDER && freshSatelliteFix(it.age(clock),it.accuracy)
+                }.maxByOrNull { it.elapsedRealtimeNanos }
+                previous = reading ?: stored.maxByOrNull { it.elapsedRealtimeNanos }
+            }
             runCatching {
                 manager.requestLocationUpdates(LocationManager.GPS_PROVIDER,1000L,0f,listener,Looper.getMainLooper())
             }.onFailure { stop() }
@@ -146,7 +182,8 @@ internal fun watchPosition(active: Boolean, test: ReceiverCheck? = null): Positi
         }
     }
     val fresh = reading?.takeIf { enabled && freshSatelliteFix(it.age(clock),it.accuracy) }
-    val old = previous?.takeIf { enabled && fresh == null && it.usable(clock) }
+    val old = previous?.takeIf { fresh == null &&
+        (if (mapOnly) it.mapPreview(clock) else enabled && it.usable(clock)) }
     val report = sky.takeIf { enabled && clock - lastReport in -1000L..10000L }
     return PositionSearch(fresh, old, ((fresh ?: old)?.age(clock) ?: 0L)/1000, report, enabled, firstFix)
 }

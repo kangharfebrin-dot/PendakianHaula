@@ -1,4 +1,8 @@
-# Haula 4.1.0 • Pilih alat sesuai kebutuhan
+# Haula 4.2.0 · Pilih alat sesuai kebutuhan
+
+[Lihat status 82 penyempurnaan](docs/tracking/status-4.2.0.md) · [Panduan 4.2.0](PANDUAN.md) · [Perbandingan rilis](docs/tracking/haula-4.2.0.md)
+
+**Peta** memisahkan posisi GPS dari gerakan kamera. **Jelajahi jalur** menghubungkan grafik, globe dan medan pada kursor yang sama. **Peta dan grafis** di Pengaturan mengatur kualitas visual, kamera awal, laju tur dan pengukuran kelancaran. Perubahan pada cache, ketelitian gambar, kursor, penggunaan daya dan pembacaan aset bekerja melalui alat yang sudah tersedia. Daftar rilis memakai penomoran tersendiri.
 
 [Peta, GPX dan persiapan 4.1.0](docs/tracking/haula-4.1.0.md) · [Daftar 73 pengembangan 4.0.0](docs/tracking/haula-4.0.0.md) · [Petunjuk lapangan](PANDUAN.md) · [Pemeriksaan versi](VERIFIKASI.md)
 
@@ -39,11 +43,11 @@ Buka [katalog interaktif](docs/tracking/katalog.html), [panduan 3.5.0](PANDUAN.m
 | --- | --- |
 | Periksa belokan | Cubit, putar dan geser bersamaan di peta 2D. Ketuk panah merah untuk kembali ke utara. |
 | Tentukan posisi pos | Ketuk penanda di profil elevasi atau nama pos. Geser peta saat memutar untuk melihat sekitar. Pilih **Ikuti** untuk kembali. Pemilihan titik menjeda simulasi. |
-| Ikuti perjalanan secara visual | Play 0,25×, 0,5×, 1× dan 2× di Jelajahi Jalur. Riwayat juga memiliki 4× dan 12×. Pemutaran mengikuti jarak dan batas segmen. |
+| Ikuti perjalanan secara visual | Pilih laju dari 0,1× hingga 12× di Jelajahi jalur dan Riwayat. Pilih **Asli** untuk mengikuti waktu yang valid pada GPX. Segmen terputus tetap terpisah. |
 | Periksa area sekitar | Pilih Lingkar jarak di Lapisan peta. Perbesar untuk melihat tangga dan jembatan bertanda. |
 | Lihat kontur dan GPX | Buka Medan 3D, perbesar hingga 8×, lalu berhenti sejenak hingga HD muncul. Pilih garis kontur atau atur skala tinggi. |
 
-[Panduan gerakan](PANDUAN.md) · [Galeri pengujian](out/pratinjau-3.2.1/index.html) · [Rencana 10 prioritas dan 25 tambahan](RENCANA-FITUR.md)
+[Panduan gerakan](PANDUAN.md) · [Hasil uji dan galeri lokal](VERIFIKASI.md) · [Rencana 10 prioritas dan 25 tambahan](RENCANA-FITUR.md)
 
 Haula bekerja dari satu APK dan penyimpanan lokal. Jalur dapat diimpor dari GPX, digambar sendiri atau berasal dari rekaman di HP. Tidak diperlukan akun, koneksi, atau pengunduhan peta tambahan.
 

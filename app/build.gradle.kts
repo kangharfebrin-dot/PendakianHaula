@@ -10,6 +10,15 @@ plugins {
 
 val hostUi = providers.gradleProperty("hostUi").orNull == "true"
 
+val packCatalogue by tasks.registering(Exec::class) {
+    val tool = rootProject.file("scripts/catalog.mjs")
+    val source = file("src/main/assets")
+    val dest = layout.buildDirectory.dir("generated/haulaCatalogue/assets")
+    inputs.files(tool, source.resolve("peaks.tsv"), source.resolve("spots.tsv"))
+    outputs.dir(dest)
+    commandLine("node",tool.absolutePath,source.absolutePath,dest.get().asFile.absolutePath)
+}
+
 // Only the release overlays these PCM resources. A byte-for-byte round trip
 // is checked before any generated cue can be packaged.
 val packVoice by tasks.registering(Exec::class) {
@@ -35,8 +44,8 @@ android {
         applicationId = "id.haula.trail"
         minSdk = 28
         targetSdk = 36
-        versionCode = 15
-        versionName = "4.1.0"
+        versionCode = 16
+        versionName = "4.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
     }
@@ -55,9 +64,11 @@ android {
     // Never include it alongside the compact national archive.
     sourceSets.getByName("release").assets.setSrcDirs(listOf("src/compact/assets"))
     sourceSets.getByName("release").res.srcDir(packVoice)
+    sourceSets.getByName("release").assets.srcDir(packCatalogue)
     if (providers.gradleProperty("fullMapTest").orNull == "true") {
         sourceSets.getByName("debug").assets.setSrcDirs(listOf("src/compact/assets"))
         sourceSets.getByName("test").java.srcDir("src/fullMapTest/java")
+        tasks.withType<Test>().configureEach { inputs.files(packCatalogue) }
     }
     buildFeatures { compose = true }
     compileOptions {
@@ -133,7 +144,7 @@ val verifyOfflineAssets by tasks.registering {
         }
     }
 }
-tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(verifyOfflineAssets,packVoice) }
+tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(verifyOfflineAssets,packVoice,packCatalogue) }
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.10.01"))

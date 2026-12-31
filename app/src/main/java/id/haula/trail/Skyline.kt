@@ -83,17 +83,24 @@ internal fun crossProfile(at:Geo,heading:Double,width:Int,read:(Geo)->Double?):L
 }
 
 internal data class TourCamera(val angle:Float,val tilt:Float,val zoom:Float,val walking:Boolean)
-internal fun RouteIndex.tour(sample: RouteSample,mode:Int,zoom:Float):TourCamera? {
-    if (mode !in 1..2) return null
+internal fun RouteIndex.tour(sample: RouteSample,mode:Int,zoom:Float,reverse:Boolean=false):TourCamera? {
+    if (mode !in 1..4) return null
+    if (mode==4) return TourCamera(0f,77f,(zoom*1.55f).coerceIn(.8f,8f),false)
     val walk=mode==2
-    val offset=if (walk) 9.0 else 68.0
-    val before=at(sample.along-offset,sample.segment)
-    val after=at(sample.along+offset*1.6,sample.segment)
+    val offset=if (walk) 9.0 else (if(mode==3) 110.0 else 64.0)/sqrt(zoom.coerceIn(.6f,6f))
+    val before=ahead(sample,!reverse,offset)
+    val after=ahead(sample,reverse,offset*1.6)
     val span=distance(before.at,after.at)
-    val direction=if (span>2) bearing(before.at,after.at) else marker(sample,null).heading ?: 0.0
-    val incline=RoutePart(before,after).grade?.let{ atan(it/100.0)/RAD }?.coerceIn(-28.0,28.0) ?: 0.0
+    val direction=if (span>2) bearing(before.at,after.at) else marker(sample,null,reverse).heading ?: 0.0
+    val grade=if(reverse) RoutePart(after,before).grade?.let { -it } else RoutePart(before,after).grade
+    val incline=grade?.let{ atan(it/100.0)/RAD }?.coerceIn(-28.0,28.0) ?: 0.0
     if (walk) return TourCamera((-direction).toFloat(),(4.0-incline).toFloat(),zoom,true)
-    val curve=if (span<3) 1.0 else (1-span/(after.along-before.along).coerceAtLeast(1.0)).coerceIn(0.0,1.0)
+    val curve=if (span<3) 1.0 else (1-span/abs(after.along-before.along).coerceAtLeast(1.0)).coerceIn(0.0,1.0)
+    if(mode==3) {
+        val wave=sin(sample.along/195.0)
+        return TourCamera(signedAngle(-direction+27*wave).toFloat(),(32+curve*17+5*wave-incline*.3).toFloat(),
+            (zoom*(1.72+.38*wave-.33*curve)).toFloat().coerceIn(.8f,8f),false)
+    }
     return TourCamera((-direction+12*sin(sample.along/300.0)).toFloat(),
         (28-incline*.38+curve*14).toFloat(),(zoom*(2.35-.5*curve)).toFloat().coerceIn(.8f,8f),false)
 }

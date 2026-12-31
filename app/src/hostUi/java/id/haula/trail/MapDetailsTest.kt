@@ -79,6 +79,32 @@ class MapDetailsTest {
         assertSame(paper,paper.fieldLayers())
     }
 
+    @Test fun slopeContoursRetainTheirPixelWidthEvenWhenBitmapDpiChanges() {
+        val app=RuntimeEnvironment.getApplication()
+        val relief=Relief(checkNotNull(app.store.terrain),1f)
+        val side=416
+        val position=Point(tileX(110.44,15)*256-side*.5,tileY(-7.454,15)*256-side*.5)
+        fun draw(dpi:Int,layer:Relief=relief):IntArray {
+            val bitmap=Bitmap.createBitmap(side,side,Bitmap.Config.ARGB_8888)
+            bitmap.density=dpi
+            val canvas=Canvas(bitmap)
+            val layout=MapLabels().apply { reset(side,side,1f) }
+            layer.draw(canvas,15,256,position,false,true,layout,false)
+            val pixels=IntArray(side*side)
+            bitmap.getPixels(pixels,0,side,0,0,side,side)
+            bitmap.recycle()
+            return pixels
+        }
+        val mdpi=draw(160)
+        val highDpi=draw(640)
+        val ink=mdpi.count { it ushr 24!=0 }
+        assertTrue("Contours cover $ink of ${mdpi.size} pixels",ink in 200..(mdpi.size*2/3))
+        assertArrayEquals(mdpi,highDpi)
+        val prepared=Relief(checkNotNull(app.store.terrain),1f)
+        prepared.prepare(15,256,position,side,side)
+        assertArrayEquals("Preparing the visible area must preserve every contour",mdpi,draw(160,prepared))
+    }
+
     @Test fun movingGpsDoesNotInvalidateTilesButRoutesAndStylesDo() {
         val scene = Scene(position = Geo(-7.46,110.44),accuracy = 4.0)
         val live = scene.copy(position = Geo(-7.451,110.43),accuracy = 28.0,
@@ -88,6 +114,107 @@ class MapDetailsTest {
         assertFalse(scene.sameLayers(live.copy(path = listOf(live.position!!))))
         assertFalse(scene.sameLayers(live.copy(dark = true)))
         assertFalse(scene.sameLayers(live.copy(profile = scene.profile.copy(showContours = !scene.profile.showContours))))
+    }
+
+    @Test fun summitAndDistanceStayUprightAndTheSameSizeUntilNewTilesArrive() {
+        val centre=Geo(-7.454,110.44)
+        val initial=MapPlane(centre,14.0,0.0,256)
+        val paint=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            typeface=android.graphics.Typeface.DEFAULT_BOLD
+            textSize=11.5f
+        }
+        val pin=MapStamp(centre,0f,0f,MapSymbol.Peak,"Gunung Merbabu · 3145 m",1f)
+        pin.measure(paint,1f)
+        val path=listOf(initial.at(-80.0,40.0),initial.at(80.0,40.0))
+        val view=MapInk(1f)
+        val image=Bitmap.createBitmap(480,420,Bitmap.Config.ARGB_8888)
+        val canvas=Canvas(image)
+        fun render(plane:MapPlane,legend:MapLegend,s:Scene):IntArray {
+            image.eraseColor(0)
+            view.draw(canvas,legend,plane,s,image.width,image.height,image.width,image.height,false)
+            return IntArray(image.width*image.height).also {
+                image.getPixels(it,0,image.width,0,0,image.width,image.height)
+            }
+        }
+        try {
+            val mark=MapLegend(listOf(pin))
+            val summit=Scene()
+            val g=GuideStamp(initial.x,initial.y,0f,1f,"1 km",40f)
+            val guide=MapLegend(emptyList(),listOf(g),path)
+            val scene=Scene(reference=path,guides=true)
+            for ((layer,s) in listOf(mark to summit, guide to scene)) {
+                val baseline=render(initial,layer,s)
+                assertTrue(baseline.count { it!=0 }>150)
+                for (i in 1..18) {
+                    val moving=initial.copy(angle=i*19.5,zoom=12.0+i*.35)
+                    assertArrayEquals(baseline,render(moving,layer,s))
+                }
+                val shift=render(initial.pan(32.0,-16.0),layer,s)
+                for(y in 175..244) for(x in 200..420) {
+                    assertEquals(baseline[y*image.width+x],shift[(y-16)*image.width+x+32])
+                }
+            }
+            assertFalse(render(initial,guide,scene.copy(guides=false)).any { it!=0 })
+            assertFalse(render(initial,guide,scene.copy(reference=path.reversed())).any { it!=0 })
+        } finally { image.recycle() }
+    }
+
+    @Test fun firstRotationHasARealParentBeforeAnOffscreenTileHasEverBeenDrawn() {
+        RuntimeEnvironment.getApplication()
+        val factory=AndroidGraphicFactory.INSTANCE
+        val step=257
+        val cover=TileBackdrop(step*step*4L*16)
+        val cache=ViewportTileCache(cover)
+        val turn=TurnCover()
+        val start=Point(1336.0*step+28.5,2202.0*step+63.25)
+        val parents=turn.around(14,start,450,862,step)
+        assertTrue(parents.size in 1..4)
+        assertTrue(turn.around(14,start,450,862,step).isEmpty())
+        assertTrue(turn.around(14,Point(start.x+4.0,start.y-2.0),450,862,step).isEmpty())
+        cover.reserve(parents)
+        val colour=0xff00ffff.toInt()
+        for (tile in parents) {
+            assertTrue(tile.zoomLevel.toInt() in 11..13)
+            val source=factory.createTileBitmap(step,false)
+            AndroidGraphicFactory.getBitmap(source).eraseColor(colour)
+            cache.put(Job(tile,false),source)
+            source.decrementRefCount()
+        }
+        // Force the normal LRU past one full viewport. No calls to
+        // getImmediately for the parents, just like a predictive job.
+        for (i in 0..20) {
+            val next=factory.createTileBitmap(step,false)
+            cache.put(Job(Tile(4500+i,127,14,step),false),next)
+            next.decrementRefCount()
+        }
+        cache.purge()
+        assertTrue(cover.usedBytes()<=step*step*4L*16)
+        val out=factory.createBitmap(step,step,true)
+        val image=AndroidGraphicFactory.getBitmap(out)
+        val canvas=factory.createCanvas()
+        canvas.setBitmap(out)
+        try {
+            for (i in 0 until 36) {
+                val angle=i*10*RAD
+                val x=(start.x+225+480*kotlin.math.cos(angle))/step
+                val y=(start.y+431+480*kotlin.math.sin(angle))/step
+                val tile=Tile(x.toInt(),y.toInt(),14,step)
+                image.eraseColor(0)
+                val zero=Point(tile.tileX*step.toDouble(),tile.tileY*step.toDouble())
+                assertFalse(cache.containsKey(Job(tile,false)))
+                assertTrue("Missing cover at $i",cover.draw(canvas,tile,zero))
+                assertEquals(colour,image.getPixel(100,100))
+            }
+            cover.tune(12L shl 20)
+            assertTrue(cover.usedBytes()<=step*step*4L*4)
+            assertTrue(turn.around(14,Point(start.x+2600.0,start.y),450,862,step).isNotEmpty())
+        } finally {
+            cache.destroy()
+            canvas.destroy()
+            out.decrementRefCount()
+            cover.clear()
+        }
+        assertEquals(0L,cover.usedBytes())
     }
 
     @Test fun zoomOutReusesAllQuadrantsWithoutMaskingNativeJobsOrRetainingOverlays() {
@@ -122,12 +249,26 @@ class MapDetailsTest {
             assertFalse(cache.containsKey(job))
             for (i in 0..3) assertEquals(colors[i],bitmap.getPixel(40+150*(i%2),40+150*(i/2)))
             for (i in 0 until size) assertNotEquals(0,bitmap.getPixel(i,128))
+            // A skip of two native levels still covers the entire odd-size tile.
+            val deep=Tile(root.tileX*4+3, root.tileY*4+1,10,size)
+            bitmap.eraseColor(0)
+            assertTrue(cover.draw(canvas,deep,Point(deep.tileX*size.toDouble(),deep.tileY*size.toDouble())))
+            assertEquals(colors[1],bitmap.getPixel(size-1,size-1))
             val fill = graphics.createTileBitmap(size,false)
             AndroidGraphicFactory.getBitmap(fill).eraseColor(-1)
             cover.retain(root,fill)
             fill.decrementRefCount()
             assertTrue(cover.draw(canvas,root,origin))
             assertEquals(-1,bitmap.getPixel(13,13))
+            cover.clear()
+            val parent=graphics.createTileBitmap(size,false)
+            AndroidGraphicFactory.getBitmap(parent).eraseColor(colors[2])
+            cover.retain(root,parent)
+            parent.decrementRefCount()
+            bitmap.eraseColor(0)
+            assertTrue(cover.draw(canvas,deep,Point(deep.tileX*size.toDouble(),deep.tileY*size.toDouble())))
+            assertEquals(colors[2],bitmap.getPixel(0,0))
+            assertEquals(colors[2],bitmap.getPixel(size-1,size-1))
             cover.clear()
             assertFalse(cover.draw(canvas,root,origin))
         } finally {
