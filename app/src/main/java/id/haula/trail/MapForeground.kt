@@ -4,7 +4,6 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Typeface
-import androidx.core.graphics.withTranslation
 import androidx.core.graphics.withSave
 import kotlin.math.*
 
@@ -114,12 +113,15 @@ internal class MapForeground(private val dp: Float) {
             }
             spanW=w; spanH=h; lastPlane=p; lastTrack=t
         }
-        val width=((if(s.profile.field.graphics.crisp)3.4f else 2.7f)+(p.zoom.toFloat()-9f).coerceIn(0f,9f)*.17f)*dp
-        routePen.color=if(s.dark) 0xee142630.toInt() else 0xf9ffffff.toInt()
+        val contrast=s.dark || s.satellite
+        val crisp=s.profile.field.graphics.crisp
+        val width=(if(crisp) 3.85f else 3.35f)*lineWeight(p.metersPerPixel(p.center)*dp,p.zoom,dp)*dp
+        routePen.isDither=crisp && (p.angle!=0.0 || p.zoom!=p.level.toDouble())
+        routePen.color=if(contrast) 0xf5061b24.toInt() else 0xf9ffffff.toInt()
         routePen.strokeWidth=width+2*dp
         c.drawPath(road,routePen)
         routePen.strokeWidth=width
-        routePen.color=if (s.dark) 0xffffa565.toInt() else 0xffdc500c.toInt()
+        routePen.color=if (contrast) 0xffffb767.toInt() else 0xffdc500c.toInt()
         routePen.pathEffect=dash
         c.drawPath(road,routePen)
         routePen.pathEffect=null
@@ -131,6 +133,7 @@ internal class MapForeground(private val dp: Float) {
         close()
     }
     private val ringDash = android.graphics.DashPathEffect(floatArrayOf(5*dp,4*dp),0f)
+    var hint:StepHint?=null
     private var lastRing = 0
     private val ringText = arrayOf("", "")
     private fun format(meters: Int) = if (meters % 1000 == 0) "${meters/1000} km" else "$meters m"
@@ -174,13 +177,13 @@ internal class MapForeground(private val dp: Float) {
     private fun position(canvas: Canvas, plane: MapPlane, cx: Float, cy: Float, s: Scene) {
         animating = false
         val raw = s.position?.takeIf { it.valid() } ?: run { target=null; origin=null; return }
-        val p = displayed(raw, s.lastKnown)
+        val p = displayed(s.visual ?: raw,s.lastKnown)
         val dx = plane.px(p).toFloat()
         val dy = plane.py(p).toFloat()
         val x = cx + dx
         val y = cy + dy
         val color = when {
-            s.lastKnown -> 0xffb76606.toInt()
+            s.lastKnown || s.suspect -> 0xffb76606.toInt()
             s.off -> 0xffcf292c.toInt()
             else -> 0xff166be2.toInt()
         }
@@ -202,15 +205,36 @@ internal class MapForeground(private val dp: Float) {
             }
             return
         }
+        val px=cx+plane.px(raw).toFloat()
+        val py=cy+plane.py(raw).toFloat()
         s.accuracy?.takeIf { it.isFinite() && it > 0 }?.let { acc ->
-            val radius = (acc / plane.metersPerPixel(p)).toFloat().coerceIn(0f, 6000f)
+            val radius = (acc / plane.metersPerPixel(raw)).toFloat().coerceIn(0f, 6000f)
             pen.color = (color and 0xffffff) or 0x26000000
-            canvas.drawCircle(x, y, radius, pen)
+            canvas.drawCircle(px, py, radius, pen)
             pen.color = (color and 0xffffff) or 0x66000000
             pen.strokeWidth = dp
             pen.style = Paint.Style.STROKE
-            canvas.drawCircle(x, y, radius, pen)
+            canvas.drawCircle(px, py, radius, pen)
             pen.style = Paint.Style.FILL
+            if(hypot(px-x,py-y)>11*dp) {
+                pen.color=-1
+                canvas.drawCircle(px,py,4*dp,pen)
+                pen.color=color
+                canvas.drawCircle(px,py,2.6f*dp,pen)
+            }
+        }
+        if(s.lastKnown && s.stepSketch) hint?.let { sketch ->
+            val ex=cx+plane.px(sketch.at).toFloat()
+            val ey=cy+plane.py(sketch.at).toFloat()
+            pen.strokeWidth=2*dp
+            pen.pathEffect=ringDash
+            pen.color=0xff8338bd.toInt()
+            pen.style=Paint.Style.STROKE
+            canvas.drawLine(cx+plane.px(sketch.anchor).toFloat(),cy+plane.py(sketch.anchor).toFloat(),ex,ey,pen)
+            canvas.drawCircle(ex,ey,(sketch.error/plane.metersPerPixel(raw)).toFloat().coerceIn(7*dp,6000f),pen)
+            pen.pathEffect=null
+            canvas.drawCircle(ex,ey,5*dp,pen)
+            pen.style=Paint.Style.FILL
         }
         if (!s.lastKnown) bearing?.let { direction ->
             canvas.withSave {
@@ -322,7 +346,7 @@ internal class MapForeground(private val dp: Float) {
             val x = cx + plane.px(point.at).toFloat()
             val y = cy + plane.py(point.at).toFloat()
             replay?.let { trail ->
-                trace(canvas, plane, trail, point, cx, cy, x, y)
+                trace(canvas, plane, trail, point, cx, cy)
             }
             val color = if (replay == null) 0xffad2952.toInt() else 0xff6437b8.toInt()
             pen.style = Paint.Style.FILL
@@ -369,42 +393,67 @@ internal class MapForeground(private val dp: Float) {
         }
     }
 
-    private val path = Path()
-    private var source: List<Geo>? = null
-    private var origin: MapPlane? = null
-    private var added = -1
-    private var endX = 0f
-    private var endY = 0f
+    private val blocks=ArrayList<Path>()
+    private val tail=Path()
+    private var source:List<Geo>?=null
+    private var origin:MapPlane?=null
+    private var added=-1
+    private var tailStart=-1
 
-    // Extend only by newly crossed vertices. Panning translates this local path.
-    private fun trace(canvas: Canvas, plane: MapPlane, trail: List<Geo>, point: RouteSample,
-                      cx: Float, cy: Float, x: Float, y: Float) {
-        val last = point.index.toInt().coerceAtMost(trail.lastIndex)
-        val old = origin
-        if (source !== trail || added > last || old == null ||
-            old.zoom != plane.zoom || old.angle != plane.angle) {
-            origin = plane
-            source = trail
-            added = -1
-            path.rewind()
+    /** The immutable prefix is reusable across zoom, rotation and reverse
+     * playback. Only the partial final block changes. Vertices at segment
+     * boundaries always start new subpaths, even at a block boundary. */
+    private fun trace(canvas:Canvas,plane:MapPlane,trail:List<Geo>,point:RouteSample,cx:Float,cy:Float) {
+        if(trail.isEmpty()) return
+        val last=point.index.toInt().coerceIn(trail.indices)
+        val old=origin
+        if(source!==trail || old==null || abs(plane.zoom-old.zoom)>3.0 ||
+            abs(plane.px(old.center))+abs(plane.py(old.center))>350000.0) {
+            origin=plane.copy(angle=0.0)
+            source=trail
+            blocks.clear()
+            tailStart=-1
         }
-        val local = origin ?: return
-        while (added < last) {
-            val p = trail[++added]
-            endX = local.px(p).toFloat()
-            endY = local.py(p).toFloat()
-            if (added == 0 || p.start) path.moveTo(endX, endY) else path.lineTo(endX, endY)
+        val local=origin ?: return
+        val block=384
+        val n=last/block
+        fun Path.append(i:Int,start:Boolean) {
+            val vertex=trail[i]
+            val x=local.px(vertex).toFloat()
+            val y=local.py(vertex).toFloat()
+            if(start || vertex.start) moveTo(x,y) else lineTo(x,y)
         }
-        val dx = cx + plane.px(local.center).toFloat()
-        val dy = cy + plane.py(local.center).toFloat()
-        canvas.withTranslation(dx, dy) {
-            pen.style = Paint.Style.STROKE
-            for (pass in 0..1) {
-                pen.color = if (pass == 0) -1 else 0xff00875e.toInt()
-                pen.strokeWidth = dp * if (pass == 0) 5.3f else 3.7f
-                canvas.drawPath(path, pen)
-                if (point.index > last && trail.getOrNull(last + 1)?.start == false)
-                    canvas.drawLine(endX, endY, x-dx, y-dy, pen)
+        while(blocks.size<n) {
+            val begin=blocks.size*block
+            blocks+=Path().apply {
+                for(i in begin..begin+block) append(i,i==begin)
+            }
+        }
+        if(tailStart!=n*block || added>last) {
+            tailStart=n*block
+            added=tailStart-1
+            tail.rewind()
+        }
+        while(added<last) {
+            added++
+            tail.append(added,added==tailStart)
+        }
+        val dx=cx+plane.px(local.center).toFloat()
+        val dy=cy+plane.py(local.center).toFloat()
+        val ratio=(plane.scale/local.scale).toFloat()
+        val partial=point.index>last && trail.getOrNull(last+1)?.start==false
+        canvas.withSave {
+            translate(dx,dy)
+            rotate(plane.angle.toFloat())
+            scale(ratio,ratio)
+            pen.style=Paint.Style.STROKE
+            for(pass in 0..1) {
+                pen.color=if(pass==0) -1 else 0xff00875e.toInt()
+                pen.strokeWidth=dp*(if(pass==0) 5.3f else 3.7f)/ratio
+                for(i in 0 until n) drawPath(blocks[i],pen)
+                drawPath(tail,pen)
+                if(partial) drawLine(local.px(trail[last]).toFloat(),local.py(trail[last]).toFloat(),
+                    local.px(point.at).toFloat(),local.py(point.at).toFloat(),pen)
             }
         }
     }

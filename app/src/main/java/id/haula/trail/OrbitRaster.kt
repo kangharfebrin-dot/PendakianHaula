@@ -3,7 +3,7 @@ package id.haula.trail
 import kotlin.math.*
 
 internal data class OrbitSize(val width:Int,val height:Int)
-internal fun orbitSize(w:Int,h:Int,preview:Boolean,small:Boolean,quality:Int=-1):OrbitSize {
+internal fun orbitSize(w:Int,h:Int,preview:Boolean,small:Boolean,quality:Int=-1,pose:OrbitCamera?=null,boost:Boolean=false):OrbitSize {
     val budget=when {
         preview && small -> 82_000
         preview && quality<0 -> 170_000
@@ -12,7 +12,11 @@ internal fun orbitSize(w:Int,h:Int,preview:Boolean,small:Boolean,quality:Int=-1)
         quality<0 -> 1_720_000
         else -> when(quality) {1->940_000;3->2_340_000;4->3_200_000;else->1_850_000}
     }
-    val factor=min(1.0,sqrt(budget.toDouble()/max(1.0,w.toDouble()*h)))
+    val total=max(1.0,w.toDouble()*h)
+    val disc=pose?.radius(min(w,h).toDouble())
+    val fill=if(disc==null) 1.0 else (PI*disc*disc/total).coerceIn(.25,1.0)
+    val useful=if(preview && !small && boost && quality!=1) 1.34 else 1.0
+    val factor=min(1.0,sqrt(budget*useful/(total*(.54+.46*fill))))
     return OrbitSize(max(1,(w*factor).toInt()),max(1,(h*factor).toInt()))
 }
 
@@ -20,11 +24,13 @@ private class OrbitSurface(atlas:EarthAtlas,pose:OrbitCamera,short:Int,wide:Int,
     val global:EarthPixels?
     private val region=arrayOfNulls<EarthPixels>(8)
     private val local=ArrayList<EarthPixels>()
+    private val coarser=ArrayList<EarthPixels?>()
+    private var fineBlend=256
     private val regionalEdge=(70.0+(pose.level-1.35).coerceIn(0.0,2.0)*70.0)
     private val regionalFade=((pose.level-.65)*365).roundToInt().coerceIn(0,256)
     private val summitFade=((pose.level-6.45)*160).roundToInt().coerceIn(0,256)
     init {
-        val half=wide*.5/pose.radius(short.toDouble())
+        val half=wide*.5/pose.radius(short.toDouble())*(if(pose.lean>0) 3.2 else 1.0)
         val lat=pose.lat
         val lon=pose.lon
         val angle=if(half>0.61) 360.0 else asin(half*1.415)/RAD
@@ -35,7 +41,7 @@ private class OrbitSurface(atlas:EarthAtlas,pose:OrbitCamera,short:Int,wide:Int,
             (lon+lonHalf>180 && t.west<lon+lonHalf-360) || (lon-lonHalf< -180 && t.east>lon-lonHalf+360)
         if(regionalFade>0) {
             val visible=atlas.region.filter(::inside)
-            val preferred=when {pose.level<1.7 && short<=450->8;pose.level<2.9->4;pose.level<4.3->2;else->1}
+            val preferred=min(orbitStep(pose.level,short,preview),when { pose.level<1.7 && short<=450->8;pose.level<2.9->4;pose.level<4.3->2;else->1 })
             val step=max(preferred,when {visible.size>4->4;visible.size>2->2;else->1})
             for (t in visible) {
                 check()
@@ -45,7 +51,15 @@ private class OrbitSurface(atlas:EarthAtlas,pose:OrbitCamera,short:Int,wide:Int,
         if(summitFade>0) {
             val tiles=atlas.areas.filter(::inside).sortedBy {distance(it.center,pose.center)}.take(10)
             val step=when {pose.level<7.6->4;pose.level<9 || tiles.size>5->2;else->1}
-            for(t in tiles) { check(); local.add(atlas.read(t,step)) }
+            if(!preview && step<4 && tiles.size<=5) {
+                val from=if(step==1) 9.0 else 7.6
+                fineBlend=(256*easeTap((pose.level-from)/.32)).roundToInt()
+            }
+            for(t in tiles) {
+                check()
+                local.add(atlas.read(t,step))
+                coarser.add(if(fineBlend<256) atlas.read(t,step*2) else null)
+            }
         }
     }
     fun pixel(lon:Double,lat:Double):Int {
@@ -65,7 +79,9 @@ private class OrbitSurface(atlas:EarthAtlas,pose:OrbitCamera,short:Int,wide:Int,
             val v=((im.tile.north-lat)*im.yScale).toFloat()
             if(v<0 || v>im.h)continue
             val d=min(min(u,im.w-u),min(v,im.h-v))
-            c=mixEarth(c,im.sample(u-.5f,v-.5f),min(summitFade,(d*4900/im.w).toInt()))
+            val native=im.sample(u-.5f,v-.5f)
+            val tone=coarser[i]?.let { mixEarth(it.at(lon,lat),native,fineBlend) } ?: native
+            c=mixEarth(c,tone,min(summitFade,(d*4900/im.w).toInt()))
         }
         return c
     }
@@ -75,7 +91,7 @@ private class OrbitSurface(atlas:EarthAtlas,pose:OrbitCamera,short:Int,wide:Int,
  * at short spans, refining at the horizon, the poles and the date line. */
 internal class OrbitRaster {
     private var rgba=IntArray(0)
-    fun pixels(atlas:EarthAtlas,camera:OrbitCamera,size:OrbitSize,fast:Boolean,check:()->Unit={}):IntArray{
+    fun pixels(atlas:EarthAtlas,camera:OrbitCamera,size:OrbitSize,fast:Boolean,sun:OrbitLight?=null,check:()->Unit={}):IntArray{
         val w=size.width
         val h=size.height
         val short=min(w,h)
@@ -121,7 +137,9 @@ internal class OrbitRaster {
                     if (glow>0){
                         val dx=(x+.5-w*.5)/r
                         val z=sqrt(max(0.0,1-fy*fy-dx*dx))
-                        val shade=1+glow*((.26+.90*z-.24*dx-.21*fy).coerceIn(.28,1.14)-1)
+                        val gain=if(sun==null) (.26+.90*z-.24*dx-.21*fy).coerceIn(.28,1.14)
+                        else (.58+.56*(dx*sun.x+fy*sun.y+z*sun.z)).coerceIn(.34,1.14)
+                    val shade=1+glow*(gain-1)
                         val air=(1-z)*(1-z)*glow
                         val red=(((c ushr 16 and 255)*shade+32*air).toInt()).coerceAtMost(255)
                         val green=(((c ushr 8 and 255)*shade+115*air).toInt()).coerceAtMost(255)

@@ -6,7 +6,7 @@ import kotlin.math.*
  * elevation grid, including its gaps. Lighting is illustrative, from NW.
  * The RGB photograph stays unchanged inside a Sentinel footprint. */
 internal fun shadeOrbit(pixels:IntArray,size:OrbitSize,pose:OrbitCamera,terrain:Terrain,
-                        images:List<EarthTile>,check:()->Unit={}):Boolean {
+                        images:List<EarthTile>,enhance:Boolean=false,sun:OrbitLight?=null,check:()->Unit={}):Boolean {
     if(pose.level<6.5 || pose.lat !in -14.0..10.0 || pose.lon !in 91.0..145.0)return false
     val w=size.width
     val h=size.height
@@ -14,13 +14,13 @@ internal fun shadeOrbit(pixels:IntArray,size:OrbitSize,pose:OrbitCamera,terrain:
     val short=min(w,h).toDouble()
     val eye=OrbitProjection(pose,short)
     val scale=pose.metres(short)
-    val reach=scale*hypot(w.toDouble(),h.toDouble())*.53/(EARTH*RAD)
+    val reach=scale*hypot(w.toDouble(),h.toDouble())*.53/(EARTH*RAD)*(if(pose.lean>0) 3.2 else 1.0)
     val left=pose.lon-reach*1.05
     val right=pose.lon+reach*1.05
     val bottom=pose.lat-reach
     val top=pose.lat+reach
     val areas=images.filter { it.overlaps(left,bottom,right,top) }
-    if(areas.any { it.west<=left && it.east>=right && it.south<=bottom && it.north>=top })return false
+    if(!enhance && areas.any { it.west<=left && it.east>=right && it.south<=bottom && it.north>=top })return false
     val step=max(2,ceil(max(20.0/scale,max(w,h)/385.0)).toInt())
     val cols=(w-1)/step+4
     val rows=(h-1)/step+4
@@ -45,6 +45,7 @@ internal fun shadeOrbit(pixels:IntArray,size:OrbitSize,pose:OrbitCamera,terrain:
                 val edge=areas[j].coverage(point)
                 amount=min(amount,(-edge*9).coerceIn(0.0,1.0).toFloat())
             }
+            if(enhance) amount=max(amount,.32f)
             if(amount<=0) continue
             val i=y*cols+x
             ratios[i]=amount*gain
@@ -56,8 +57,9 @@ internal fun shadeOrbit(pixels:IntArray,size:OrbitSize,pose:OrbitCamera,terrain:
     val shade=FloatArray(rows*cols)
     val land=FloatArray(rows*cols)
     var any=false
-    val zx=((eye.cr-eye.sr)*.5).toFloat()
-    val zy=((eye.cr+eye.sr)*.5).toFloat()
+    val zx=sun?.let { -it.x } ?: ((eye.cr-eye.sr)*.5).toFloat()
+    val zy=sun?.let { -it.y } ?: ((eye.cr+eye.sr)*.5).toFloat()
+    val up=sun?.z ?: .7071f
     val rise=(1.0/(2*spacing)).toFloat()
     for(y in 1 until rows-1) for(x in 1 until cols-1){
         val i=y*cols+x
@@ -67,8 +69,8 @@ internal fun shadeOrbit(pixels:IntArray,size:OrbitSize,pose:OrbitCamera,terrain:
         val dy=heights[i+cols]-heights[i-cols]
         if(!dx.isFinite() || !dy.isFinite())continue
         val nx=dx*rise
-        val ny=dy*rise
-        val lambert=(nx*zx+ny*zy+.7071f)/sqrt(1f+nx*nx+ny*ny)
+        val ny=dy*rise*pose.squeeze.toFloat()
+        val lambert=(nx*zx+ny*zy+up)/sqrt(1f+nx*nx+ny*ny)
         land[i]=ratios[i]*min(z/45f,1f)
         shade[i]=land[i]*(.44f+.84f*max(0f,lambert))
         any=true

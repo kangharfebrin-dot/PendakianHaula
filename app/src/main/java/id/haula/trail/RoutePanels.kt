@@ -45,13 +45,13 @@ internal fun ProfilePanel(
     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (part != null) Sub("Profil ruas • ${km(part.start.along)} – ${km(part.end.along)} dari awal")
-        val finish = part?.end ?: route.point(route.last)
-        Metrics((if (part == null) "Sisa jalur" else "Sisa ruas") to km(finish.along - sample.along),
-            "Naik tersisa" to meters((finish.up - sample.up).takeIf { chart.verticalKnown }),
-            "Lereng lokal" to percentGrade(route.slope(sample)))
+        val progress=player.position()
+        Metrics((if (player.range()==null) "Sisa jalur" else "Sisa ruas") to km(progress.remaining),
+            "Naik tersisa" to meters(progress.gainLeft),
+            "Lereng lokal" to percentGrade(progress.slope))
         fun seeStop(stop: Milestone) = pick(route.at(stop.along, stop.leg))
         RouteChart(chart, plotted, 92, player.head, part?.start?.along ?: 0.0, markers,
-            ::seeStop, ::select)
+            ::seeStop, player, ::select)
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val separate = maxWidth < 352.dp
             Column {
@@ -114,12 +114,11 @@ internal fun ProfilePanel(
             Link("Batalkan pilihan ruas", click = clear)
         }
         Line()
-        val around = route.around(sample)
-        val dir = if (around.length >= 1) num(bearing(around.start.at,around.end.at),0) + "°" else "—"
+        val dir = progress.direction?.let { num(it,0)+"°" } ?: "—"
         Cap("Segmen ${sample.segment+1} dari ${route.segments}")
         Txt(coords(p), 15, ink, bold)
         DensityNote(p)
-        Metrics("Arah jalur" to dir, "Sudah naik" to meters(sample.up.takeIf { route.verticalKnown }), "Sudah turun" to meters(sample.down.takeIf { route.verticalKnown }))
+        Metrics("Arah jalur" to dir, "Sudah naik" to meters(progress.climbed), "Sudah turun" to meters(progress.descended))
         if (p.time > 0) Sub("Waktu titik • " + dateText(p.time, "d MMM yyyy • HH:mm:ss") + " (jam HP)")
         Sub("Ketuk garis di peta untuk memilih posisi. Lereng dihitung hingga 30 m di tiap sisi. Angka di antara titik GPX adalah perkiraan.")
         if (route.segments > 1) Note("GPX terputus. Jarak dan waktu di celah tidak dihitung.", true)
@@ -235,7 +234,7 @@ internal fun SectionsPanel(
 
 @Composable
 internal fun StopsPanel(route: RouteIndex, stops: List<Milestone>, sample: RouteSample, recorded: Boolean,
-    bend: (RouteSample) -> Unit, focus: (Milestone?) -> Unit) {
+    bend: (RouteSample) -> Unit, reverse:Boolean=false, focus: (Milestone?) -> Unit) {
     val v = hub
     val db = repo
     val personal = lib.pins
@@ -252,11 +251,11 @@ internal fun StopsPanel(route: RouteIndex, stops: List<Milestone>, sample: Route
         }
     }
     val all = if (source == 0) stops else local
-    val visible = remember(all,ahead,sample,source,type) {
+    val visible = remember(all,ahead,sample,source,type,reverse) {
         all.orEmpty().filter {
-            (!ahead || (it.along + .01 >= sample.along && it.leg == sample.segment)) &&
+            (!ahead || (it.leg==sample.segment && (if(reverse) it.along<=sample.along+.01 else it.along+.01>=sample.along))) &&
                 (source != 1 || type == 0 || it.pin.type == types[type])
-        }
+        }.let { if(reverse) it.asReversed() else it }
     }
     Column(verticalArrangement = tight) {
         Choices(listOf(if (recorded) "Rekaman" else "GPX", "Peta", "Pribadi", "Belokan"),source) {
@@ -267,7 +266,7 @@ internal fun StopsPanel(route: RouteIndex, stops: List<Milestone>, sample: Route
         if (source == 3) {
             val bends by rememberBends(route)
             val list = bends?.let { data ->
-                if (ahead) data.filter { it.point.segment == sample.segment && it.point.along >= sample.along-.01 } else data
+                (if (ahead) data.filter { it.point.segment == sample.segment && (if(reverse) it.point.along<=sample.along+.01 else it.point.along>=sample.along-.01) } else data).let { if(reverse) it.asReversed() else it }
             }
             LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
                 item {
@@ -279,7 +278,7 @@ internal fun StopsPanel(route: RouteIndex, stops: List<Milestone>, sample: Route
                 else items(list) { corner ->
                     val p = corner.point
                     val info = "Segmen ${p.segment+1}  •  " + meters(p.at.ele)
-                    Item(corner.label + " " + num(abs(corner.angle),0) + "°",info,
+                    Item((if(reverse) corner.copy(angle=-corner.angle).label else corner.label) + " " + num(abs(corner.angle),0) + "°",info,
                         I.Route, trailDistance(p.along),Modifier.background(if (p.index == sample.index) soft else card,small)) {
                         bend(p)
                     }
@@ -303,7 +302,7 @@ internal fun StopsPanel(route: RouteIndex, stops: List<Milestone>, sample: Route
                 items(visible) { s ->
                     val on = s.pin.id == chosen && s.leg == sample.segment && abs(sample.along-s.along) < .1
                     val delta = if (s.leg == sample.segment) {
-                        val d = s.along - sample.along
+                        val d = if(reverse) sample.along-s.along else s.along - sample.along
                         if (abs(d) < 1.0) "Di titik terpilih" else trailDistance(abs(d)) +
                             if (d < 0) " di belakang" else " di depan"
                     } else "Segmen ${s.leg+1} dari ${route.segments}"

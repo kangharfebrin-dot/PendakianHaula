@@ -22,6 +22,22 @@ import java.io.OutputStream
 import kotlin.math.*
 import kotlinx.coroutines.*
 
+/** Keep the original eight columns and full precision. Signed numeric values,
+ * especially latitudes south of the equator, must round-trip as numbers.
+ * Text still goes through the same spreadsheet safety rules as gear export. */
+internal fun writeGpsCsv(rows:List<Sample>,stream:OutputStream) {
+    val w=stream.bufferedWriter()
+    w.appendLine("UTC,Latitude,Longitude,Raw altitude,Accuracy,Speed,Rejected,Segment")
+    for(r in rows) {
+        val values=listOf(java.time.Instant.ofEpochMilli(r.time),r.lat,r.lon,r.rawAltitude ?: "",
+            r.accuracy,r.speed ?: "",r.reason,r.start)
+        w.appendLine(values.joinToString(",") { cell ->
+            if(cell is Double && cell.isFinite()) "\"$cell\"" else csv(cell)
+        })
+    }
+    w.flush()
+}
+
 @Composable
 fun HistoryCard(h: Hike) {
     val v = hub
@@ -168,6 +184,17 @@ fun Report(id: String) {
                 "Kecepatan" to
                     (if (h.moving > 0) num(h.length * 3600 / h.moving, 1) + " km/j" else "—"),
             )
+            if(h.length>0 && h.end>h.started) {
+                var expanded by rememberSaveable(h.id) { mutableStateOf(false) }
+                Link(if(expanded) "Tutup rincian waktu" else "Rincian waktu dan laju") { expanded=!expanded }
+                if(expanded) {
+                    fun average(ms:Long)=if(ms>0L) num(h.length*3600.0/ms,1)+" km/j" else "—"
+                    Metrics("Saat bergerak" to average(h.moving),"Saat aktif" to average(h.activeTime),
+                        "Sejak mulai" to average(h.end-h.started))
+                    Sub("Jarak dibagi waktu yang dipilih. Waktu aktif mengikuti pencatat. Waktu bergerak dihitung dari pasangan titik satu segmen dengan laju di atas 0,28 m/s.")
+                    Sub("Jeda / celah adalah total dikurangi waktu bergerak. Angkanya juga mencakup gerak lambat dan waktu tanpa titik, sehingga belum tentu semuanya waktu istirahat.")
+                }
+            }
             Metrics("Naik" to meters(h.up), "Turun" to meters(h.down), "Tertinggi" to meters(h.top))
             if (h.plannedMeters > 0)
                 Sub("Rencana ${km(h.plannedMeters)} • Selisih ${km(h.length-h.plannedMeters)}")
@@ -239,31 +266,17 @@ fun Report(id: String) {
             Action("Simpan kartu perjalanan PNG", I.Image, alt = true) {
                 v.export(h.name + ".png") { drawSummary(h, pts, it) }
             }
-            Action("Ekspor data GPS mentah CSV", I.Description, alt = true) {
-                val rows = samples.orEmpty()
-                v.export(h.name + "-GPS.csv") { stream ->
-                    val w = stream.bufferedWriter()
-                    w.appendLine(
-                        "UTC,Latitude,Longitude,Raw altitude,Accuracy,Speed,Rejected,Segment"
-                    )
-                    rows.forEach { r ->
-                        w.appendLine(
-                            listOf(
-                                    java.time.Instant.ofEpochMilli(r.time),
-                                    r.lat,
-                                    r.lon,
-                                    r.rawAltitude ?: "",
-                                    r.accuracy,
-                                    r.speed ?: "",
-                                    r.reason,
-                                    r.start,
-                                )
-                                .joinToString(",") { csv(it) }
-                        )
-                    }
-                    w.flush()
-                }
+        }
+        val rows=samples
+        if (!rows.isNullOrEmpty()) {
+            if(pts.isEmpty() && pins.isEmpty()) {
+                Section("Ekspor lokal")
+                Sub("Semua bacaan tersaring. CSV memuat alasan untuk tiap bacaan. Tidak ada jalur GPX yang bisa disimpan.")
             }
+            Action("Ekspor data GPS mentah CSV", I.Description, alt = true) {
+                v.export(h.name + "-GPS.csv") { stream -> writeGpsCsv(rows,stream) }
+            }
+            Sub("CSV berisi koordinat dan waktu asli, termasuk bacaan yang disaring.")
         }
         Link("Hapus rekaman", bad) {
             v.ask(

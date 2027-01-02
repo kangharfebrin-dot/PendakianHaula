@@ -24,6 +24,38 @@ internal class TileBackdrop(private val budget: Long = minOf(20L shl 20, Runtime
         margin=if (limit>=budget && tiles.size in 1..4 &&
             tiles.sumOf(::weight)<=budget/3) tiles else emptyList()
     }
+    // Keep the most recent wide native coverage while zooming in. The
+    // foreground can return to it before the worker completes the reverse
+    // zoom, even when the user disabled speculative tile requests.
+    private var baseLevel=-1
+    private var baseX=0.0
+    private var baseY=0.0
+    private var baseRadius=0.0
+    @Synchronized fun rememberArea(z:Int,origin:Point,w:Int,h:Int,size:Int) {
+        if(z !in 7..19 || w<=0 || h<=0 || size<=0) return
+        val world=(1 shl z).toDouble()*size
+        val x=(origin.x+w*.5)/world
+        val y=(origin.y+h*.5)/world
+        if(z in baseLevel+1..baseLevel+3 &&
+            maxOf(kotlin.math.abs(x-baseX),kotlin.math.abs(y-baseY))<baseRadius*.68) return
+        baseLevel=z; baseX=x; baseY=y
+        baseRadius=(maxOf(w,h)*.55 + size*.5)/world
+    }
+    private fun kept(tile:Tile):Boolean {
+        if(baseLevel!=tile.zoomLevel.toInt()) return false
+        val scale=(1 shl baseLevel).toDouble()
+        val radius=if(limit==budget) baseRadius else {
+            // Do not discard all coarse coverage at once when trimming the
+            // cache. A bounded centre still fits beside the visible tiles.
+            val span=kotlin.math.sqrt(limit*.58/weight(tile))
+            minOf(baseRadius, kotlin.math.floor(span)*.499/scale)
+        }
+        return maxOf(kotlin.math.abs((tile.tileX+.5)/scale-baseX),
+            kotlin.math.abs((tile.tileY+.5)/scale-baseY))<=radius
+    }
+    private var active=-1
+    @Synchronized fun focus(level:Int) { active=level }
+    @Synchronized fun contains(tile:Tile)=recent.containsKey(tile)
     private var bytes = 0L
     private var limit = budget
     @Synchronized
@@ -56,9 +88,24 @@ internal class TileBackdrop(private val budget: Long = minOf(20L shl 20, Runtime
 
     private fun trim() {
         while (bytes > limit) {
-            val items=recent.entries.iterator()
-            var entry=items.next()
-            while (entry.key in margin && items.hasNext()) entry=items.next()
+            // Keep the nearest coarser and finer levels warm without growing
+            // the byte limit. Distant levels yield before visible neighbours.
+            var entry=recent.entries.first()
+            var worst=-1
+            for(candidate in recent.entries) {
+                val z=candidate.key.zoomLevel.toInt()
+                val distance=if(active<0) 0 else kotlin.math.abs(z-active)
+                val score=when {
+                    candidate.key in margin -> 0
+                    kept(candidate.key) -> 1
+                distance>1 -> 6
+                    distance==1 && levelCount[z]>maxOf(2,limit/weight(candidate.key)/5) -> 5
+                    distance==0 -> 4
+                    else -> 2
+                }
+                if(score>worst) { entry=candidate; worst=score }
+                if(score==6) break
+            }
             bytes -= weight(entry.key)
             levelCount[entry.key.zoomLevel.toInt()]--
             recent.remove(entry.key)?.decrementRefCount()
@@ -70,6 +117,8 @@ internal class TileBackdrop(private val budget: Long = minOf(20L shl 20, Runtime
         recent.values.forEach { it.decrementRefCount() }
         recent.clear()
         margin=emptyList()
+        active=-1
+        baseLevel=-1
         levelCount.fill(0)
         bytes = 0
     }
@@ -82,19 +131,19 @@ internal class TileBackdrop(private val budget: Long = minOf(20L shl 20, Runtime
 
     // Hold a reference for the draw, not a lock on the cache.
     private fun patch(canvas: Canvas, tile: Tile, x: Int, y: Int, w: Int, h: Int,
-                      u: Int = 0, v: Int = 0, size: Int = tile.tileSize, height: Int = size): Boolean {
+                      u: Int = 0, v: Int = 0, size: Int = tile.tileSize, height: Int = size,alpha:Float=1f): Boolean {
         val image = acquire(tile) ?: return false
         try {
-            canvas.drawBitmap(image, u, v, u + size, v + height, x, y, x + w, y + h, 1f)
+            canvas.drawBitmap(image, u, v, u + size, v + height, x, y, x + w, y + h, alpha)
         } finally { image.decrementRefCount() }
         return true
     }
 
-    fun draw(canvas: Canvas, tile: Tile, origin: Point): Boolean {
+    fun draw(canvas: Canvas, tile: Tile, origin: Point, fade:Float=0f,terrain:Relief?=null): Boolean {
         val s = tile.tileSize
         val x = (tile.tileX * s.toDouble() - origin.x).roundToInt()
         val y = (tile.tileY * s.toDouble() - origin.y).roundToInt()
-        if (patch(canvas, tile, x, y, s, s)) return true
+        if (fade<=0f && patch(canvas, tile, x, y, s, s)) return true
         val z = tile.zoomLevel.toInt()
         var covered = false
         // Reuse a coarser view on re-entry. Mapsforge already handles the
@@ -112,12 +161,17 @@ internal class TileBackdrop(private val budget: Long = minOf(20L shl 20, Runtime
             val startX=u*s/step
             val startY=v*s/step
             if (patch(canvas,ancestor,x,y,s,s,startX,startY,
-                    (u+1)*s/step-startX,(v+1)*s/step-startY)) {
+                    (u+1)*s/step-startX,(v+1)*s/step-startY,if(fade>0f) fade else 1f)) {
                 covered=true
                 break
             }
             parent=ancestor.parent
         }
+        if(fade>0f) return covered
+        // A diagonal pan can uncover a tile before any base tile at that
+        // position was published. Only the screen pass may paint a ready
+        // terrain underlay. Children and native tiles take precedence.
+        if(!covered && terrain!=null) covered=terrain.edge(canvas,tile,x,y)
         // During zoom-out, retain all available quadrants at the previous
         // native resolution. Odd tile sizes must not leave a one-pixel seam.
         val deep=available(z+2)

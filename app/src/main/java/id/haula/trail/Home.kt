@@ -275,7 +275,7 @@ fun PeaksPage() {
                             p.name,
                             p.region + if (p.access != "") " • " + p.access else "",
                             if (p.key in data.profile.saved) I.Bookmark else I.Landscape,
-                            meters(p.at.ele),
+                            meters(p.referenceHeight ?: p.at.ele),
                         ) {
                             v.push(Screen.PEAK, p.key)
                         }
@@ -312,7 +312,11 @@ fun PeakPage(key: String) {
             }
         }
         Panel {
-            Metrics((if (p.at.ele == null) "Est. medan" else "Elevasi peta") to meters(height), "Koordinat" to coords(p.at))
+            if(p.referenceHeight!=null) {
+                Metrics("Rujukan puncak" to meters(p.referenceHeight),"Est. medan" to meters(height))
+                Sub("Koordinat peta • "+coords(p.at))
+                Sub("Ketinggian rujukan berlaku di puncak. Estimasi medan merata-ratakan area sekitar dan bisa berbeda dari GPS.")
+            } else Metrics((if (p.at.ele == null) "Est. medan" else "Elevasi peta") to meters(height), "Koordinat" to coords(p.at))
             if (p.access != "") Item("Referensi jalur", p.access, I.Route)
             if (p.notes != "") Sub(p.notes)
         }

@@ -14,7 +14,7 @@ val packCatalogue by tasks.registering(Exec::class) {
     val tool = rootProject.file("scripts/catalog.mjs")
     val source = file("src/main/assets")
     val dest = layout.buildDirectory.dir("generated/haulaCatalogue/assets")
-    inputs.files(tool, source.resolve("peaks.tsv"), source.resolve("spots.tsv"))
+    inputs.files(tool, rootProject.file("scripts/overview.mjs"), source.resolve("overview.dat"), source.resolve("peaks.tsv"), source.resolve("spots.tsv"))
     outputs.dir(dest)
     commandLine("node",tool.absolutePath,source.absolutePath,dest.get().asFile.absolutePath)
 }
@@ -44,8 +44,8 @@ android {
         applicationId = "id.haula.trail"
         minSdk = 28
         targetSdk = 36
-        versionCode = 16
-        versionName = "4.2.0"
+        versionCode = 17
+        versionName = "4.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
     }

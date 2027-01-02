@@ -6,10 +6,13 @@ import {join} from "node:path"
 import {strict as assert} from "node:assert"
 import {deflateRawSync} from "node:zlib"
 
+import {overview} from './overview.mjs'
+
 const [src,out,check]=process.argv.slice(2)
 assert(src && out)
 if (!check) mkdirSync(out,{recursive:true})
 assert.notEqual(realpathSync(src),realpathSync(out),'Keep the generated catalogue separate from the sources')
+overview(src,out,check)
 for (const [name,c,start] of [['peaks.tsv',7,2],['spots.tsv',4,1]]) {
     const b=readFileSync(join(src,name))
     const source=b.toString('utf8')

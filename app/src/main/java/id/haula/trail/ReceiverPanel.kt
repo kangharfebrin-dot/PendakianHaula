@@ -22,6 +22,7 @@ internal fun ReceiverPanel(test: ReceiverCheck, signal: PositionSearch) {
     Metrics("Android" to test.total.toString(),"Valid" to test.good.toString(),
         "Posisi pertama" to (if (test.first<0) "—" else num(test.first/1000.0,1)+" dtk"))
     Sub("Lama atau berulang ${test.late} • akurasi >48 m ${test.weak} • tak valid ${test.invalid}. Uji ini tidak merekam perjalanan.")
+    SignalHistory(signal,time)
     Link("Simpan ringkasan tanpa koordinat") {
         val text = test.report(SystemClock.elapsedRealtime(),signal.sky?.total,signal.sky?.used,signal.firstFixMs)
         v.export("Uji-GPS.txt") { it.write(text.toByteArray()) }
@@ -95,7 +96,14 @@ internal fun CalibrationHistory(profile: Profile) {
     val v = hub
     val entries = testSurroundings.indices.mapNotNull { i -> profile.fieldChecks[i]?.let { i to it } }
     if (entries.isEmpty() && profile.cameraFloor == 0) return
+    val baseline=profile.fieldChecks[0]
     for ((i,result) in entries) {
+        if (i!=0 && baseline!=null) {
+            val delta=result.secondsWithFix-baseline.secondsWithFix
+            val diff=if (result.medianAccuracy!=null && baseline.medianAccuracy!=null)
+                " • galat yang dilaporkan "+num(result.medianAccuracy-baseline.medianAccuracy,1)+" m" else ""
+            Sub(testSurroundings[i]+" dibanding tempat terbuka • "+(if(delta>0) "+" else "")+delta+" dtk posisi valid"+diff)
+        }
         Txt(testSurroundings[i]+" • "+dateText(result.date,"dd MMM HH:mm"),14,ink,bold)
         Sub(result.summary())
         val floor = result.cameraFloor

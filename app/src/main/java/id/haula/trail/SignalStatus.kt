@@ -6,19 +6,25 @@ import androidx.compose.runtime.*
 import kotlinx.coroutines.delay
 
 /** Transient receiver diagnostics. These contain no coordinates and are never persisted. */
-internal data class Satellite(val constellation: Int, val svid: Int, val used: Boolean)
+internal data class Satellite(val constellation: Int, val svid: Int, val used: Boolean,
+    val cn: Float = Float.NaN,val az: Float = Float.NaN,val elevation: Float = Float.NaN)
 internal data class SatelliteGroup(val system: String, val visible: Int, val used: Int)
-internal data class SkyReport(val groups: List<SatelliteGroup>) {
+internal data class SkyReport(val groups: List<SatelliteGroup>,val satellites:List<Satellite> = emptyList()) {
+    val strengths=satellites.mapNotNull { it.cn.takeIf { n-> n>0f && n.isFinite() } }.sorted()
+    val median:Float?=if(strengths.isEmpty()) null else
+        (strengths[(strengths.size-1)/2]+strengths[strengths.size/2])*.5f
+    val strong=strengths.count { it>=32f }
     val total = groups.sumOf { it.visible }
     val used = groups.sumOf { it.used }
 }
 
 internal fun GnssStatus.distinctSky()=skyReport(List(satelliteCount) { i->
-    Satellite(getConstellationType(i),getSvid(i),usedInFix(i))
+    Satellite(getConstellationType(i),getSvid(i),usedInFix(i),getCn0DbHz(i),getAzimuthDegrees(i),getElevationDegrees(i))
 })
 
 internal fun skyReport(signals: List<Satellite>): SkyReport {
     // One satellite can be reported on multiple carrier frequencies.
+    val unique=ArrayList<Satellite>()
     val groups = signals.groupBy { it.constellation }.map { (system, rows) ->
         val name = when (system) {
             GnssStatus.CONSTELLATION_GPS -> "GPS"
@@ -31,9 +37,13 @@ internal fun skyReport(signals: List<Satellite>): SkyReport {
             else -> "Lainnya"
         }
         val satellites = rows.groupBy { it.svid }
+        for (bands in satellites.values) {
+            val best=bands.maxBy { if(it.cn.isFinite()) it.cn else -1f }
+            unique+=best.copy(used=bands.any { it.used })
+        }
         SatelliteGroup(name, satellites.size, satellites.values.count { bands -> bands.any { it.used } })
     }
-    return SkyReport(groups.sortedWith(compareByDescending<SatelliteGroup> { it.used }.thenBy { it.system }))
+    return SkyReport(groups.sortedWith(compareByDescending<SatelliteGroup> { it.used }.thenBy { it.system }),unique)
 }
 
 /** Keep the last point as stale context, never as live directions. */

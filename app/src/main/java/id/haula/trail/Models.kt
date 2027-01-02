@@ -76,6 +76,10 @@ data class Peak(
     val notes: String = "",
 ) {
     val key = "${at.lat},${at.lon}"
+    // The catalogue key stays unchanged so plans and bookmarks still resolve.
+    // A published summit height is independent of the DEM and the live altimeter.
+    internal val referenceHeight:Double? get() =
+        if(name=="Gunung Andong" && at.lat == -7.388670 && at.lon == 110.371554) 1726.0 else null
     private val query = "$name $region $access $notes".lowercase()
     fun matches(search: String) = search.isEmpty() || query.contains(search, ignoreCase = true)
 }

@@ -25,7 +25,7 @@ private class ReceptionBin {
         total++
         if (!s.accuracy.isFinite() || s.accuracy <= 0) return
         accuracy.add(s.accuracy)
-        if ((s.reason.isEmpty() || s.reason == "Diam") && s.accuracy <= 48) usable++
+        if (usableObservation(s.reason) && s.accuracy <= 48) usable++
     }
     fun result(name: String): ReceptionRow {
         accuracy.sort()
@@ -44,6 +44,7 @@ internal fun receptionProfile(samples: List<Sample>, changes: List<SkyChange>): 
         val speed = s.speed
         val group = when {
             s.reason == "Diam" -> 0
+            s.reason == SMALL_MOVE -> 1
             speed == null || !speed.isFinite() || speed < 0 -> 2
             speed < .35 -> 0
             speed <= 2.5 -> 1

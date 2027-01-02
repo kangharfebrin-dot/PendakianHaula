@@ -23,6 +23,9 @@ internal data class PositionSearch(
     val sky: SkyReport? = null,
     val enabled: Boolean = false,
     val firstFixMs: Int? = null,
+    // A cached position can centre the map immediately. It must never
+    // seed motion estimates before the first live receiver callback.
+    val liveSample:Boolean=false,
 ) {
     val satellites: String get() = sky?.let { "${it.used}/${it.total} satelit dipakai" }.orEmpty()
     val message: String get() = when {
@@ -56,6 +59,7 @@ internal fun watchPosition(active: Boolean, test: ReceiverCheck? = null, mapOnly
     val ctx = LocalContext.current
     val owner = LocalLifecycleOwner.current
     var reading by remember(active) { mutableStateOf<Location?>(null) }
+    var liveNanos by remember(active) { mutableLongStateOf(-1L) }
     var previous by remember(active) { mutableStateOf<Location?>(null) }
     var sky by remember(active) { mutableStateOf<SkyReport?>(null) }
     var lastReport by remember(active) { mutableLongStateOf(0) }
@@ -115,6 +119,7 @@ internal fun watchPosition(active: Boolean, test: ReceiverCheck? = null, mapOnly
                 if (location.elapsedRealtimeNanos <= (reading?.elapsedRealtimeNanos ?: 0L)) return
                 if (location.elapsedRealtimeNanos > (previous?.elapsedRealtimeNanos ?: 0L)) previous = location
                 if (location.provider == LocationManager.GPS_PROVIDER && freshSatelliteFix(location.age(clock),location.accuracy)) {
+                    liveNanos=location.elapsedRealtimeNanos
                     reading = location
                     if (mapOnly) previous = location
                 }
@@ -142,6 +147,7 @@ internal fun watchPosition(active: Boolean, test: ReceiverCheck? = null, mapOnly
             }
             enabled = false
             reading = null
+            liveNanos=-1L
             previous = null
             clearSky()
         }
@@ -185,5 +191,6 @@ internal fun watchPosition(active: Boolean, test: ReceiverCheck? = null, mapOnly
     val old = previous?.takeIf { fresh == null &&
         (if (mapOnly) it.mapPreview(clock) else enabled && it.usable(clock)) }
     val report = sky.takeIf { enabled && clock - lastReport in -1000L..10000L }
-    return PositionSearch(fresh, old, ((fresh ?: old)?.age(clock) ?: 0L)/1000, report, enabled, firstFix)
+    return PositionSearch(fresh, old, ((fresh ?: old)?.age(clock) ?: 0L)/1000, report, enabled, firstFix,
+        fresh!=null && fresh.elapsedRealtimeNanos==liveNanos)
 }

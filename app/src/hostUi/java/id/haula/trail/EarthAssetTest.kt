@@ -178,7 +178,7 @@ class EarthAssetTest {
             assertTrue(kotlin.math.abs(size.height-edge)<=1)
             val samples=LongArray(100)
             val single=LongArray(100)
-            val compare=edge>=720
+            // All split sizes must preserve the same surface and overlay.
             val centre=mutableSetOf<Int>()
             var peak=0L
             for (i in -16 until samples.size) {
@@ -188,18 +188,16 @@ class EarthAssetTest {
                 val marker=index.marker(point,null)
                 val refInk=android.graphics.Picture()
                 val started=System.nanoTime()
-                val reference=if(compare) scene.render(pose,1f,size,landscape=true,flight=marker,
-                    drape=drape,overlay=refInk,hd=true,uiScale=3f*size.width/1220f) else null
-                if (compare && i>=0) single[i]=System.nanoTime()-started
+                val reference=scene.render(pose,1f,size,landscape=true,flight=marker,
+                    drape=drape,overlay=refInk,hd=true,uiScale=3f*size.width/1220f)
+                if (i>=0) single[i]=System.nanoTime()-started
                 val whenReady=System.nanoTime()
                 val ink=android.graphics.Picture()
                 val image=scene.render(pose,1f,size,landscape=true,flight=marker,
                     drape=drape,overlay=ink,hd=true,uiScale=3f*size.width/1220f,parallel=true)
                 if (i>=0) samples[i]=System.nanoTime()-whenReady
-                if (reference!=null) {
-                    assertTrue("Surface mismatch at $edge px frame $i",reference.sameAs(image))
-                    reference.recycle()
-                }
+                assertTrue("Surface mismatch at $edge px frame $i",reference.sameAs(image))
+                reference.recycle()
                 peak=maxOf(peak,heap.totalMemory()-heap.freeMemory())
                 assertEquals(size.width,ink.width)
                 assertEquals(size.height,ink.height)
@@ -211,12 +209,10 @@ class EarthAssetTest {
                 if (i>=0 && i%20==0) {
                     val layer=android.graphics.Bitmap.createBitmap(size.width,size.height,android.graphics.Bitmap.Config.ARGB_8888)
                     android.graphics.Canvas(layer).drawPicture(ink)
-                    if (reference!=null) {
-                        val expected=android.graphics.Bitmap.createBitmap(size.width,size.height,android.graphics.Bitmap.Config.ARGB_8888)
-                        android.graphics.Canvas(expected).drawPicture(refInk)
-                        assertTrue("Tour overlay changed at $edge px frame $i",expected.sameAs(layer))
-                        expected.recycle()
-                    }
+                    val expected=android.graphics.Bitmap.createBitmap(size.width,size.height,android.graphics.Bitmap.Config.ARGB_8888)
+                    android.graphics.Canvas(expected).drawPicture(refInk)
+                    assertTrue("Tour overlay changed at $edge px frame $i",expected.sameAs(layer))
+                    expected.recycle()
                     var hits=0
                     for (u in x-15..x+15) for (v in y-15..y+15)
                         if (layer.getPixel(u,v)==0xff6130ba.toInt()) hits++
@@ -228,10 +224,10 @@ class EarthAssetTest {
             assertTrue(centre.size>10)
             samples.sort()
             single.sort()
-            if(compare) println("Atlas serial CPU ${size.width}x${size.height} n=100 median ${single[49]/1e6} ms P95 ${single[94]/1e6} ms P99 ${single[98]/1e6} ms")
+            println("Atlas serial CPU ${size.width}x${size.height} n=100 median ${single[49]/1e6} ms P95 ${single[94]/1e6} ms P99 ${single[98]/1e6} ms")
             println("Atlas tour CPU ${size.width}x${size.height} n=100 median ${samples[49]/1e6} ms P95 ${samples[94]/1e6} ms P99 ${samples[98]/1e6} ms JVM peak ${peak shr 20} MiB")
         }
-        // Cancel during the two disjoint spans. The exact next image must be
+        // Cancel during the disjoint spans. The exact next image must be
         // complete even if the auxiliary worker was in the middle of a row.
         val sharp=TerrainRaster(1001,821)
         val near=TerrainPose(138f,32f,4.5f)

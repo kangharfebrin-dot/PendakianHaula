@@ -1,4 +1,21 @@
-# Haula 4.2.0 • kode 16
+# Haula 4.3.0 • kode 17
+
+[Catatan rilis](docs/tracking/haula-4.3.0.md) · [Daftar 105 butir](docs/tracking/status-4.3.0.md) · [Verifikasi](VERIFIKASI.md) · [Panduan](PANDUAN.md)
+
+- Peta mendahulukan area terlihat, memakai ulang geometri saat zoom dan menjaga label ketinggian tetap tegak. Kursor lokasi, kamera dan jejak tersimpan bekerja terpisah.
+- Perekam membedakan fase awal, gerak kecil, koordinat yang berulang saat ada bukti gerak dan sela sinyal. Laporan membandingkan grafik laju, sela pengukuran dan jarak ke setapak terdekat.
+- Tur GPX membawa kursor dan status pemutaran saat berganti tampilan. Tersedia pengulangan A–B, mundur, favorit dan laju adaptif. Globe dan medan memakai kembali data geografis yang sama.
+- Periksa titik dan penampang melintang di Medan 3D, bandingkan permukaan atau ubah sudut kamera. Tombol, kontras, transparansi dan angka dasbor dapat diatur di HP.
+
+Satu APK bertanda tangan berukuran **99.681.807 byte** atau **99,681807 MB** desimal. Ukuran 4.2.0 adalah 99.718.671 byte. Selisih −36.864 byte. Tersisa **318.193 byte** sebelum batas 100 MB desimal.
+
+382 dari 382 pengujian komputer lulus dalam 56 kelompok. Seluruh 302 pengujian 4.2.0 lulus kembali, ditambah 80 pengujian baru. Tidak ada pengujian yang dilewati. Android Lint melaporkan 0 kesalahan dan 24 peringatan.
+
+Belum ada pemasangan atau uji fisik 4.3.0 pada Motorola. Keakuratan GPS di vegetasi rapat, jalur pulang yang bertumpuk, kemampuan sensor, kinerja GPU, waktu bingkai layar, suhu, daya dan pemulihan ketika layar terkunci tetap perlu diuji pada perangkat. Riwayat lama tidak diubah. Peningkatan versi pada HP yang berisi riwayat pribadi belum divalidasi.
+
+---
+
+## Arsip Haula 4.2.0 • kode 16
 
 [Perubahan dan ukuran](docs/tracking/haula-4.2.0.md) · [82 butir](docs/tracking/status-4.2.0.md) · [Verifikasi](VERIFIKASI.md) · [Petunjuk pemakaian](PANDUAN.md)
 

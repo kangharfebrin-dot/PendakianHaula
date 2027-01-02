@@ -21,6 +21,47 @@ class SurveyTest {
         way(east(150.0),east(189.0),OsmTag("highway","track"),OsmTag("access","private"))
     }
 
+    @Test fun trace43MeasuresPerpendicularGapsAndSeparatesUnknownCoverage() {
+        val path=result()
+        val at=east(30.0)
+        val sequence=listOf(at,projectPoint(at,0.0,10.0)!!,projectPoint(at,0.0,40.0)!!,
+            projectPoint(at,0.0,86.0)!!,Geo(Double.NaN,0.0))
+        val saved=sequence.map { it.copy() }
+        val report=compareTrace(sequence,{path})
+        assertEquals(5,report.total)
+        assertEquals(3,report.checked)
+        assertEquals(1,report.outside)
+        assertEquals(1,report.skipped)
+        assertEquals(1,report.over25)
+        assertEquals(10.0,report.median!!,.02)
+        assertEquals(40.0,report.farthestGap!!,.02)
+        assertEquals(sequence[2],report.farthest)
+        assertEquals(saved,sequence)
+        assertEquals(1,compareTrace(listOf(at),{null}).skipped)
+        val missing=compareTrace(listOf(at),{MapReadResult()})
+        assertEquals(1,missing.outside)
+        assertNull(missing.median)
+        assertNull(missing.farthest)
+        assertNull(compareTrace(emptyList(),{error("Unexpected map read")}).farthestGap)
+    }
+
+    @Test fun trace43SamplesBothEndsAndCancelsBeforeOpeningAnotherTile() {
+        val path=result()
+        val end=projectPoint(east(30.0),0.0,55.0)!!
+        val sequence=List(5002) { if(it==5001) end else base }
+        var calls=0
+        val report=compareTrace(sequence,{calls++;path})
+        assertEquals(2400,report.checked)
+        assertEquals(5002,report.total)
+        assertEquals(1,report.over25)
+        assertEquals(end,report.farthest)
+        assertTrue(calls in 1..6)
+        val cancelled=runCatching {
+            compareTrace(sequence,{error("Cannot read when cancelled")},{throw java.util.concurrent.CancellationException()})
+        }
+        assertTrue(cancelled.exceptionOrNull() is java.util.concurrent.CancellationException)
+    }
+
     @Test fun auditDoesNotMultiplyAdjacentTileHitsOrDoubleCountDistance() {
         val line=listOf(base,east(240.0))
         val audit=survey(line,{result()})

@@ -1,4 +1,10 @@
-# Pelacakan pendakian di Haula 4.2.0
+# Pelacakan pendakian di Haula 4.3.0
+
+[105 penyempurnaan](docs/tracking/status-4.3.0.md) · [Hasil rilis](docs/tracking/haula-4.3.0.md) · [Panduan](PANDUAN.md)
+
+Prioritas pengujian berikutnya di perangkat adalah kestabilan GPS pada jalur pergi dan pulang yang bertumpuk, lama penerimaan di bawah vegetasi, selisih konsumsi baterai, kelancaran kamera saat merekam, peralihan detail saat HP hangat serta kompatibilitas GPU. Simulasi komputer dan status tiap butir dicatat terpisah agar batas hasil uji terlihat.
+
+## Riwayat 4.2.0
 
 [Status 82 penyempurnaan](docs/tracking/status-4.2.0.md) · [Perbandingan dengan 4.1.0](docs/tracking/haula-4.2.0.md) · [Panduan](PANDUAN.md)
 

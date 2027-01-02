@@ -27,7 +27,7 @@ internal fun visits(samples:List<Sample>, pins:List<Pin>, check:()->Unit={}): Li
     var previous=0L
     for ((i,s) in samples.withIndex()) {
         if (i%512==0) check()
-        if (s.time<=0 || s.reason.isNotEmpty() && s.reason!="Diam" || s.accuracy !in .01..30.0) continue
+        if (s.time<=0 || !usableObservation(s.reason) || s.accuracy !in .01..30.0) continue
         if (s.start || s.time-previous !in 0..120000L) { done.addAll(open.values);open.clear() }
         previous=s.time
         val at=s.geo()

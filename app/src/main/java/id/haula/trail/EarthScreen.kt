@@ -114,7 +114,7 @@ internal fun EarthScreen(d:Destination) {
         val p=d.at ?: v.mapCenter
         when {
             d.viewAngle!=null -> OrbitCamera().panorama(p,d.viewSpan?.coerceIn(900.0,15_000_000.0)
-                ?: if(d.extra=="dekat")10500.0 else 14_000_000.0).copy(roll=d.viewAngle)
+                ?: if(d.extra=="dekat")10500.0 else 14_000_000.0).copy(roll=d.viewAngle,pitch=d.viewPitch?.coerceIn(0.0,56.0) ?: 0.0)
             d.extra=="dekat" -> OrbitCamera().panorama(p,10500.0)
             d.extra=="jalur" && points.isNotEmpty() -> orbitRouteCamera(points)
             else -> OrbitCamera(p.lat,p.lon)
@@ -129,6 +129,7 @@ internal fun EarthScreen(d:Destination) {
     }
     var search by rememberSaveable {mutableStateOf(d.tool=="E02")}
     var labels by rememberSaveable {mutableStateOf(true)}
+    var tuning by rememberSaveable { mutableStateOf(false) }
     var tools by rememberSaveable {mutableStateOf(d.tool=="E05")}
     var plain by rememberSaveable {mutableStateOf(data.profile.field.graphics.full)}
     val routeCover=rememberOrbitCoverage(points)
@@ -178,7 +179,7 @@ internal fun EarthScreen(d:Destination) {
         if(p.inAtlas())v.push(Screen.PIN,at=p) else v.message="Penanda Haula tersedia di wilayah Indonesia."
     }
     fun openLayer(three:Boolean) {
-        pause()
+        control.halt()
         if (!point.inAtlas()) {
             browse()
             return
@@ -186,19 +187,23 @@ internal fun EarthScreen(d:Destination) {
         val aim=if(active?.following==true)active.head.value.at else point
         val page=when {three->Screen.TERRAIN;active!=null->Screen.EXPLORE;else->Screen.MAP}
         val label=when {three->"Pusat peta";active==null->"Satelit dan jalur";session?.done==true->"rekaman";else->""}
-        v.changeView(page,id,aim,label,camera.roll,camera.shortSide(),active)
+        v.changeView(page,id,aim,label,camera.roll,camera.shortSide(),active,camera.lean.takeIf { three && it>0 },
+            if(three && close) control.still?.invoke() else null)
     }
     MeasureMapFrames(if(active!=null)MapTask.EARTH_TOUR else MapTask.EARTH)
     androidx.activity.compose.BackHandler(touring && !plain && !search){endTour()}
     androidx.activity.compose.BackHandler(plain && !search){plain=false}
-    BoxWithConstraints(Modifier.fillMaxSize().background(space).tourTouch(active)) {
+    androidx.activity.compose.BackHandler(tuning){tuning=false}
+    val idle=idleControls()
+    BoxWithConstraints(Modifier.fillMaxSize().background(space).tourTouch(active).revealOnTouch(idle)) {
         val height=maxHeight
         val short=height<515.dp
         val zoomKeys=height>365.dp
         val narrow=maxWidth<365.dp
-        Box(Modifier.fillMaxSize().then(if(search)Modifier.clearAndSetSemantics {} else Modifier)) {
+        Box(Modifier.fillMaxSize().then(if(search || tools)Modifier.clearAndSetSemantics {} else Modifier)) {
         OrbitView(control,atlas,points,refs,labels,active,gps,plain,::save)
-        if (!plain) {
+        LayerArrival(d,control.drawn!=null || control.failed)
+        if (!plain && !tuning && (idle.visible || active!=null || control.circling)) {
             Row(Modifier.align(Alignment.TopStart).widthIn(max=640.dp).fillMaxWidth().padding(12.dp),
                 horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
                 Glyph(Icons.AutoMirrored.Outlined.ArrowBack,"Kembali",space,white){v.back()}
@@ -246,7 +251,8 @@ internal fun EarthScreen(d:Destination) {
                     Ic(I.Close,white,17)
                 }
             }
-            if(control.circling) Box(Modifier.align(Alignment.CenterStart).padding(12.dp)) {
+            if(control.circling) Column(Modifier.align(Alignment.CenterStart).padding(12.dp),verticalArrangement=tight) {
+                if(control.destinationLabel.isNotEmpty()) Tag(control.destinationLabel,white,space)
                 Glyph(I.Pause,"Hentikan orbit",space,Lime) { control.halt() }
             }
             if(!short) {
@@ -331,36 +337,37 @@ internal fun EarthScreen(d:Destination) {
                     }
                 }
             }
-        } else GlyphAtCorner { plain=false }
+        } else if(!tuning) GlyphAtCorner { plain=false;idle.show() }
         if(control.failed) Box(Modifier.align(Alignment.Center).padding(24.dp).background(card,round).padding(14.dp)) {
             Note("Citra belum terbaca. Peta jalur dapat dibuka dari menu Peta.",true)
         }
         }
+        if(tuning) OrbitTuning(control) { tuning=false }
         if(search)OrbitSearch(atlas,{search=false},::choose) { chosen->
             endTour()
             id=chosen.id
             search=false
             control.fly(orbitRouteCamera(chosen.points),1120)
         }
-    }
-    if(tools) AlertDialog(onDismissRequest={tools=false},title={Txt("Jelajahi Bumi",19,ink,bold)},
-        text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=gap){
+        if(tools) EarthTools({ tools=false },{ tools=false;v.push(Screen.ABOUT) }) {
             if(points.size>=2) {
                 if(routeCover==null) Sub("Mengukur jalur…")
                 else OrbitCoverageDetails(routeCover,::choose)
                 if(index!=null) Link("Buka tur GPX"){tools=false;touring=true;player?.follow()}
                 Txt("Saat tur diputar, geser untuk melihat sekitar tanpa menjeda. Ketuk bidik untuk mengikuti lagi atau Rute untuk melihat seluruh jalur.",13)
             }
+            EarthFavorites(control,atlas,place,{ tools=false;free();tuning=true }) { tools=false;free() }
             if(close && point.inAtlas()) Link("Kelilingi gunung 360°") {
                 tools=false;free();control.orbit()
             }
             if(close && point.inAtlas()) Link("Tandai pusat Bumi"){tools=false;save(point)}
             Txt("Geser untuk memutar. Cubit untuk memperbesar dan putar dua jari untuk mengubah arah utara. Ketuk dua kali untuk mendekat. Tekan lama untuk menyiapkan penanda.")
             Txt("Citra global dan Indonesia memakai NASA Blue Marble tahun 2004. Detail Sentinel-2 terbatas pada ${atlas.areas.size} area seluas 11,52 × 11,52 km. Sebagian tertutup awan. Gunakan garis GPX dan peta jalur untuk navigasi.")
-            Txt("Di luar citra rinci, bayangan relief berasal dari data ketinggian, dengan cahaya ilustratif dari barat laut. Jarak pada skala berlaku di pusat tampilan.")
+            Txt("Bayangan relief memakai elevasi setempat. Cahaya mengikuti pengaturan waktu di Peta dan grafis. Jarak pada skala berlaku di pusat tampilan.")
             Txt("Di pusat tampilan • $source")
             Txt("Contains modified Copernicus Sentinel data 2023–2025",12,muted)
-        }},dismissButton={Link("Sumber data"){tools=false;v.push(Screen.ABOUT)}},confirmButton={Link("Mengerti"){tools=false}})
+        }
+    }
 }
 
 @Composable

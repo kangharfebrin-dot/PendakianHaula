@@ -96,9 +96,9 @@ internal fun OrbitFollow(control:OrbitControl,player:RoutePlayer) {
             val next=player.playing && segment==point.segment
             val aim=if(next) player.cameraAim ?: point.at else point.at
             if (!control.touching && !control.joining &&
-                (!next || distance(control.pose.center,aim)>control.pose.shortSide()*.048)) {
+                (!next || distance(control.pose.center,aim)>control.pose.shortSide()*(if(control.pose.lean>0) .009 else .048))) {
                 if(!next && segment<0 && control.pose.level<6) control.focus(aim)
-                else control.moveTo(aim)
+                else control.moveTo(aim,player.zoomBias)
             }
             segment=point.segment
         }
@@ -109,13 +109,14 @@ internal fun OrbitFollow(control:OrbitControl,player:RoutePlayer) {
 internal fun OrbitTripBar(control:OrbitControl,index:RouteIndex,player:RoutePlayer,short:Boolean,
                           coverage:OrbitCoverage?,info:()->Unit,close:()->Unit) {
     val sample=player.readout
+    val progress=player.position()
     val display=androidx.compose.ui.platform.LocalDensity.current
     val inline=short && control.size.width>540*display.density
     val compact=control.size.width<360*display.density || display.fontScale>1.2f
     @Composable fun seek(modifier:Modifier) {
-        Slider((sample.along/index.distance).toFloat().coerceIn(0f,1f),
+        Slider(progress.fraction,
             { f->
-                val dest=index.at(index.distance*f)
+                val dest=player.atFraction(f)
                 player.seek(dest)
                 player.follow()
                 control.focus(dest.at)
@@ -130,8 +131,8 @@ internal fun OrbitTripBar(control:OrbitControl,index:RouteIndex,player:RoutePlay
             }
             Column(Modifier.weight(1f).clip(small).clickable(onClickLabel="Cakupan jalur",onClick=info)
                 .padding(horizontal=if (compact) 1.dp else 4.dp,vertical=5.dp),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                val distanceText=trailDistance(sample.along)+" / "+trailDistance(index.distance)
-                Txt(if(compact) trailDistance(sample.along) else distanceText,12,ink,bold,
+                val distanceText=trailDistance(progress.passed)+" / "+trailDistance(progress.length)
+                Txt(if(compact) trailDistance(progress.passed) else distanceText,12,ink,bold,
                     Modifier.semantics { contentDescription=distanceText },lines=1)
                 val elev=sample.at.ele?.let{meters(it)+" • "}.orEmpty()
                 Txt(player.nextCheck?.let { it.pin.name+" • "+trailDistance(kotlin.math.abs(it.along-sample.along)) } ?: (elev+"Citra "+(coverage?.percent?:"…")),11,muted,lines=1)

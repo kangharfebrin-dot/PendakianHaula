@@ -26,6 +26,89 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class RecordingTest {
     @Test
+    @Suppress("DEPRECATION")
+    fun precise43KeepsColdAndSmallSamplesAndSplitsARealReceiverGap() {
+        val ctx = ApplicationProvider.getApplicationContext<HaulaApp>()
+        shadowOf(ctx).grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION,
+            Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.POST_NOTIFICATIONS)
+        val component=ComponentName(ctx,MainActivity::class.java)
+        val pkg=shadowOf(ctx.packageManager)
+        pkg.addActivityIfNotPresent(component)
+        pkg.addIntentFilterForActivity(component,IntentFilter(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_LAUNCHER)
+        })
+        shadowOf(ctx.getSystemService(LocationManager::class.java)).setProviderEnabled(LocationManager.GPS_PROVIDER,true)
+        val clock=shadowOf(Looper.getMainLooper())
+        val store=ctx.store
+        fun awaitState(predicate:()->Boolean) {
+            repeat(1500) { clock.idle();if(predicate()) return;Thread.sleep(10) }
+            error("No active test hike: "+store.error.value)
+        }
+        awaitState { store.ready.value }
+        runBlocking { store.replace(Library(),emptyList()) }
+        val hike=Hike("Penerimaan awal",mode=1,autoPause=false)
+        store.save(hike)
+        runBlocking { store.flush() }
+        val service=Robolectric.buildService(TrackService::class.java).create()
+        val base=System.currentTimeMillis()-SystemClock.elapsedRealtime()
+        fun push(action:String)=service.get().onStartCommand(Intent(ctx,TrackService::class.java).setAction(action),0,1)
+        fun read(meters:Double,dt:Long,s:Float=1f,acc:Float=4f) {
+            clock.idleFor(dt,TimeUnit.SECONDS)
+            val now=SystemClock.elapsedRealtime()
+            service.get().onLocationChanged(Location("gps").apply {
+                latitude=-7.0+meters/111195.0
+                longitude=110.0
+                time=base+now
+                elapsedRealtimeNanos=now*1_000_000L
+                speed=s
+                accuracy=acc
+                speedAccuracyMetersPerSecond=.25f
+                altitude=1550.0
+                verticalAccuracyMeters=7f
+            })
+        }
+        try {
+            push("START")
+            awaitState { store.data.current?.segment==1 }
+            read(-10.0,6,3.8f,9f)
+            assertTrue(store.live.value.points.isEmpty())
+            read(0.0,3)
+            read(1.1,1)
+            assertEquals(1,store.live.value.points.size)
+            read(7.0,6)
+            val earlier=store.live.value.points.stats().distance
+            assertEquals(7.0,earlier,.1)
+            read(100.0,210)
+            read(107.0,7)
+            val line=store.live.value.points
+            assertEquals(listOf(true,false,true,false),line.map { it.start })
+            assertEquals(2,line.stats().segments)
+            assertEquals(14.0,line.stats().distance,.1)
+            // Trustworthy speed for 24 seconds with a bit-identical position
+            // should not drive the guide or add fictitious movement.
+            repeat(4) { read(107.0,6) }
+            val held=store.live.value
+            assertEquals(HELD_POSITION,held.status)
+            assertNull(held.acceptedAt)
+            assertNull(held.progress)
+            assertFalse(held.offRoute)
+            assertEquals(4,held.points.size)
+            read(114.0,7)
+            assertNotNull(store.live.value.acceptedAt)
+            assertEquals(21.0,store.live.value.points.stats().distance,.1)
+            push("FINISH")
+            runBlocking { store.flush() }
+            val audit=runBlocking { store.points(hike.id,true) }
+            assertEquals(11,audit.size)
+            assertEquals(HELD_POSITION,audit[9].reason)
+            assertEquals("Menstabilkan GPS",audit[0].reason)
+            assertEquals(SMALL_MOVE,audit[2].reason)
+            assertEquals(5,runBlocking { store.points(hike.id,false) }.size)
+            assertNull(store.error.value)
+        } finally { service.destroy() }
+    }
+
+    @Test
     fun checkInReceiverNotifiesOnceReschedulesAndClearsOnConfirmation() {
         val ctx = ApplicationProvider.getApplicationContext<HaulaApp>()
         shadowOf(ctx).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)

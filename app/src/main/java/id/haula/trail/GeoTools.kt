@@ -141,6 +141,7 @@ data class Match(
     val index: Int,
     val closestPoint: Geo,
     val alternative: Double? = null,
+    val passEvidence:Int=0,
 ) {
     val percent
         get() = if (total > 0) covered / total * 100 else 0.0
@@ -331,11 +332,15 @@ class StepMotionTracker {
     }
 
     fun isRecentlyStepping(elapsedMs: Long): Boolean =
-        active && (pendingSteps >= 2 || (lastStepElapsed > 0L && elapsedMs - lastStepElapsed <= 5_000L))
+        active && lastStepElapsed>0L && elapsedMs-lastStepElapsed in
+            0L..(if(pendingSteps>=2)15_000L else 5_000L)
 
     fun consumeState(elapsedMs: Long, speedMps: Double? = null): StepState {
         if (!active) return StepState.UNKNOWN
         val sinceLast = if (lastStepElapsed > 0L) elapsedMs - lastStepElapsed else Long.MAX_VALUE
+        // Buffered GPS may be delivered after steps that happened later.
+        // Keep this evidence for the first fix at or after the sensor event.
+        if(sinceLast<0) return StepState.UNKNOWN
         val steps = if (sinceLast <= 15_000L) pendingSteps else 0
         pendingSteps = 0
         return when {

@@ -2,6 +2,8 @@ package id.haula.trail
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -67,6 +69,7 @@ internal fun DashboardPicker(mode: Int) {
                 Choices(listOf("Ringkas","Besar","Fokus"),format) { format=it }
                 val example=listOf("4,8 km","01:12:35","1.750 m","680 m","84 m","00:56:02","8 m","3,6 km/j","78%","2,4 km")
                 DashboardValues(order.map { dashboardLabels[it] to example[it] },format)
+                MetricOrder(order) { order=it }
                 for (i in 0..2) Pick("Angka ${i+1}",dashboardLabels[order[i]],dashboardLabels) { label ->
                     val copy=order.toMutableList()
                     val old=copy.indexOf(label)

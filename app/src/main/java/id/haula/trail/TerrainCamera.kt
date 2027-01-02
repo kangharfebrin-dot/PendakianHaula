@@ -56,15 +56,16 @@ internal data class TerrainReturn(val start:TerrainPose, val origin:Geo, val seg
 internal data class TerrainRaster(val width: Int, val height: Int, val preview: Boolean = false) {
     companion object {
         // Bound both the long side and the number of pixels on tall phones and tablets.
-        fun fit(width: Int, height: Int, preview: Boolean, zoom: Float, extraDetail: Boolean = false, motionEdge: Int = 528): TerrainRaster {
+        fun fit(width: Int, height: Int, preview: Boolean, zoom: Float, extraDetail: Boolean = false, motionEdge: Int = 528,ultra:Boolean=false): TerrainRaster {
             val w = width.coerceAtLeast(1)
             val h = height.coerceAtLeast(1)
             // Spend the extra pixels only when looking close up on a dense
             // display. The interactive budget depends on the rolling render cost.
             val close = !preview && extraDetail && zoom >= 2.5f && max(w,h) >= 1440
-            val target = if (preview) motionEdge.toDouble().coerceIn(400.0,960.0) else
-                max(1160.0, max(w,h) * (1.15 + min(zoom,4f) * .1)).coerceAtMost(if (close) 2560.0 else 2048.0)
-            val maxPixels = if (preview) min(650_000.0,target*target*.878) else if (close) 3_300_000.0 else 2_560_000.0
+            val target = if (preview) motionEdge.toDouble().coerceIn(400.0,1440.0) else
+                max(1160.0, max(w,h) * (1.15 + min(zoom,4f) * .1)).coerceAtMost(if(close && ultra) 3072.0 else if (close) 2560.0 else 2048.0)
+            val maxPixels = if (preview) min(if(motionEdge>960) 1_180_000.0 else 650_000.0,target*target*.878)
+                else if(close && ultra) 4_450_000.0 else if (close) 3_300_000.0 else 2_560_000.0
             val scale = min(target / max(w,h), sqrt(maxPixels / (w.toDouble()*h)))
             return TerrainRaster(max(1,(w*scale).toInt()),max(1,(h*scale).toInt()),preview)
         }
@@ -73,19 +74,23 @@ internal data class TerrainRaster(val width: Int, val height: Int, val preview: 
 
 /** Adjust only presentation. Never thin a GPX, alter the DEM or lower the
  * recording rate. Hysteresis prevents one GC pause changing every frame. */
-internal class RenderBudget {
+internal class RenderBudget(private val targetMs:Long=33L) {
     var level = 0
         private set
     private var boosted=false
+    val boost get()=boosted && level==0
+    private var streak=0
     private var slow = 0
     private var fast = 0
 
     fun observe(nanos: Long) {
         if (nanos <= 0L) return
-        slow = if (nanos > 36_000_000L) slow+1 else 0
-        fast = if (nanos < 21_000_000L) fast+1 else 0
+        val period=when { targetMs<=16 -> 16_666_667L; targetMs<=33 -> 33_333_333L; else -> 50_000_000L }
+        slow = if (nanos > period*1.08) slow+1 else 0
+        fast = if (nanos < period*.74) fast+1 else 0
         if (slow >= 3 || fast >= 12) {
             boosted = fast>=12 && level==0
+            streak=if(boosted) min(3,streak+1) else 0
             level = (level + if (slow >= 3) 1 else -1).coerceIn(0,2)
             slow = 0
             fast = 0
@@ -97,13 +102,18 @@ internal class RenderBudget {
         val lean = lowRam || heapMb < 192 || freeMb < 48
         val cap=when {
             lean -> 480
-            saving || quality==1 -> 540
+            saving || quality==1 -> if(!saving && boosted) 600 else 540
+            quality==4 && streak>=2 && freeMb>=150 && heapMb>=320 -> 1440
+            quality==4 && boosted && freeMb>=100 -> 1080
             quality==4 -> 960
+            quality==3 && boosted && freeMb>=100 -> 1080
+            quality==2 && boosted && freeMb>=80 -> 900
             quality==3 || quality==0 && boosted && freeMb>=96 -> 900
             else -> 720
         }
         val edge=when(level) { 2->min(492,cap); 1->min(600,cap); else->cap }
-        val normal = TerrainRaster.fit(w,h,preview,zoom,!lowRam && heapMb>=256 && freeMb>=72,edge)
+        val normal = TerrainRaster.fit(w,h,preview,zoom,!lowRam && heapMb>=256 && freeMb>=72,edge,
+            quality==4 && !saving && !lowRam && freeMb>=160 && heapMb>=320)
         val scale = when {
             preview -> 1.0
             lean -> min(1.0, sqrt((if (freeMb < 24) 520_000.0 else 1_240_000.0) /

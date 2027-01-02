@@ -1,19 +1,22 @@
-# Haula 4.2.0
+# Haula 4.3.0
 
 Aplikasi pendakian pribadi berbahasa Indonesia untuk Android 9 ke atas. Satu APK memuat peta vektor Indonesia, katalog gunung, lokasi pendakian, model elevasi, panduan perlengkapan dan suara. Tidak memerlukan akun, izin internet atau unduhan wilayah. Data pribadi disimpan di perangkat.
 
-[Catatan 4.2.0](docs/tracking/haula-4.2.0.md) · [82 penyempurnaan](docs/tracking/status-4.2.0.md) · [Panduan](PANDUAN.md) · [Verifikasi](VERIFIKASI.md) · [Riset dan lisensi](docs/tracking/riset-4.2.0.md)
+[Catatan 4.3.0](docs/tracking/haula-4.3.0.md) · [105 penyempurnaan](docs/tracking/status-4.3.0.md) · [Panduan](PANDUAN.md) · [Verifikasi](VERIFIKASI.md) · [Riset dan lisensi](docs/tracking/riset-4.3.0.md)
 
-Folder lokal `out/` menyimpan APK bertanda tangan (`Haula.apk`), checksum (`Haula.apk.sha256`) dan galeri 124 gambar hasil simulasi (`pratinjau-4.2.0/index.html`). Git mengecualikan folder ini dari repositori.
+Direktori lokal `out/` berisi APK bertanda tangan (`Haula.apk`), checksum (`Haula.apk.sha256`) dan laporan pengujian dengan galeri simulasi (`pratinjau-4.3.0/index.html`). Git mengecualikan direktori ini. Data riwayat dan lokasi pribadi tidak termasuk dalam galeri.
 
-## Haula 4.2.0 • Peta dan tur
+## Haula 4.3.0 • Peta, GPS dan jelajah
 
-- **Lokasi saya** mengarahkan peta ke posisi yang tersedia. Menggeser peta melepas kamera sambil mempertahankan pembaruan GPS. Panah di tepi menunjukkan arah kembali. Lihat usia dan ketelitian sebelum memakai posisi terakhir.
-- **Maps 2D** memanfaatkan kembali gambar yang masih sesuai di sekitar layar saat peta diputar, digeser dan diperbesar. Nama puncak, ikon pos dan label jarak GPX digambar tegak pada skala layar. Kamera terakhir tersimpan di HP. Pekerjaan detail lokal tetap berjalan saat menjelajahi wilayah baru.
-- **Jelajah Bumi** menawarkan orbit gunung, label terpisah dan perpindahan menuju peta atau medan dengan pusat dan orientasi yang sama bila cakupan mendukung.
-- **Tur GPX** dimulai pada 0,5×. Geser untuk melihat sekitar tanpa menghentikan waktu. Buka pengatur kecepatan untuk melanjutkan, memutar balik, mengulang dan berhenti di pos. Kursor ikut ketika berpindah tampilan.
-- **Medan 3D** memakai elevasi asli, enam gaya kamera dan resolusi yang menyesuaikan beban. Citra, kontur dan penanda tetap mengikuti cakupan sumber. Tampilan dekat dapat mencapai sisi panjang 2.560 piksel pada perangkat yang memadai.
-- **Saya → Pengaturan → Peta dan grafis** mengatur kualitas, ketajaman jalur, bayangan, cahaya, kamera, kecepatan, layar penuh, penghemat daya dan statistik. Pengaturan awal otomatis. Kualitas gambar tidak mengubah rekaman GPS.
+- **Peta** mempertahankan penanda saat kamera digeser. Gunakan **Lokasi saya** untuk kembali. Detail lokal dipersiapkan mengikuti arah gerakan dan koridor GPX. Saat berganti skala, Haula menggunakan kembali gambar yang sesuai sambil menyiapkan sumber detail. Label ketinggian tetap tegak.
+- **GPS** membedakan pergerakan kecil, posisi yang belum stabil dan dugaan lonjakan. Periksa diagram satelit serta riwayat 60 detik di diagnostik. Aktifkan sketsa langkah bila sensor mendukung. Perkiraan ini tidak masuk rekaman.
+- **Jelajah Bumi** menyediakan orbit miring, tur hingga delapan gunung dan penyimpanan hingga 40 sudut pandang di perangkat. Pencahayaan, relief, ukuran gambar dan penyaringan menyesuaikan cakupan serta kemampuan perangkat.
+- **Tur GPX** berawal pada 0,5×. Geser peta untuk melepas kamera sambil melanjutkan tur. Gunakan angka kecepatan untuk mundur 10 atau 30 detik, menyimpan titik favorit atau mengulang antara A dan B. Mode adaptif dapat melambat di tikungan dan simpang. Mode Asli mengikuti waktu GPX. Pindah melalui kontrol tur di peta, globe dan medan untuk melanjutkan dari posisi sebelumnya. Jika tur dijeda, status jeda tetap berlaku.
+- **Medan 3D** menggunakan data elevasi lokal, sepuluh kamera, pencahayaan permukaan dan detail yang mengikuti jarak ke kamera. Tahan permukaan untuk melihat tinggi dan arah turun. Bandingkan lapisan atau telusuri penampang melintang. Ketajaman sumber tetap dibatasi data geografis.
+- **Riwayat** menampilkan grafik laju yang lebih stabil sekaligus mempertahankan pilihan antartitik. Bedakan selang bacaan mentah dari titik yang disimpan pada **Analisis rekaman → GPS**. Pilih **Bandingkan dengan setapak peta** untuk memeriksa selisih tanpa menyunting rekaman.
+- **Saya → Pengaturan → Peta dan grafis** mengatur kontrol, gestur, ketajaman, kontras luar ruang, pemantauan kelancaran dan profil kinerja lokal. Pilihan ini tidak mengubah pengaturan sistem.
+
+Versi sebelumnya terdokumentasi pada [catatan 4.2.0](docs/tracking/haula-4.2.0.md) dan [82 butir 4.2.0](docs/tracking/status-4.2.0.md).
 
 ## Haula 4.1.0 • Peta dan persiapan
 
@@ -43,18 +46,18 @@ Folder lokal `out/` menyimpan APK bertanda tangan (`Haula.apk`), checksum (`Haul
 - **Pemutaran dan riwayat** mengikuti indikator sejak awal. Panah menunjukkan arah di dalam segmen yang sama. Geser atau putar peta untuk melihat sekitar selama simulasi. Tekan **Ikuti** untuk kembali.
 - **Peta** menggunakan ulang gambar dasar yang sudah tersedia ketika berganti skala atau halaman. Pembaruan titik GPS, lingkaran akurasi dan indikator putar dipisahkan dari gambar dasar. Tekan tombol informasi untuk melihat sumber.
 - **Bentang 3D** menampilkan perspektif berdasarkan elevasi wilayah. Lihat setapak, aliran air, puncak dan penanda yang tersedia. Skala tinggi awal 1×. **Ikhtisar** mempertahankan tampilan potongan medan.
-- **GPS** membedakan posisi terakhir dari posisi baru. Kamera mengabaikan gerakan kecil sesuai ketidakpastian posisi dan skala peta. Perekam mempertahankan data dan penyaringan yang ada.
+- **GPS** membedakan posisi terakhir dari posisi baru. Kamera mengabaikan gerakan kecil sesuai ketidakpastian posisi dan skala peta. Penyaringan perekam 4.3.0 berlaku untuk perjalanan baru. Riwayat yang sudah ada tetap utuh.
 
 ## Alat pendakian
 
 - **Detail jalur** memberi jarak pada ikon katalog saat peta diperkecil. Warna profil membedakan turunan, landai, tanjakan dan terjal. Tur memakai 0,5× sebagai kecepatan awal. Pilih 0,1× atau 0,25× untuk mengamati belokan. Pembaruan kamera sentuh digabung menurut bingkai layar.
-- **Medan 3D** menampilkan elevasi atau sudut lereng dengan garis GPX kontras. Setelah gerakan berhenti, gambar dapat mencapai 2.560 piksel pada sisi panjang ketika diperbesar di perangkat yang memadai.
+- **Medan 3D** menampilkan elevasi atau sudut lereng dengan garis GPX kontras. Setelah gerakan berhenti, gambar dapat mencapai 3.072 piksel pada sisi panjang ketika diperbesar di perangkat yang memadai.
 - **GPX** mendukung perbandingan tiga profil dengan pilihan rentang, pembagian otomatis, sketsa yang bisa diedit, pemeriksaan akses dan aliran air, deteksi duplikat, gabung jalur dan ekspor tersamar.
 - **Perjalanan** dilengkapi diagnostik GPS, titik rata-rata, kelompok penanda, statistik yang dapat disusun, simulasi waktu balik, ringkasan berkala, analisis kunjungan, sesi lintas hari, perbandingan dua rekaman dan kilometer sepatu.
 
 [Katalog fitur](RENCANA-FITUR.md) mencakup 33 entri tersedia, termasuk fitur terdahulu, dan dua yang masih memerlukan verifikasi perangkat. Baca [panduan](PANDUAN.md) dan [batasan data](SUMBER.md).
 
-**302 dari 302 pengujian komputer lulus** dalam 43 kelompok tanpa uji dilewati. Android Lint mencatat 0 kesalahan dan 24 peringatan. Belum ada pemasangan atau pengujian fisik 4.2.0 di Motorola. Perlu pengukuran lapangan untuk GPS di vegetasi rapat, waktu kunci satelit, ketepatan arah dan simpang, getaran, akurasi bayangan, frame rate dan suhu saat memutar dua peta, daya sepanjang hari, pengingat Android saat layar mati, mulai ulang perangkat, serta pemulihan setelah kehabisan daya. Pemindaian QR dengan kamera eksternal dan pembaruan langsung pada HP yang menyimpan arsip pengguna belum diuji.
+**382 dari 382 pengujian komputer lulus dalam 56 kelompok.** Seluruh 302 pengujian 4.2.0 lulus kembali, ditambah 80 pengujian baru. Tidak ada pengujian yang dilewati. Android Lint melaporkan 0 kesalahan dan 24 peringatan. Belum ada pemasangan atau uji fisik 4.3.0 pada Motorola. Keakuratan GPS di vegetasi rapat, jalur pulang yang bertumpuk, kemampuan sensor, kinerja GPU, waktu bingkai layar, suhu, daya dan pemulihan ketika layar terkunci tetap perlu diuji pada perangkat. Riwayat lama tidak diubah. Peningkatan versi pada HP yang berisi riwayat pribadi belum divalidasi.
 
 ## Meninjau lintasan
 
@@ -68,7 +71,7 @@ Buka **Peta → Koleksi → Detail jalur**. Geser peta tanpa ikut menggulir hala
 
 ## Satu APK di bawah 100 MB
 
-**99,718671 MB** (99.718.671 byte). Perubahan −24.576 byte dari 4.1.0 kode 15 (99.743.247 byte). Selisih ke 100 MB desimal sebesar 281.329 byte. Identitas paket `id.haula.trail`, sertifikat penandatanganan dan daftar izin cocok dengan 4.1.0. Manifest tidak meminta `android.permission.INTERNET`. Peta, medan, katalog, suara dan citra tersedia dalam satu paket.
+Satu APK bertanda tangan berukuran **99.681.807 byte** atau **99,681807 MB** desimal. Ukuran 4.2.0 adalah 99.718.671 byte. Selisih −36.864 byte. Tersisa **318.193 byte** sebelum batas 100 MB desimal. Paket id.haula.trail mempertahankan sertifikat dan daftar izin 4.2.0. Manifest tidak mencantumkan android.permission.INTERNET. Peta, elevasi, koridor dan atlas berada di dalam APK.
 
 Pembaca peta membuka blok 128 KiB sesuai kebutuhan dan tetap bisa membaca format lama 64 KiB. Cache isi peta menampung hingga 24 blok baru atau 48 blok lama, sekitar 3 MiB. Cache gambar Mapsforge terpisah. Setelah dekompresi, seluruh 93.786.558 byte peta identik dengan 3.1.0. Berkas medan dasar juga identik. Lapisan koridor baru dimuat sesuai kebutuhan. APK tidak menyalin seluruh peta saat dibuka.
 
@@ -81,23 +84,23 @@ Proyek Kotlin menggunakan Compose, Room, Mapsforge dan LocationManager. Buka fol
 ```powershell
 # Build dan uji di komputer dengan dependensi yang telah tersedia
 # Simpan salinan APK lama sebelum penandatanganan, bila perlu
-# Gunakan satu salinan terpisah 4.1.0 sebagai acuan perbandingan.
-.\gradlew.bat --offline -PhostUi=true -PfullMapTest=true '-PscreenOutput=out/pratinjau-4.2.0' testDebugUnitTest lintDebug assembleRelease assembleDebugAndroidTest
+# Gunakan satu salinan terpisah 4.2.0 sebagai acuan perbandingan.
+.\gradlew.bat --offline -PhostUi=true -PfullMapTest=true '-PscreenOutput=out/pratinjau-4.3.0' testDebugUnitTest lintDebug assembleRelease assembleDebugAndroidTest
 node scripts/verify-trails.mjs
 node scripts/verify-earth.mjs
-node scripts/report-42.mjs
 .\scripts\Release.ps1 -SkipBuild
-.\scripts\Compare-Release.ps1 -Previous .local/42/Haula-4.1.0.apk -MeasureMap
+.\scripts\Compare-Release.ps1 -Previous .local/43/Haula-4.2.0.apk -MeasureMap
+node scripts/report-43.mjs
 ```
 
-- Pengukuran opsional ukuran katalog memakai pembanding yang dibuat dari sumber rilis sama. Setelah APK ditandatangani gunakan `./scripts/Measure-Catalog.ps1 -Gradle (Resolve-Path ./gradlew.bat).Path -Run cek42` dengan distribusi Gradle yang sudah tersedia. Salinan hanya masuk `.local/catalog-cek42`. Gunakan nama baru saat mengulangi build atau tambahkan `-CompareOnly` untuk hasil yang sudah ada.
+- Pengukuran opsional ukuran ikhtisar memakai pembanding yang dibuat dari sumber rilis sama. Setelah APK ditandatangani gunakan `./scripts/Measure-Catalog.ps1 -Overview -Gradle (Resolve-Path ./gradlew.bat).Path -Run cek43` dengan distribusi Gradle yang sudah tersedia. Salinan hanya masuk `.local/catalog-cek43`. Gunakan nama baru saat mengulangi build atau tambahkan `-CompareOnly` untuk hasil yang sudah ada.
 - Jika aset atau cache belum tersedia, penyiapan awal di komputer pengembang dapat memerlukan koneksi. `scripts/Prepare.ps1` merupakan tahap terpisah dari pengujian offline. Skrip memverifikasi versi peta terhadap `scripts/indonesia.sha256`. Jika penerbit mengganti berkas, gunakan salinan yang cocok atau tinjau perubahan sumber, ukuran, hash dan lisensi terlebih dahulu.
 - Untuk membuat ulang aset tanpa internet dari peta asli, model `mapdata/terrain-v1.bin`, `peaks.tsv` dan `spots.tsv` serta `scripts/detail.tsv` dan 35 arsip lokal `mapdata/skadi/` sesuai `scripts/skadi.sha256`, jalankan `.\scripts\Build-Trails.ps1`. Skrip menyiapkan arsip peta HMP1 dan indeks perlindungan jalur, membandingkan peta dengan sumber, mengompresi kembali blok melalui SDK 36.0.0 tanpa mengubah aliran peta, menyiapkan lapisan HDC1, lalu membuat data HDE3 dan menyimpan ulang medan tanpa kehilangan data sebagai HDE4. Hanya aset yang sesuai dengan [hash rilis](scripts/trail.sha256) yang disalin. Kompresi diuji dengan Node 24.20.0. Versi kompresor lain dapat mengubah hasil. Untuk membandingkan dengan v2.1, siapkan `mapdata/haula-national.map` melalui `node scripts/compact-map.mjs`, lalu jalankan `node scripts/verify-trails.mjs --compare-v2`.
 - Opsi `-MeasureMap` menjalankan [penguji lokal](scripts/BenchMap.java) dengan JDK 21, kelas dari `assembleRelease` dan Kotlin 2.2.21 dari cache Gradle. Opsi ini memeriksa semua byte peta, lalu mengukur dua pola baca di RAM. Tanpa opsi ini kedua APK tetap diperiksa.
 - Untuk memeriksa langsung kecocokan peta lama dengan versi baru, jalankan `node scripts/compare-trails.mjs <jalur-ke-indonesia.map-kode-12>` menggunakan aset dari APK lama. Dengan kode 12, pengujian ini memeriksa hash dan kesamaan setiap byte peta setelah dekompresi. Masukan kode 7 juga didukung untuk memeriksa latar, rekaman titik, urutan dan geometri per tingkat zoom sejak 3.0.0.
 - Peta debug standar hanya berisi tingkat 0–11 untuk mempercepat pengujian. Gunakan **rilis** saat mendaki. APK rilis membaca peta dan medan langsung dari aset tanpa mengekstrak peta nasional kedua.
 - `scripts/Release.ps1` membuat kunci penandatanganan lokal pada build pertama jika belum ada APK. Untuk pembaruan, skrip mempertahankan APK sebelumnya jika kunci tidak tersedia atau sertifikat berubah. Skrip menandatangani APK, memeriksa tanda tangan, penyelarasan dan izin, lalu membuat SHA-256. Simpan **kedua berkas di `.local/keys` secara privat** untuk pembaruan APK. Jangan membagikan kunci atau kata sandinya.
-- Pengujian UI di komputer menggunakan data sintetis. Opsi `-PhostUi=true` memakai Robolectric dengan API 34 dan `-PfullMapTest=true` memakai peta nasional. Sertakan `'-PscreenOutput=out/pratinjau-4.2.0'` untuk menyimpan pratinjau. Direktori `androidTest` berisi pengujian perangkat yang terpisah. Menjalankan `assembleDebugAndroidTest` hanya membuat berkas uji.
+- Pengujian UI di komputer menggunakan data sintetis. Opsi `-PhostUi=true` memakai Robolectric dengan API 34 dan `-PfullMapTest=true` memakai peta nasional. Sertakan `'-PscreenOutput=out/pratinjau-4.3.0'` untuk menyimpan pratinjau. Direktori `androidTest` berisi pengujian perangkat yang terpisah. Menjalankan `assembleDebugAndroidTest` hanya membuat berkas uji.
 - [GPX dua segmen](app/src/test/resources/Simulasi-Penjelajah.gpx) sesuai dengan galeri. [Simulasi.gpx](examples/Simulasi.gpx) menyediakan contoh impor sederhana. Keduanya berisi data buatan. Jangan mengikuti kedua jalur ini di lapangan.
 
 ## Struktur

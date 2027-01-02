@@ -87,6 +87,7 @@ data class Destination(
     val tool: String = "",
     val viewAngle:Double?=null,
     val viewSpan:Double?=null,
+    val viewPitch:Double?=null,
     val tourRate:Int?=null,
     val backward:Boolean=false,
     val looping:Boolean=false,
@@ -94,6 +95,10 @@ data class Destination(
 ) {
     // Shared only by views opened from the same tour. Never retain an Android View.
     internal var transfer:TourTransfer?=null
+    internal var arrival:SceneCarry?=null
+    // Consumed only on the next explicit view change. Back, configuration
+    // changes and OS restore must not start a tour that was paused.
+    internal var continueTour:Boolean?=null
 }
 
 class Hub(app: Application) : AndroidViewModel(app) {
@@ -142,14 +147,16 @@ class Hub(app: Application) : AndroidViewModel(app) {
     }
 
     internal fun changeView(page:Screen, id:String, at:Geo, label:String,
-                            angle:Double,span:Double?,player:RoutePlayer?=null) {
+                            angle:Double,span:Double?,player:RoutePlayer?=null,pitch:Double?=null,
+                            arrival:SceneCarry?=null) {
+        val follow=player?.takeIf { it.playing }?.following
         player?.stop()
         val transfer=player?.let {
             (dest.transfer ?: TourTransfer().also { dest.transfer=it }).apply { capture(it) }
         }
         stack.add(Destination(page,id,label,at,routeCursor=player?.head?.value?.index,
-            viewAngle=angle,viewSpan=span,tourRate=player?.rate,backward=player?.reverse==true,
-            looping=player?.loop==true,pauseAtPost=player?.autoPause==true).also { it.transfer=transfer })
+            viewAngle=if(db.data.profile.field.graphics.keepNorth) 0.0 else signedAngle(angle),viewSpan=span,viewPitch=pitch,tourRate=player?.rate,backward=player?.reverse==true,
+            looping=player?.loop==true,pauseAtPost=player?.autoPause==true).also { it.transfer=transfer; it.arrival=arrival; it.continueTour=follow })
     }
     var exportWriter: ((OutputStream) -> Unit)? = null
     var importedFor = ""
@@ -277,7 +284,7 @@ class MainActivity : ComponentActivity() {
                     isAppearanceLightNavigationBars = !dark
                 }
             }
-            HaulaTheme(dark, state.profile.theme == 3) {
+            HaulaTheme(dark, state.profile.theme == 3,state.profile.field.graphics.outdoor) {
                 CompositionLocalProvider(LocalHub provides vm, LocalLibrary provides state) {
                     FilesAndPermissions()
                     Box(

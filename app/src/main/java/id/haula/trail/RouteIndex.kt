@@ -154,6 +154,9 @@ internal class RouteIndex(val points: List<Geo>, check: () -> Unit = {}) {
         return RoutePart(a,b)
     }
 
+    fun elevationsKnown(a:RouteSample,b:RouteSample) = a.at.ele!=null && b.at.ele!=null &&
+        blanks[ceil(b.index).toInt()]==blanks[a.index.toInt()]
+
     fun slope(sample: RouteSample): Double? {
         val part = around(sample)
         if (sample.at.ele == null || blanks[ceil(part.end.index).toInt()] != blanks[part.start.index.toInt()])

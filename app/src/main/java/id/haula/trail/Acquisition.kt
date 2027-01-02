@@ -17,7 +17,7 @@ internal class Acquisition {
         weakSince = if (accepted && accuracy <= 20.0) null else weakSince ?: now
     }
 
-    fun seconds(now: Long, normal: Int, lowBattery: Boolean): Int {
+    fun seconds(now: Long, normal: Int, lowBattery: Boolean, cn: Float?=null, used:Int?=null): Int {
         val gap = maxOf(20_000L, normal * 2000L)
         val before = lastGood
         val weak = weakSince
@@ -29,7 +29,12 @@ internal class Acquisition {
         }
         // Give a weak fix a short retry window. Long searches return to the
         // selected power budget instead of polling at 1 Hz indefinitely.
-        val duration = if (lowBattery) 30_000L else 90_000L
+        val duration = when {
+            lowBattery -> 30_000L
+            cn!=null && cn<19f && used==0 -> 60_000L
+            cn!=null && cn>=27f && used!=null && used in 1..3 -> 105_000L
+            else -> 90_000L
+        }
         return if (now - searchSince in 0 until duration) 1 else normal
     }
 }

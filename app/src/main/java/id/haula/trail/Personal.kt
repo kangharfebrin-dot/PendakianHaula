@@ -166,7 +166,7 @@ fun About() {
     var file by remember { mutableStateOf("") }
     Page("Tentang Haula") {
         Brand()
-        Sub("Versi 4.2.0")
+        Sub("Versi 4.3.0")
         Panel {
             Cap("Peta Indonesia")
             Sub("Peta pendakian nasional tersedia tanpa internet. Jalur jalan kaki, trek dan titik lokasi memakai data asli. Jalan umum, bangunan dan unsur latar disederhanakan. Beberapa jalan lokal dapat tidak terlihat.")

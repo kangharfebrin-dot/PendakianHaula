@@ -103,7 +103,13 @@ internal fun QuickTools(map:HaulaMap?,modifier:Modifier,onMove:()->Unit) {
                     Action("Periksa GPS",mod=Modifier.weight(1f),alt=true){go(Screen.DEVICE)}
                     Action("Darurat",I.HealthAndSafety,Modifier.weight(1f),orange=true){go(Screen.SAFETY)}
                 }
-                Action("Mode tersesat",I.Explore,alt=true) { go(Screen.ORIENT) }
+                if(f.graphics.shortcut!=0) Action("Medan 3D",I.Terrain,alt=true) {
+                target=null
+                val plane=map.plane
+                v.changeView(Screen.TERRAIN,v.dest.id,p,"Pusat peta",plane.angle,
+                    plane.metersPerPixel(p)*min(map.viewportWidth,map.viewportHeight))
+            }
+            Action("Mode tersesat",I.Explore,alt=true) { go(Screen.ORIENT) }
                 Action("Tampilan sebelumnya",I.Undo,alt=true) {
                     target=null;onMove();v.restoreVisit(map)
                 }

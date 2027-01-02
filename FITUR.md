@@ -1,6 +1,6 @@
-# Haula 4.2.0 · Pilih alat sesuai kebutuhan
+# Haula 4.3.0 · Pilih alat sesuai kebutuhan
 
-[Lihat status 82 penyempurnaan](docs/tracking/status-4.2.0.md) · [Panduan 4.2.0](PANDUAN.md) · [Perbandingan rilis](docs/tracking/haula-4.2.0.md)
+[Lihat status 105 penyempurnaan](docs/tracking/status-4.3.0.md) · [Panduan 4.3.0](PANDUAN.md) · [Perbandingan rilis](docs/tracking/haula-4.3.0.md)
 
 **Peta** memisahkan posisi GPS dari gerakan kamera. **Jelajahi jalur** menghubungkan grafik, globe dan medan pada kursor yang sama. **Peta dan grafis** di Pengaturan mengatur kualitas visual, kamera awal, laju tur dan pengukuran kelancaran. Perubahan pada cache, ketelitian gambar, kursor, penggunaan daya dan pembacaan aset bekerja melalui alat yang sudah tersedia. Daftar rilis memakai penomoran tersendiri.
 

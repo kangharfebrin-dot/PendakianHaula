@@ -30,6 +30,12 @@ internal data class FrameSummary(
  * bounded, anonymous numbers are retained. Dropped reports are not lost frames. */
 internal class FrameWindow(capacity: Int = 1800) {
     private val times = LongArray(capacity)
+    private val gpuTimes=LongArray(capacity)
+    private val overruns=LongArray(capacity)
+    private var gpuCount=0
+    private var overrunCount=0
+    private val memory=RuntimeChanges()
+    @Synchronized fun runtime(sample:RuntimeSample,reset:Boolean=false) { memory.add(sample,reset) }
     private var count = 0
     private var slow = 0
     private var missed = 0L
@@ -68,6 +74,13 @@ internal class FrameWindow(capacity: Int = 1800) {
         }
     }
     private fun extra()=buildString {
+        fun percentile(times:LongArray,n:Int):String {
+            val list=times.copyOf(minOf(n,times.size)).apply { sort() }
+            return num(list[ceil(list.size*.95).toInt()-1]/1e6,1)
+        }
+        if(gpuCount>0) append("\nGPU P95 "+percentile(gpuTimes,gpuCount)+" ms")
+        if(overrunCount>0) append("\nTerlambat P95 "+percentile(overruns,overrunCount)+" ms")
+        append(memory.describe())
         if(samples>0) append("\n$samples gambar baru")
         if(busy>0) append(" • "+num(intervals*1e9/busy,1)+" gambar/dtk saat aktif")
         if(details>0) {
@@ -84,11 +97,13 @@ internal class FrameWindow(capacity: Int = 1800) {
     }
 
     @Synchronized
-    fun record(ns: Long, deadline: Long, fallback: Long, dropped: Int, heap: Long) {
+    fun record(ns: Long, deadline: Long, fallback: Long, dropped: Int, heap: Long,gpu:Long=-1L) {
         missed += dropped.coerceAtLeast(0)
         val limit = if (deadline > 0) deadline else fallback
         if (ns <= 0 || limit <= 0) return
         times[count++ % times.size] = ns
+        if(gpu>0L) gpuTimes[gpuCount++ % gpuTimes.size]=gpu
+        if(ns>limit) overruns[overrunCount++ % overruns.size]=ns-limit
         if (ns >= limit) slow++
         if (deadline <= 0) estimates++
         peak = maxOf(peak,heap)
@@ -170,13 +185,20 @@ internal fun MeasureMapFrames(task: MapTask) {
         val buffer = session.window(task)
         val runtime = Runtime.getRuntime()
         val display = window.decorView.display
+        var lastGc=-1L
         val listener = Window.OnFrameMetricsAvailableListener { _, metrics, dropped ->
             if (SystemClock.elapsedRealtime() < end && session.until == end) {
                 val deadline = if (Build.VERSION.SDK_INT >= 31) metrics.getMetric(FrameMetrics.DEADLINE) else 0L
                 val fallback = if (deadline > 0) 0L else display?.refreshRate
                     ?.takeIf { it.isFinite() && it > 0 }?.let { (1e9 / it).roundToLong() } ?: 0L
                 buffer.record(metrics.getMetric(FrameMetrics.TOTAL_DURATION),deadline,fallback,dropped,
-                    runtime.totalMemory() - runtime.freeMemory())
+                    runtime.totalMemory() - runtime.freeMemory(),
+                    if(Build.VERSION.SDK_INT>=31) metrics.getMetric(FrameMetrics.GPU_DURATION) else -1L)
+                val now=SystemClock.elapsedRealtime()
+                if(lastGc<0L || now-lastGc>=1200L) {
+                    buffer.runtime(RuntimeSample.read(),reset=lastGc<0L)
+                    lastGc=now
+                }
             }
         }
         val installed = runCatching {
@@ -221,6 +243,7 @@ internal fun PerformancePanel() {
                 v.export("Haula-tampilan.txt") { it.write(report.toByteArray()) }
             }
         }
+        ProfileActions(rows,running)
         if (meter != null && !running) Link("Bersihkan hasil tampilan") { v.meter = null }
     }
 }

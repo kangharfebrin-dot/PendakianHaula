@@ -80,7 +80,7 @@ private val family =
     )
 
 @Composable
-fun HaulaTheme(dark: Boolean, amoled: Boolean = false, content: @Composable () -> Unit) {
+fun HaulaTheme(dark: Boolean, amoled: Boolean = false, outdoor:Boolean=false, content: @Composable () -> Unit) {
     val scheme =
         if (!dark)
             lightColorScheme(
@@ -146,7 +146,13 @@ fun HaulaTheme(dark: Boolean, amoled: Boolean = false, content: @Composable () -
     val body =
         TextStyle(fontFamily = family, fontSize = 14.sp, lineHeight = 21.sp, letterSpacing = 0.sp)
     MaterialTheme(
-        colorScheme = scheme,
+        colorScheme = if(!outdoor) scheme else {
+            val fg=if(dark) Color.White else Color(0xff031814)
+            val bg=if(dark) Color(0xff00110e) else Color.White
+            scheme.copy(onBackground=fg,onSurface=fg,onSurfaceVariant=fg,
+                background=bg,surface=bg,outlineVariant=if(dark) Color(0xff8fa8a1) else Color(0xff64746f),
+                primary=if(dark) Lime else Color(0xff003429))
+        },
         typography =
             Typography(
                 bodyLarge = body.copy(fontSize = 16.sp),
@@ -238,7 +244,8 @@ fun Glyph(
     sz: Int = 48,
     click: () -> Unit,
 ) {
-    IconButton(click, Modifier.size(sz.dp).clip(CircleShape).background(bg)) {
+    val alpha=LocalLibrary.current.profile.field.graphics.opacity()
+    IconButton(tapFeedback(click), Modifier.size(sz.dp).clip(CircleShape).background(bg.copy(alpha=bg.alpha*alpha))) {
         Ic(v, tint, if (sz >= 48) 23 else 21, label)
     }
 }
@@ -254,7 +261,8 @@ fun Mark(v: ImageVector, bg: Color = soft, fg: Color = accent, sz: Int = 44) {
 
 @Composable
 fun Tag(label: String, fg: Color = accent, bg: Color = soft) {
-    Box(Modifier.background(bg, pill).padding(horizontal = 10.dp, vertical = 6.dp)) {
+    val alpha=LocalLibrary.current.profile.field.graphics.opacity()
+    Box(Modifier.background(bg.copy(alpha=bg.alpha*alpha), pill).padding(horizontal = 10.dp, vertical = 6.dp)) {
         Txt(label, 11, fg, bold, lines = 2)
     }
 }
@@ -282,7 +290,7 @@ fun Action(
             else -> MaterialTheme.colorScheme.onPrimary
         }
     Button(
-        click,
+        tapFeedback(click),
         mod.heightIn(min = if (LocalLibrary.current.profile.field.gloves) 60.dp else 50.dp),
         enabled,
         shape = small,
@@ -568,7 +576,11 @@ fun DateField(label: String, value: String, optional: Boolean = false, change: (
 }
 
 @Composable
-fun Pick(label: String, selected: String, options: List<String>, select: (Int) -> Unit) {
+fun Pick(label:String,selected:String,options:List<String>,select:(Int)->Unit) =
+    Pick(label,selected,options,options.size>7,select)
+
+@Composable
+internal fun Pick(label:String,selected:String,options:List<String>,searchable:Boolean,select:(Int)->Unit) {
     var show by remember { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth()
@@ -593,7 +605,7 @@ fun Pick(label: String, selected: String, options: List<String>, select: (Int) -
             title = { Title(label) },
             text = {
                 Column(verticalArrangement = gap) {
-                    if (options.size > 7) Field("Cari", q) { q = it }
+                    if (searchable) Field("Cari", q) { q = it }
                     Column(Modifier.heightIn(max = 360.dp).selectableGroup().verticalScroll(rememberScrollState())) {
                         if (options.none { it.contains(q,true) }) Sub("Tidak ada pilihan yang cocok.")
                         options.forEachIndexed { i, s ->

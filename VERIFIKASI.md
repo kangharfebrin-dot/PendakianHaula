@@ -1,4 +1,30 @@
-# Haula 4.2.0 • kode 16
+# Haula 4.3.0 • kode 17
+
+[Hasil 4.3.0](docs/tracking/haula-4.3.0.md) · [105 butir](docs/tracking/status-4.3.0.md) · [Rujukan](docs/tracking/riset-4.3.0.md) · [Panduan](PANDUAN.md)
+
+## Paket yang diperiksa
+
+Satu APK bertanda tangan berukuran **99.681.807 byte** atau **99,681807 MB** desimal. Ukuran 4.2.0 adalah 99.718.671 byte. Selisih −36.864 byte. Tersisa **318.193 byte** sebelum batas 100 MB desimal. Paket id.haula.trail mempertahankan sertifikat dan daftar izin 4.2.0. Manifest tidak mencantumkan android.permission.INTERNET. Peta, elevasi, koridor dan atlas berada di dalam APK.
+
+- SHA-256 untuk 4.3.0 adalah `3823109ba78b594bd8331ac71c7598ad93eea24482b96b5f4a090588aa892ff1`.
+- Acuan 4.2.0 kode 16 memiliki SHA-256 `0e48de0c2bc389dbe12030ccb993d5337e0b067af5a0b3919a486f4d65780f60`.
+- Tanda tangan, penyelarasan, versi, izin, isi arsip, format katalog dan rekonstruksi ikhtisar nasional diperiksa. Pemeriksaan mencakup 168 aset dan 9 klip suara. Arsip peta Indonesia tetap 60.902.524 byte dan model elevasi tetap 32.037.796 byte. Keduanya identik dengan 4.2.0.
+
+## Pengujian komputer
+
+**382 dari 382 pengujian komputer lulus dalam 56 kelompok.** Seluruh 302 pengujian 4.2.0 lulus kembali, ditambah 80 pengujian baru. Tidak ada pengujian yang dilewati. Android Lint melaporkan 0 kesalahan dan 24 peringatan. Peringatan mencakup target Android, versi pustaka dan penulisan komponen antarmuka. Tidak ada dependensi baru.
+
+Pengujian mencakup penerimaan GPS simulasi, filter gerak, peringatan dan pemusatan ulang saat merekam, jejak lama, ekspor CSV, pemulihan cadangan, peta diputar sambil zoom berbalik arah, Jelajah Bumi, perpindahan tur GPX dan permukaan 3D. Pada 144 bingkai peta tidak ada gambar kosong atau bagian layar kosong di 1.728 bagian yang diperiksa. Median kelima ukuran tur bertekstur membaik. Median peta 2D dan putaran medan lebih lambat di komputer, terutama peta dalam mode Hemat.
+
+Pengujian layar memakai simulasi dengan data buatan. Galeri lokal `out/pratinjau-4.3.0/index.html` berisi 149 gambar, termasuk 124 pasangan dengan 4.2.0. [Petunjuk build dan pemeriksaan](README.md#pengembangan) menjelaskan cara membuat laporan. Hasil uji dan APK dikecualikan dari Git.
+
+## Batas pemeriksaan
+
+Belum ada pemasangan atau uji fisik 4.3.0 pada Motorola. Keakuratan GPS di vegetasi rapat, jalur pulang yang bertumpuk, kemampuan sensor, kinerja GPU, waktu bingkai layar, suhu, daya dan pemulihan ketika layar terkunci tetap perlu diuji pada perangkat. Riwayat lama tidak diubah. Peningkatan versi pada HP yang berisi riwayat pribadi belum divalidasi.
+
+---
+
+## Arsip Haula 4.2.0 • kode 16
 
 [Catatan rilis dan perbandingan](docs/tracking/haula-4.2.0.md) · [Pelacakan 82 butir](docs/tracking/status-4.2.0.md) · [Riset](docs/tracking/riset-4.2.0.md) · [Panduan](PANDUAN.md)
 

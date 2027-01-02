@@ -311,6 +311,17 @@ class Terrain internal constructor(private val src: AssetSlice, internal val cor
     }
 }
 
+internal fun Peak.withSummitContext():Peak {
+    if(region!="Jawa Tengah") return this
+    if(referenceHeight!=null) return copy(region="Magelang, Jawa Tengah",
+        access=access.ifEmpty { "Sawit · Pendem · Gugik · Temu · Kudusan · Sekararum Kembangan" },
+        notes=listOf(notes,"Rujukan ketinggian puncak dari Pariwisata Jawa Tengah. Puncak Makam, Jiwa, Andong dan Alap-alap memiliki lokasi berbeda. Periksa titik tujuan dan pintu masuk sebelum berangkat.").filter(String::isNotBlank).joinToString(" "))
+    if((name=="Puncak Alap-alap" && at.lat == -7.386952 && at.lon == 110.372795) ||
+        (name=="Puncak Makam" && at.lat == -7.389376 && at.lon == 110.368703))
+        return copy(region="Andong, Magelang, Jawa Tengah")
+    return this
+}
+
 fun readPeaks(ctx: Context): List<Peak> {
     fun read(path: String) = runCatching {
         ctx.assets.open(path).catalogReader().useLines { lines ->
@@ -324,7 +335,7 @@ fun readPeaks(ctx: Context): List<Peak> {
                         Geo(v[2].toDouble(), v[3].toDouble(), v[4].toDoubleOrNull()),
                         v.getOrNull(5).orEmpty(),
                         v.getOrNull(6).orEmpty(),
-                    )
+                    ).withSummitContext()
                 }
                 .toList()
         }

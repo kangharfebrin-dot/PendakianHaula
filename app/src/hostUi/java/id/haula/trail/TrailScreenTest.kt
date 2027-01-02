@@ -50,7 +50,7 @@ class TrailScreenTest {
         val dir = System.getProperty("haula.screens")?.let(::File) ?: return
         ui.waitForIdle()
         ui.runOnIdle {
-            val view = if (name=="bumi-cakupan")
+            val view = if (name in setOf("medan-titik","tur-kendali","tur-ulangi","dasbor-urutan"))
                 requireNotNull(org.robolectric.shadows.ShadowDialog.getLatestDialog().window).decorView
                 else ui.activity.window.decorView
             val bitmap = Bitmap.createBitmap(view.width,view.height,Bitmap.Config.ARGB_8888)
@@ -1260,6 +1260,11 @@ class TrailScreenTest {
         assertTrue(distance(next,requireNotNull(map.indicator))<.02)
         ui.runOnIdle { map.move(here.copy(lon=here.lon+.035),16) }
         waitForMap()
+        receiverTick()
+        ui.runOnIdle { simulated.simulateLocation(sample(next)) }
+        ui.mainClock.advanceTimeBy(600)
+        ui.waitForIdle()
+        ui.onNodeWithText("Jelajah bebas",substring=true).assertIsDisplayed()
         screen("gps-bebas")
         press(icon("Lokasi saya"))
         ui.mainClock.advanceTimeBy(500)
@@ -1282,6 +1287,61 @@ class TrailScreenTest {
         assertTrue(vm.db.data.hikes.isEmpty())
         press(ui.onNodeWithText("GPS ±6",substring=true))
         awaitLabel("Diagnostik")
+    }
+
+    @Suppress("DEPRECATION")
+    @Test fun gps43PanDoesNotHideTheWarningOrCoverTheElevationChip() {
+        val vm=start()
+        val app=ui.activity.application
+        val manager = ui.activity.getSystemService(android.location.LocationManager::class.java)
+        val provider = android.location.LocationManager.GPS_PROVIDER
+        val simulated = org.robolectric.Shadows.shadowOf(manager)
+        val first=Geo(-7.453,110.439)
+        val next=first.copy(lon=first.lon+.003)
+        ui.runOnIdle {
+            org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.ACCESS_COARSE_LOCATION,
+                android.Manifest.permission.ACCESS_FINE_LOCATION)
+            simulated.setProviderEnabled(provider,true)
+            vm.db.editProfile { it.copy(densityProbe=true) }
+            vm.mapCenter=first
+            vm.mapZoom=16
+            vm.root(Screen.MAP)
+        }
+        ui.waitForIdle()
+        press(icon("Lokasi saya"))
+        fun receiverPoint(at:Geo) {
+            ui.runOnIdle {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(1220))
+                simulated.simulateLocation(android.location.Location(provider).apply {
+                    latitude=at.lat
+                    longitude=at.lon
+                    accuracy=6f
+                    time=now()
+                    elapsedRealtimeNanos=android.os.SystemClock.elapsedRealtimeNanos()
+                })
+            }
+            ui.mainClock.advanceTimeBy(480)
+            ui.waitForIdle()
+        }
+        receiverPoint(first)
+        ui.onNodeWithText("GPS ±6",substring=true).assertIsDisplayed()
+        waitForMap()
+        receiverPoint(next)
+        val warning=ui.onNodeWithText("Lonjakan GPS",substring=true)
+        warning.assertIsDisplayed()
+        dragMap(64f,55f)
+        warning.assertIsDisplayed()
+        ui.onNodeWithText("GPS ±6",substring=true).assertDoesNotExist()
+        icon("Pusat kisi elevasi").assertIsDisplayed()
+        awaitLabel("Koridor · ≈31 m")
+        val top=warning.fetchSemanticsNode().boundsInRoot
+        val lower=text("Koridor · ≈31 m").fetchSemanticsNode().boundsInRoot
+        assertTrue("Peringatan $top tertutup label $lower",top.bottom<=lower.top)
+        screen("gps-peringatan")
+        receiverPoint(next.copy(lat=next.lat+.00001))
+        warning.assertDoesNotExist()
+        ui.onNodeWithText("Jelajah bebas",substring=true).assertIsDisplayed()
+        assertTrue(vm.db.data.hikes.isEmpty())
     }
 
     @Test fun gpsStaleFixNeverMovesCameraAndPanKeepsRecordingIndependent() {
@@ -1807,6 +1867,56 @@ class TrailScreenTest {
         press(text("Hapus ringkasan uji").performScrollTo())
         press(text("Hapus"))
         assertTrue(vm.db.data.profile.fieldChecks.isEmpty())
+        text("LANGIT DAN SINYAL").performScrollTo().assertIsDisplayed()
+        screen("gps-grafik")
+    }
+
+    @Test fun gps43SkyAndSignalFollowTheReceiverAndClearWhenItStops() {
+        val vm=start()
+        val ctx=ui.activity
+        val manager=ctx.getSystemService(android.location.LocationManager::class.java)
+        val provider=android.location.LocationManager.GPS_PROVIDER
+        val sim=org.robolectric.Shadows.shadowOf(manager)
+        ui.runOnIdle {
+            org.robolectric.Shadows.shadowOf(ctx.application).grantPermissions(
+                android.Manifest.permission.ACCESS_COARSE_LOCATION,android.Manifest.permission.ACCESS_FINE_LOCATION)
+            sim.setProviderEnabled(provider,true)
+            vm.push(Screen.DEVICE)
+        }
+        press(text("Baca posisi sekarang").performScrollTo())
+        awaitLabel("LANGIT DAN SINYAL")
+        text("LANGIT DAN SINYAL").performScrollTo().assertIsDisplayed()
+        repeat(38) { i ->
+            ui.runOnUiThread {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(1010))
+                val sky=android.location.GnssStatus.Builder()
+                for(n in 0..12) {
+                    val cn=if(i in 16..22) 18f+n%4 else 26f+(n+i)%16
+                    sky.addSatellite(1,1+n,cn,(14+n*41%72).toFloat(),(12+n*137%360).toFloat(),
+                        true,true,n<9,false,0f,false,0f)
+                }
+                // Two carrier bands from one satellite must count only once.
+                sky.addSatellite(1,1,12f,14f,12f,true,true,false,false,0f,false,0f)
+                sim.simulateGnssStatus(sky.build())
+                sim.simulateLocation(android.location.Location(provider).apply {
+                    latitude=-7.45
+                    longitude=110.44
+                    accuracy=if(i in 16..22) 20f+(i-16) else 5f+i%3
+                    time=now()
+                    elapsedRealtimeNanos=android.os.SystemClock.elapsedRealtimeNanos()
+                })
+            }
+            ui.mainClock.advanceTimeBy(40)
+        }
+        awaitLabel("C/N₀ median")
+        icon("Diagram satelit. 9 dari 13 satelit dipakai.").performScrollTo()
+        ui.onNodeWithText("titik akurasi HP",substring=true).performScrollTo().assertIsDisplayed()
+        icon("Diagram satelit. 9 dari 13 satelit dipakai.").assertIsDisplayed()
+        screen("gps-langit")
+        ui.runOnIdle {sim.simulateGnssStatusStopped()}
+        awaitLabel("Menunggu data satelit dari ponsel.")
+        text("C/N₀ median").assertDoesNotExist()
+        assertTrue(vm.db.data.hikes.isEmpty() && vm.db.data.pins.isEmpty())
     }
 
     @Test fun playInTerrainKeepsMovingDuringPanAndRefocusesInFullscreen() {
@@ -1947,6 +2057,346 @@ class TrailScreenTest {
     private fun showFeature(vm:Hub,code:String,key:String="") {
         ui.runOnIdle {vm.stack.add(searchFeatures(code).single().destination(key,vm.mapCenter))}
         ui.waitForIdle()
+    }
+
+    @Test fun andong43ShowsTheReferenceSeparateFromTheMeasuredProfile() {
+        val vm=start()
+        ui.waitUntil(20000) { vm.db.peaks.value.any { it.referenceHeight!=null } }
+        val peaks=vm.db.peaks.value
+        val target=peaks.single { it.referenceHeight!=null }
+        assertTrue(target.matches("Andong Magelang"))
+        assertTrue(peaks.count { it.name==target.name }>=2)
+        ui.runOnIdle { vm.push(Screen.PEAK,target.key) }
+        awaitLabel("Rujukan puncak")
+        text("Rujukan puncak").performScrollTo().assertIsDisplayed()
+        text("Est. medan").assertExists()
+        awaitLabel(meters(requireNotNull(vm.db.terrain?.elevation(target.at))))
+        screen("tujuan-andong")
+    }
+
+    @Test fun gps43ReportAllowsRawExportWhenNoPointWasAccepted() {
+        val vm=start()
+        val t=1_700_000_000_000L
+        val h=Hike("Uji penerimaan",started=t,end=t+25_000L,activeTime=25_000L)
+        val rows=List(4) { i -> Sample(hike=h.id,lat=-7.0,lon=109.0,altitude=null,time=t+i*6000L,
+            accuracy=62.0,reason="Akurasi rendah",start=true) }
+        runBlocking { vm.db.replace(Library(hikes=listOf(h)),rows) }
+        ui.runOnIdle { vm.push(Screen.REPORT,h.id) }
+        awaitLabel("Ekspor data GPS mentah CSV")
+        ui.onNodeWithText("Semua bacaan tersaring",substring=true).performScrollTo().assertIsDisplayed()
+        text("Ekspor data GPS mentah CSV").performScrollTo().assertIsDisplayed()
+        text("Simpan GPX").assertDoesNotExist()
+        text("Jelajahi rekaman").assertDoesNotExist()
+        ui.onNodeWithText("CSV berisi koordinat",substring=true).performScrollTo().assertIsDisplayed()
+        screen("gps-tersaring")
+        assertEquals(rows,runBlocking { vm.db.points(h.id,true) }.map { it.copy(seq=0) })
+    }
+
+    @Test fun andong43ReportExplainsGapsAndComparesTheMapWithoutSavingOverHistory() {
+        val vm=start()
+        val t=1_700_000_000_000L
+        val hike=Hike("Contoh pemeriksaan",started=t,end=t+191_000L,length=180.0,activeTime=191_000L,
+            moving=191_000L,up=20.0,top=1700.0,bottom=1680.0)
+        val summit=Geo(-7.388670,110.371554)
+        val sample=List(21) { i->
+            val at=if(i==0) summit else requireNotNull(projectPoint(summit,252.0,9.0*(if(i==2)1 else i)))
+            Sample(hike=hike.id,lat=at.lat,lon=at.lon,altitude=1680.0+i,
+                time=t+if(i==0)0 else 1000L+10_000L*(i-1),accuracy=if(i==0)8.0 else 4.0,
+                reason=if(i==2)"Diam" else "",start=i==0)
+        }
+        runBlocking { vm.db.replace(Library(hikes=listOf(hike)),sample) }
+        ui.runOnIdle { vm.push(Screen.REPORT,hike.id) }
+        awaitLabel("Laju stabil")
+        waitForMap(null)
+        press(text("Rincian waktu dan laju").performScrollTo())
+        ui.onNodeWithText("Jeda / celah adalah total",substring=true).performScrollTo().assertIsDisplayed()
+        text("Saat aktif").performScrollTo().assertIsDisplayed()
+        screen("jejak-waktu")
+        press(text("Tutup rincian waktu").performScrollTo())
+        // Scroll the vertical report before targeting its horizontal speed tabs.
+        text("Lihat titik mentah di peta").performScrollTo().assertIsDisplayed()
+        press(text("Antartitik").performScrollTo())
+        ui.onNodeWithText("Setiap pasangan titik",substring=true).assertExists()
+        press(text("Laju stabil").performScrollTo())
+        ui.onNodeWithText("Dihitung dari jejak",substring=true).performScrollTo().assertIsDisplayed()
+        text("Lihat titik mentah di peta").performScrollTo().assertIsDisplayed()
+        screen("jejak-laju")
+        press(text("Analisis rekaman").performScrollTo())
+        awaitLabel("SELA TERLAMA DALAM SATU SEGMEN")
+        ui.onNodeWithText("Laju awal ",substring=true).performScrollTo().assertIsDisplayed()
+        press(text("Bandingkan dengan setapak peta").performScrollTo())
+        awaitLabel("SELISIH DENGAN SETAPAK")
+        val extreme=ui.onNodeWithText("Tinjau selisih terbesar",substring=true)
+        extreme.performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Selisih dapat berasal",substring=true).performScrollTo().assertIsDisplayed()
+        screen("jejak-setapak")
+        press(extreme)
+        waitForMap(null)
+        assertEquals(Screen.MAP,vm.dest.page)
+        screen("jejak-tinjau")
+        assertEquals(hike.id,vm.dest.id)
+        assertNotNull(vm.dest.at)
+        assertEquals(hike,vm.db.data.history.single())
+        assertEquals(sample,runBlocking { vm.db.points(hike.id,true) }.map { it.copy(seq=0) })
+    }
+
+    @Test fun map43ResumeKeepsTheDrawnFrameAndItsViewport() {
+        val vm=start()
+        val here=Geo(-7.453,110.442)
+        ui.runOnIdle {vm.push(Screen.MAP,at=here)}
+        val map=ui.runOnIdle { requireNotNull(findMap(ui.activity.window.decorView)) }
+        ui.runOnIdle {map.restore(here,15.3,42.0)}
+        waitForMap(null,requireTrail=true)
+        val before=ui.runOnIdle {map.plane}
+        ui.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+        ui.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        waitForMap(null,requireTrail=true)
+        val resumed=ui.runOnIdle {requireNotNull(findMap(ui.activity.window.decorView))}
+        assertEquals(before,resumed.plane)
+        screen("peta-kembali")
+    }
+
+    @Test fun tour43SwipeOnSpeedDoesNotStealFreePans() {
+        val vm=start()
+        val trail=hillTrail()
+        ui.runOnIdle {vm.db.save(trail);vm.push(Screen.EXPLORE,trail.id)}
+        awaitLabel("Profil")
+        waitForMap()
+        press(icon("Layar penuh"))
+        val map=ui.runOnIdle {requireNotNull(findMap(ui.activity.window.decorView))}
+        fun swipeControl(direction:Int) {
+            val speed=icon("Kecepatan putar").assertIsDisplayed()
+            speed.performTouchInput {
+                swipe(center,center+androidx.compose.ui.geometry.Offset(direction*58f,0f),270)
+            }
+            // The touch-up and the subsequent recomposition are separate frames.
+            ui.waitForIdle()
+            repeat(7) { ui.mainClock.advanceTimeByFrame(); ui.waitForIdle() }
+        }
+        ui.mainClock.autoAdvance=false
+        try {
+            swipeControl(1)
+            icon("Jeda simulasi").assertIsDisplayed()
+            ui.mainClock.advanceTimeBy(1500)
+            val before=ui.runOnIdle {requireNotNull(map.displayedSample).along}
+            assertTrue(before>0.0)
+            swipeControl(-1)
+            icon("Jeda simulasi").assertIsDisplayed()
+            val after=ui.runOnIdle { requireNotNull(map.displayedSample).along }
+            assertTrue("Rewind should move back from $before to an earlier position, got $after",after<before)
+            swipeControl(1)
+            icon("Simulasikan jalur").assertIsDisplayed()
+        } finally {ui.mainClock.autoAdvance=true}
+        assertEquals(trail,vm.db.data.trail(trail.id))
+    }
+
+    @Test fun dashboard43DragReordersValuesForJustTheSelectedMode() {
+        val vm=start()
+        val original=vm.db.data.profile
+        val mode=original.mode
+        val positions=original.layoutFor(mode).order
+        ui.runOnIdle {vm.push(Screen.SETTINGS)}
+        press(text("Atur tiga angka utama").performScrollTo())
+        val row=icon("Urutan angka dasbor").performScrollTo()
+        row.performTouchInput {
+            swipe(androidx.compose.ui.geometry.Offset(width*.12f,center.y),
+                androidx.compose.ui.geometry.Offset(width*.85f,center.y),490)
+        }
+        ui.waitForIdle()
+        screen("dasbor-urutan")
+        press(text("Simpan"))
+        val expected=original.layoutFor(mode).copy(order=reordered(positions,0,2))
+        assertEquals(expected,vm.db.data.profile.layoutFor(mode))
+        assertEquals(original.copy(dashboards=original.dashboards+(mode to expected)),vm.db.data.profile)
+    }
+
+    @Test fun field43ControlsKeepLocationReachableAndRestoreWithOneTouch() {
+        val vm=start()
+        val original=vm.db.data.profile
+        ui.runOnIdle { vm.push(Screen.SETTINGS) }
+        press(text("Peta dan grafis"))
+        fun pick(label:String,choice:String) {
+            press(text(label).performScrollTo())
+            press(text(choice))
+        }
+        pick("Sembunyikan setelah","5 detik")
+        pick("Sisi tombol","Tangan kiri")
+        pick("Tinggi tombol lokasi","Lebih tinggi")
+        pick("Pintasan di atas penanda","Grafis")
+        pick("Latar tombol dan status","Transparan")
+        press(text("Kontrol"))
+        text("KONTROL PETA").assertIsDisplayed()
+        screen("kontrol-peta")
+        press(text("Navigasi minimalis").performScrollTo())
+        press(text("Kontras luar ruang").performScrollTo())
+        press(text("Getaran tombol").performScrollTo())
+        press(text("Utara saat berpindah tampilan").performScrollTo())
+        val saved=vm.db.data.profile.field
+        assertEquals(1,saved.hand)
+        assertEquals(original.field.graphics.copy(minimal=true,feedback=true,outdoor=true,
+            hideAfter=1,dock=2,shortcut=5,panel=2,keepNorth=true),saved.graphics)
+        ui.runOnIdle { vm.root(Screen.MAP) }
+        waitForMap(null)
+        icon("Tampilkan alat peta").assertIsDisplayed()
+        screen("peta-minimal")
+        press(icon("Tampilkan alat peta"))
+        icon("Grafis").assertIsDisplayed()
+        screen("peta-tangan-kiri")
+        ui.mainClock.advanceTimeBy(5250)
+        icon("Tampilkan alat peta").assertIsDisplayed()
+        press(icon("Tampilkan alat peta"))
+        press(icon("Grafis"))
+        text("KONTROL PETA").performScrollTo().assertIsDisplayed()
+        assertEquals(saved,vm.db.data.profile.field)
+    }
+
+    @Test fun globe43SavePoseOrbitAndSelectRegionalDetail() {
+        val vm=start()
+        val prefs=ui.activity.getSharedPreferences("tourPositions",0)
+        val before=vm.db.data
+        ui.runOnIdle { vm.push(Screen.EARTH_VIEW) }
+        waitEarth()
+        press(icon("Panduan globe"))
+        press(text("Relief di atas citra").performScrollTo())
+        press(text("Simpan sudut pandang • 0/40").performScrollTo())
+        ui.onNode(hasSetTextAction()).performTextReplacement("Pos pandang")
+        press(text("Simpan"))
+        press(text("Buka favorit • 1").performScrollTo())
+        text("Pos pandang").performScrollTo().assertIsDisplayed()
+        val saved=EarthFavorite.parse(checkNotNull(prefs.getString("earthSaved",null)))
+        assertEquals("Pos pandang",saved?.name)
+        screen("bumi-favorit")
+        press(text("Atur jarak dan kemiringan kamera").performScrollTo())
+        val sliders=ui.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+        sliders[0].performSemanticsAction(SemanticsActions.SetProgress) { it(8f) }
+        sliders[1].performSemanticsAction(SemanticsActions.SetProgress) { it(38f) }
+        waitEarth()
+        ui.onNodeWithText("Kemiringan 38°",substring=true).assertIsDisplayed()
+        screen("bumi-kamera")
+        press(text("Tegak"))
+        press(text("Selesai"))
+        waitEarth()
+        assertEquals(before,vm.db.data)
+    }
+
+    @Test fun globe43TwoMountainTourCanStopAndReturnToTheGlobe() {
+        val vm=start()
+        val before=vm.db.data
+        ui.runOnIdle { vm.push(Screen.EARTH_VIEW) }
+        waitEarth()
+        press(icon("Panduan globe"))
+        fun add(count:Int,area:String) {
+            press(text("Tambah gunung • $count/8").performScrollTo())
+            ui.onNode(hasSetTextAction()).performTextReplacement(area)
+            press(text("Gunung $area").performScrollTo())
+        }
+        add(0,"Merbabu")
+        add(1,"Rinjani")
+        val takeOff=text("Terbang").performScrollTo()
+        screen("bumi-pilihan")
+        ui.mainClock.autoAdvance=false
+        try {
+            takeOff.performSemanticsAction(SemanticsActions.OnClick)
+            ui.mainClock.advanceTimeBy(480)
+            icon("Hentikan orbit").assertIsDisplayed()
+            ui.onNodeWithText("1/2 • Gunung Merbabu").assertIsDisplayed()
+            ui.mainClock.advanceTimeBy(7610)
+            ui.onNodeWithText("2/2 • Gunung Rinjani").assertIsDisplayed()
+            icon("Hentikan orbit").performSemanticsAction(SemanticsActions.OnClick)
+            ui.mainClock.advanceTimeBy(80)
+        } finally {ui.mainClock.autoAdvance=true}
+        waitEarth()
+        icon("Hentikan orbit").assertDoesNotExist()
+        assertEquals(before,vm.db.data)
+    }
+
+    @Test fun terrain43CrossSectionAndSurfaceComparisonStayOnTheSameRoute() {
+        val vm=start()
+        val trail=hillTrail()
+        ui.runOnIdle {vm.db.save(trail);vm.push(Screen.TERRAIN,trail.id,trail.name)}
+        waitForTerrain()
+        press(text("Bandingkan permukaan").performScrollTo())
+        waitForTerrain()
+        screen("medan-banding")
+        press(text("Potongan melintang").performScrollTo())
+        ui.waitUntil(18000) {
+            ui.onAllNodesWithContentDescription("Profil melintang kiri ke kanan").fetchSemanticsNodes().isNotEmpty()
+        }
+        icon("Profil melintang kiri ke kanan").performScrollTo().performTouchInput {
+            swipe(center,androidx.compose.ui.geometry.Offset(width*.83f,center.y),310)
+        }
+        ui.onNodeWithText("ke kanan",substring=true).performScrollTo().assertIsDisplayed()
+        screen("medan-potongan")
+        assertEquals(trail,vm.db.data.trail(trail.id))
+    }
+
+    @Test fun terrain43InspectARealSurfaceAndTryFourMoreCameras() {
+        val vm=start()
+        val trail=hillTrail()
+        ui.runOnIdle {vm.db.save(trail);vm.push(Screen.TERRAIN,trail.id,trail.name)}
+        waitForTerrain()
+        press(text("Arah").performScrollTo())
+        waitForTerrain()
+        ui.onNodeWithText("Arah menurun",substring=true).assertExists()
+        screen("medan-arah")
+        icon("Relief 3D").performTouchInput { longClick(center) }
+        awaitLabel("Titik medan")
+        ui.onNodeWithText("jarak sampel",substring=true).assertExists()
+        screen("medan-titik")
+        press(text("Tutup"))
+        press(text("Ketinggian").performScrollTo())
+        waitForTerrain()
+        for(name in extraCameras) {
+            press(text(name).performScrollTo())
+            waitForTerrain()
+        }
+        screen("medan-kamera")
+        press(text("Bebas").performScrollTo())
+        press(text("Kamera bebas • atur arah dan kemiringan").performScrollTo())
+        icon("Arah pandang 3D").performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(90f) }
+        text("Arah pandang • 90° T").performScrollTo().assertIsDisplayed()
+        icon("Kemiringan kamera 3D").performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(45f) }
+        text("Kemiringan kamera • 45°").performScrollTo().assertIsDisplayed()
+        icon("Pembesaran kamera 3D").performScrollTo().assertIsDisplayed()
+        text("Luruskan ke utara dan pusatkan").performScrollTo().assertIsDisplayed()
+        screen("medan-bebas")
+        assertEquals(trail,vm.db.data.trail(trail.id))
+    }
+
+    @Test fun tour43CanBookmarkAndLoopFromTransportWithoutEditingTheGpx() {
+        val vm=start()
+        val source=hillTrail()
+        // A–B is explicitly scoped to one continuous recording. The full
+        // fixture contains two separate segments and its summit is in #2.
+        val trail=source.copy(points=source.points.take(RouteIndex(source.points).end(0)+1))
+        ui.runOnIdle {vm.db.save(trail);vm.push(Screen.EXPLORE,trail.id)}
+        awaitLabel("Profil")
+        waitForMap(null)
+        fun controls(){
+            press(icon("Kecepatan putar"))
+            press(text("Kendali tur"))
+        }
+        controls()
+        press(text("Tur adaptif"))
+        press(text("Simpan titik tur ini").performScrollTo())
+        text("Lepas titik ini dari favorit").assertExists()
+        screen("tur-kendali")
+        press(ui.onNodeWithText("Tandai A • ",substring=true).performScrollTo())
+        press(icon("Akhir jalur"))
+        controls()
+        ui.mainClock.autoAdvance=false
+        try {
+            press(text("Tandai B dan ulangi"))
+            ui.mainClock.advanceTimeBy(660)
+            icon("Jeda simulasi").assertIsDisplayed()
+            press(icon("Jeda simulasi"))
+            ui.mainClock.advanceTimeBy(180)
+        } finally { ui.mainClock.autoAdvance=true }
+        controls()
+        text("Akhiri ulang A–B").assertExists()
+        screen("tur-ulangi")
+        press(text("Akhiri ulang A–B"))
+        assertEquals(trail,vm.db.data.trail(trail.id))
     }
 
     private fun waitEarth() {
@@ -2168,6 +2618,55 @@ class TrailScreenTest {
                 vm.root(Screen.HOME)
             }
         }
+    }
+
+    @Test fun tour43PlaysAcrossMapTerrainAndGlobeUntilExplicitPause() {
+        val vm=start()
+        val trail=hillTrail()
+        ui.runOnIdle { vm.db.save(trail);vm.push(Screen.EXPLORE,trail.id,routeCursor=20.5) }
+        waitForMap()
+        ui.mainClock.autoAdvance=false
+        fun tick(ms:Long=100) {
+            ui.waitForIdle()
+            ui.mainClock.advanceTimeBy(ms)
+            ui.waitForIdle()
+        }
+        fun expectIcon(label:String) {
+            ui.waitUntil(24000) {
+                tick()
+                ui.onAllNodesWithContentDescription(label).fetchSemanticsNodes().isNotEmpty()
+            }
+            icon(label).assertIsDisplayed()
+        }
+        try {
+            press(icon("Simulasikan jalur"))
+            tick(700)
+            press(icon("Ubah tampilan tur"))
+            tick(350)
+            press(text("Medan 3D"))
+            expectIcon("Jeda 3D")
+            val terrainAt=requireNotNull(vm.dest.routeCursor)
+            assertTrue(terrainAt>20.5)
+            tick(400)
+            press(icon("Lihat di Bumi"))
+            expectIcon("Jeda tur")
+            assertTrue(requireNotNull(vm.dest.routeCursor)>=terrainAt)
+            tick(500)
+            press(text("Peta 2D"))
+            expectIcon("Jeda simulasi")
+            val back=requireNotNull(vm.dest.routeCursor)
+            tick(800)
+            press(icon("Jeda simulasi"))
+            expectIcon("Simulasikan jalur")
+            val map=ui.runOnIdle {requireNotNull(findMap(ui.activity.window.decorView))}
+            assertTrue(ui.runOnIdle { requireNotNull(map.displayedSample).index }>back)
+            press(icon("Ubah tampilan tur"))
+            tick(350)
+            press(text("Jelajahi Bumi"))
+            expectIcon("Putar tur")
+            assertNull(vm.dest.continueTour)
+        } finally { ui.mainClock.autoAdvance=true }
+        assertEquals(trail,vm.db.data.trail(trail.id))
     }
 
     @Test fun sameCursorSurvivesReturningFromGlobeAndSwitchingToTerrain() {

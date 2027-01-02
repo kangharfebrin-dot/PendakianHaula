@@ -25,10 +25,10 @@ import kotlinx.coroutines.flow.*
 import kotlin.math.*
 
 private data class TerrainImage(val surface:android.graphics.Bitmap,val ink:android.graphics.Picture,
-    val start:Long,val full:Boolean,val pose:TerrainPose)
+    val start:Long,val full:Boolean,val pose:TerrainPose,val lens:GroundView?,val divider:Float)
 private data class TerrainFrame(val pose: TerrainPose, val stretch: Float, val contours: Boolean, val slope: Boolean,
     val landscape: Boolean, val details: Boolean, val size: IntSize,
-    val marker: FlightMarker?, val moving: Boolean, val camera:TourCamera?,val leg:Int, val sun:SunRay?,val rejoin:TerrainReturn?)
+    val marker: FlightMarker?, val moving: Boolean, val camera:TourCamera?,val leg:Int, val sun:SunRay?,val rejoin:TerrainReturn?,val aspect:Boolean,val divider:Float)
 private val terrainState = Saver<TerrainPose, FloatArray>(
     save = { floatArrayOf(it.angle,it.tilt,it.zoom,it.x,it.y) },
     restore = { TerrainPose(it[0],it[1],it[2],it[3],it[4]) },
@@ -36,9 +36,9 @@ private val terrainState = Saver<TerrainPose, FloatArray>(
 
 private fun Modifier.terrainGestures(
     panOnly:Boolean, flight:RoutePlayer?, pose:()->TerrainPose, trim:(Float,Float)->Unit,
-    change:(TerrainPose)->Unit,
+    inspect:State<(Float,Float)->Unit>,change:(TerrainPose)->Unit,
 ) = pointerInput(flight) {
-    detectTapGestures(onDoubleTap = { tap ->
+    detectTapGestures(onLongPress={ tap->inspect.value(tap.x/size.width,tap.y/size.height) },onDoubleTap = { tap ->
         val p = pose()
         val unit = min(size.width,size.height).coerceAtLeast(1)
         val factor = if (p.zoom >= 7.99f) 1f/p.zoom else 2f
@@ -82,7 +82,9 @@ fun TerrainView(d: Destination) {
     val v = hub
     val db = repo
     val graphics=lib.profile.field.graphics
-    val reduced=reducedGraphics(graphics)
+    val pressure=graphicsPressure(graphics,MapTask.TERRAIN)
+    val reduced=pressure>=2
+    val busy by db.recording.collectAsStateWithLifecycle()
     val gpu=remember { SurfaceFilter() }
     var panorama by rememberSaveable { mutableStateOf(false) }
     var rotation by remember { mutableFloatStateOf(0f) }
@@ -103,7 +105,7 @@ fun TerrainView(d: Destination) {
     val index = flight?.first
     var split by rememberSaveable { mutableStateOf(d.tool=="H07") }
     var photoPreview by rememberSaveable {mutableStateOf(d.tool=="E04")}
-    val preference=when(graphics.camera) { 0->5;1->4;2->1;3->2;4->3;else->0 }
+    val preference=when(graphics.camera) { 0->5;1->4;2->1;3->2;4->3;in 6..9->graphics.camera;else->0 }
     var cameraMode by rememberSaveable { mutableIntStateOf(when(d.tool) {"H19"->1;"H20"->2;else->preference}) }
     var lighting by rememberSaveable { mutableStateOf(graphics.sun || d.tool in listOf("H21","H22","H28")) }
     var day by rememberSaveable { mutableStateOf(today()) }
@@ -111,7 +113,7 @@ fun TerrainView(d: Destination) {
     var minutes by rememberSaveable { mutableIntStateOf(if(graphics.sun) java.time.LocalTime.now().let { it.hour*60+it.minute } else 420) }
     var linked by remember { mutableStateOf<HaulaMap?>(null) }
     val player = if (index != null) rememberPlayer(index,flight.second,if (split) linked else null, pins=route?.pins.orEmpty()) else null
-    var engaged by rememberSaveable { mutableStateOf(d.tool in listOf("H19","H20") || d.routeCursor!=null && cameraMode in 1..4) }
+    var engaged by rememberSaveable { mutableStateOf(d.tool in listOf("H19","H20") || d.routeCursor!=null && followView(cameraMode)) }
     var showHead by rememberSaveable { mutableStateOf(engaged || d.routeCursor!=null) }
     var frozen by remember { mutableStateOf<Geo?>(null) }
     var releasedLeg by remember(player) { mutableIntStateOf(-1) }
@@ -178,10 +180,11 @@ fun TerrainView(d: Destination) {
     val model by produceState<Result<Triple<TerrainScene,TerrainDetails?,EarthDrape?>>?>(null,center,radius,points) {
         // The old scene keeps drawing while the upcoming one is built.
         // A discontinuity in the GPX waits for its own terrain below.
-        value = withContext(Dispatchers.Default) {
+        value = withContext(DrawingQueue.spare) {
             runCatching {
                 val grid = TerrainScene(checkNotNull(db.terrain) { "Data elevasi tidak terbaca." },
                     center,radius,points,surroundings = true) { ensureActive() }
+                grid.summit // cache on the bounded background worker before publishing this scene
                 val detail = try {
                     grid.readDetails(db.ctx.assets,db.peaks.value,route?.pins.orEmpty()) { ensureActive() }
                 } catch (cancel: CancellationException) {
@@ -199,23 +202,25 @@ fun TerrainView(d: Destination) {
     var features by rememberSaveable { mutableStateOf(true) }
     var pose by rememberSaveable(stateSaver = terrainState) {
         mutableStateOf(if (whole && cameraMode==5) routeOverview else TerrainPose(angle=d.viewAngle?.toFloat() ?: -26f,
+            tilt=d.viewPitch?.let { (90.0-it).toFloat().coerceIn(12f,86f) } ?: 39f,
             zoom=d.viewSpan?.takeIf { it>0 }?.let { (radius*2.45/it).coerceIn(.6,8.0).toFloat() } ?: 1f))
     }
-    LaunchedEffect(panorama,graphics.fps,reduced) {
+    LaunchedEffect(panorama,graphics,pressure) {
         if (panorama) {
             val start=withFrameNanos { it }
-            var last=start
+            val gate=FrameGate()
             while (isActive) {
                 val t=withFrameNanos { it }
-                if (t-last<graphics.intervalMs(reduced)*1_000_000L-900_000L) continue
+                if (!gate.allow(t,graphics.intervalAt(pressure))) continue
                 rotation=signedAngle((t-start)/1e9*8.0).toFloat()
-                last=t
             }
         }
     }
     var stretch by rememberSaveable { mutableFloatStateOf(1f) }
     var contours by rememberSaveable { mutableStateOf(true) }
     var slope by rememberSaveable { mutableStateOf(d.tool=="H25") }
+    var aspect by rememberSaveable { mutableStateOf(false) }
+    var compare by rememberSaveable { mutableFloatStateOf(-1f) }
     var panOnly by rememberSaveable { mutableStateOf(false) }
     var fullscreen by rememberSaveable { mutableStateOf(graphics.full) }
     var viewport by remember { mutableStateOf(IntSize.Zero) }
@@ -229,8 +234,8 @@ fun TerrainView(d: Destination) {
     val context = model?.getOrNull()?.second
     val drape=model?.getOrNull()?.third
     val photo=photoPreview || lib.profile.field.photoTerrain
-    val textured=photo && drape!=null && !slope && landscape
-    val budget = remember { RenderBudget() }
+    val textured=(photo || compare>=0) && drape!=null && !slope && !aspect && landscape
+    val budget = remember(graphics.fps,pressure,graphics.quality) { RenderBudget(graphics.intervalAt(pressure)) }
     val smoother=remember { TourSmoother() }
     val critical=lib.profile.field.critical && live.battery in 0..lib.profile.lowBattery
     val ray=remember(lighting,center,day,minutes,zone) {
@@ -256,10 +261,10 @@ fun TerrainView(d: Destination) {
     } }
     SideEffect {
         player?.waitingForScene = waiting
-        player?.autoReturnAllowed=cameraMode in 1..4 && !panorama
+        player?.autoReturnAllowed=followView(cameraMode) && !panorama
         player?.maxSpeed = when(cameraMode) {
             2 -> 5.0
-            1,3 -> 48.0 / max(1f,pose.zoom)
+            1,3,7,8 -> 48.0 / max(1f,pose.zoom)
             else -> 135.0 / max(1f,pose.zoom)
         }
     }
@@ -268,7 +273,7 @@ fun TerrainView(d: Destination) {
     }
     // Do not queue a render per event. Finish the in-flight preview, take only
     // the latest pose, and cancel high resolution work if the camera moves again.
-    LaunchedEffect(grid,recorded,fix,stale,density,player,index,saving,critical,photo,drape,graphics,reduced) {
+    LaunchedEffect(grid,recorded,fix,stale,density,player,index,saving,critical,photo,drape,graphics,pressure,busy) {
         if (grid == null) { bitmap.value = null; lastSharp = null; sharp = false; return@LaunchedEffect }
         var pending: Job? = null
         fun current() = TerrainFrame(pose,stretch,contours,slope,landscape,features,viewport,
@@ -277,11 +282,20 @@ fun TerrainView(d: Destination) {
             else if(showHead && player!=null && index!=null) index.marker(player.head.value,grid.center,player.reverse) else null,
             player?.playing == true || panorama || rejoin!=null,
             if (panorama) TourCamera(pose.angle+rotation,4f,pose.zoom,true)
-            else if (engaged && player!=null && frozen==null) index?.tour(player.head.value,cameraMode,pose.zoom,player.reverse)?.let {
-                it.copy(angle=signedAngle((it.angle+yaw).toDouble()).toFloat())
+            else if (engaged && player!=null && frozen==null) index?.tour(player.head.value,cameraMode,
+                    (pose.zoom*2.0.pow(player.zoomBias)).toFloat().coerceIn(.6f,8f),player.reverse,
+                    if(cameraMode==9) grid.summit else null)?.let {
+                val camera=it.copy(angle=signedAngle((it.angle+yaw).toDouble()).toFloat())
+                grid.aim(player.head.value.at,camera)
             } else null,
-            player?.head?.value?.segment ?: 0,sunlight.value,rejoin)
-        suspend fun draw(frame: TerrainFrame, fast: Boolean): TerrainImage = withContext(Dispatchers.Default) {
+            player?.head?.value?.segment ?: 0,sunlight.value,rejoin,aspect,
+            if(landscape && !slope && !aspect && !critical && drape!=null) compare else -1f)
+        val draft=DraftImage()
+        fun present(image:TerrainImage) {
+            draft.publish(image.surface)
+            bitmap.value=image
+        }
+        suspend fun draw(frame: TerrainFrame, fast: Boolean): TerrainImage = withContext(DrawingQueue.active(busy)) {
             val heap = Runtime.getRuntime()
             val headroom = heap.maxMemory() - heap.totalMemory() + heap.freeMemory()
             val tour=smoother.advance(frame.camera,frame.leg,System.nanoTime(),frame.moving)
@@ -289,18 +303,20 @@ fun TerrainView(d: Destination) {
             val view=frame.rejoin?.takeIf { it.segment==frame.leg && tour?.walking!=true }?.view(wanted) ?: wanted
             val walk=tour?.walking==true
             val raster = budget.choose(frame.size.width,frame.size.height,fast,view.zoom,
-                heap.maxMemory() shr 20,headroom shr 20,lowRam,reduced || (saving && graphics.save) || critical,graphics.detail(reduced))
+                heap.maxMemory() shr 20,headroom shr 20,lowRam,reduced || (saving && graphics.save) || critical,if(fast && pressure==1) 2 else graphics.detail(reduced))
             val start = System.nanoTime()
             val ink=android.graphics.Picture()
+            var lens:GroundView?=null
             val result = grid.render(view,if (walk) 1f else frame.stretch,raster,recorded,fix,frame.contours,frame.slope,
                 landscape=walk || frame.landscape,details=context.takeIf { frame.details && !critical },
                 uiScale=density*raster.width/frame.size.width,flight=frame.marker,sun=frame.sun ?: if(graphics.shadow==2) SunRay(315.0,41.0) else null,walking=walk,
-                drape=drape.takeIf { photo && !critical },overlay=ink,shadow=graphics.shadow,
+                drape=drape.takeIf { (photo || frame.divider>0) && !critical },overlay=ink,shadow=graphics.shadow,
+                aspectMap=frame.aspect,compare=frame.divider,lens={ lens=it },
                 hd=graphics.crisp && !reduced,staleFix=stale,
-                parallel=!lowRam && !critical && !reduced && !saving && graphics.quality!=1 &&
+                draft=draft,parallel=!busy && pressure==0 && !lowRam && !critical && !reduced && !saving && graphics.quality!=1 &&
                     headroom>=(72L shl 20)) { ensureActive() }
             if (fast) budget.observe(System.nanoTime()-start)
-            TerrainImage(result,ink,start,!fast,view)
+            TerrainImage(result,ink,start,!fast,view,lens,frame.divider)
         }
         snapshotFlow { current() }.filter { it.size.width > 0 && it.size.height > 0 }
             .conflate().collect { frame ->
@@ -312,21 +328,21 @@ fun TerrainView(d: Destination) {
                 // A new recorded point at a stationary camera must not flash
                 // a lower-resolution mesh or re-run the gesture settling delay.
                 if (!frame.moving && sharp && frame == lastSharp) {
-                    bitmap.value = draw(frame,false)
+                    present(draw(frame,false))
                     return@collect
                 }
                 sharp = false
                 val tick=android.os.SystemClock.uptimeMillis()
-                bitmap.value = draw(frame,true)
-                val remaining=graphics.intervalMs(reduced)-(android.os.SystemClock.uptimeMillis()-tick)
+                present(draw(frame,true))
+                val remaining=graphics.intervalAt(pressure)-(android.os.SystemClock.uptimeMillis()-tick)
                 if (remaining>0) delay(remaining)
                 if (frame.moving) return@collect
                 pending = launch {
-                    delay(115)
+                    delay(if(busy) 185 else 115)
                     if (current() == frame) {
                         val result = draw(frame,false)
                         if (current() == frame) {
-                            bitmap.value = result
+                            present(result)
                             lastSharp = frame
                             sharp = true
                         }
@@ -389,15 +405,45 @@ fun TerrainView(d: Destination) {
         stretch = 1f
         panOnly = false
         cameraMode=0
+        aspect=false
+        compare=-1f
         split=false
         lighting=false
+    }
+    val idle=idleControls()
+    var probe by remember { mutableStateOf<Pair<Geo,FieldSlope?>?>(null) }
+    var checking by remember { mutableStateOf<Job?>(null) }
+    val scope=rememberCoroutineScope()
+    val inspectHit=rememberUpdatedState<(Float,Float)->Unit> { x,y->
+        val lens=bitmap.value?.lens
+        checking?.cancel()
+        checking=scope.launch {
+            val result=withContext(DrawingQueue.spare) {
+                val at=lens?.hit(x,y)
+                if(lens==null || at==null) null else lens.scene.inspect(at) ?: (at to null)
+            }
+            if(result==null) v.message="Tekan lama pada permukaan yang terlihat."
+            else probe=result
+        }
+    }
+    probe?.let { hit->
+        GroundInspector(hit,{ probe=null },{
+            detach()
+            cameraMode=0
+            engaged=false
+            whole=false
+            gpsCenter=hit.first
+            pose=pose.copy(x=0f,y=0f,zoom=max(1.8f,pose.zoom))
+            probe=null
+        })
     }
     Column(Modifier.fillMaxSize()) {
         if (!fullscreen) Top("Medan 3D", action = {
             Glyph(I.Public,"Lihat di Bumi",card) {
                 val seen=bitmap.value?.pose ?: pose
                 v.changeView(Screen.EARTH_VIEW,d.id,pivot() ?: center,"dekat",seen.angle.toDouble(),
-                    radius*2.45/seen.zoom,player?.takeIf { flying || it.playing || it.head.value.index>0 })
+                    radius*2.45/seen.zoom,player?.takeIf { flying || it.playing || it.head.value.index>0 },90.0-seen.tilt,
+                    bitmap.value?.let { SceneCarry.of(it.surface,it.ink) })
             }
             if(player!=null) Glyph(I.Map,"Jalur 2D",card) {
                 val seen=bitmap.value?.pose ?: pose
@@ -408,7 +454,7 @@ fun TerrainView(d: Destination) {
                 split=!split
             } else Glyph(I.Refresh,"Atur ulang",card,click = ::reset)
         })
-        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).tourTouch(player)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).tourTouch(player).revealOnTouch(idle)) {
             val side = maxWidth > maxHeight && maxWidth >= 540.dp
             val paneW = if (!fullscreen && side) (maxWidth*.40f).coerceAtMost(390.dp) else 0.dp
             val paneH = if (!fullscreen && !side) (maxHeight*.40f).coerceAtMost(340.dp) else 0.dp
@@ -440,7 +486,7 @@ fun TerrainView(d: Destination) {
                     touch[0]=android.os.SystemClock.uptimeMillis()
                     if(factor.isFinite() && factor>0) pose=pose.zoomBy(factor)
                     if(turn.isFinite()) yaw=signedAngle((yaw+turn).toDouble()).toFloat()
-                }) { next ->
+                },inspectHit) { next ->
                     touch[0]=android.os.SystemClock.uptimeMillis()
                     detach()
                     pose=next.copy(tilt=next.tilt.coerceIn(12f,86f))
@@ -458,13 +504,21 @@ fun TerrainView(d: Destination) {
                         c.withScale(size.width/image.surface.width,size.height/image.surface.height) {
                             drawPicture(image.ink)
                         }
+                        if(image.divider>0f) {
+                            for(k in 0..1) {
+                                val x=size.width*(if(k==0) image.divider else (1+image.divider)*.5f)
+                                drawLine(Color.White.copy(alpha=.86f),androidx.compose.ui.geometry.Offset(x,0f),
+                                    androidx.compose.ui.geometry.Offset(x,size.height),2.dp.toPx())
+                            }
+                        }
                         stats?.picture(image.start,System.nanoTime()-image.start,image.full,touch[0])
                     }
                 }
+                LayerArrival(d,ready || error!=null)
                 if (waiting && ready) LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth())
                 if (grid != null) {
                     val step by remember(grid) { derivedStateOf { contourInterval(grid.radius,pose.zoom,grid.detailed) } }
-                    Column(Modifier.align(Alignment.TopStart).padding(12.dp),verticalArrangement=tight) {
+                    if(idle.visible) Column(Modifier.align(Alignment.TopStart).padding(12.dp),verticalArrangement=tight) {
                         Row(Modifier.background(card,pill).padding(3.dp)) {
                             for (name in listOf("Bentang","Ikhtisar")) {
                                 val on = landscape == (name=="Bentang")
@@ -479,10 +533,13 @@ fun TerrainView(d: Destination) {
                         Tag((if (sharp) "HD  •  " else "") + num(zoomLabel,1) + "×",ink,card)
                         if (contours && cameraMode==2 && flying && frozen==null) Tag("Kontur ${if(grid.detailed) 5 else 10} m",ink,card)
                         else if (contours && !divided) Tag("Kontur $step m",ink,card)
-                    if (cameraMode!=0 && flying && frozen==null && !divided) Tag(when(cameraMode){2->"Mata • 1,7 m";3->"Sinematik";4->"Ikuti";else->"Terbang"},ink,card)
-                        if (slope) Tag("Lereng • derajat",ink,card)
+                        if (cameraMode!=0 && flying && frozen==null && !divided) Tag(if(cameraMode==2) "Mata • 1,7 m" else terrainCameras[cameraMode],ink,card)
+                        if(aspect) Tag("Arah turun lereng",ink,card)
+                        else if (slope) Tag("Lereng • derajat",ink,card)
                     }
-                    Column(Modifier.align(Alignment.TopEnd).padding(10.dp)
+                    if(!idle.visible) Box(Modifier.align(Alignment.TopEnd).padding(10.dp)) {
+                        Glyph(I.MoreHoriz,"Tampilkan alat medan",card) { idle.show() }
+                    } else Column(Modifier.align(if(lib.profile.field.hand==1) Alignment.CenterStart else Alignment.TopEnd).padding(10.dp)
                         .verticalScroll(rememberScrollState()),verticalArrangement=tight) {
                         Glyph(if (fullscreen) I.FullscreenExit else I.Fullscreen,
                             if (fullscreen) "Keluar layar penuh" else "Layar penuh",card) { fullscreen = !fullscreen }
@@ -510,7 +567,7 @@ fun TerrainView(d: Destination) {
                                 db.fieldEdit { it.copy(photoTerrain=!textured) }
                             }
                             Glyph(I.Terrain,"Warna lereng",if (slope) Pine else card,
-                                if (slope) white else accent) { slope = !slope }
+                                if (slope) white else accent) { aspect=false; slope = !slope }
                             Glyph(I.Layers,"Garis kontur 3D",if (contours) Pine else card,
                                 if (contours) white else accent) { contours = !contours }
                         }
@@ -524,7 +581,7 @@ fun TerrainView(d: Destination) {
                             panorama=false
                             showHead=true
                             if(cameraMode==5) whole=true
-                            if(cameraMode in 1..4) {
+                            if(followView(cameraMode)) {
                                 followFlight()
                                 player.start(followCamera=true)
                             } else player.start(followCamera=false)
@@ -546,28 +603,39 @@ fun TerrainView(d: Destination) {
                     if (grid != null) {
                         Metrics("Area fokus" to km(grid.radius*2), "Terendah" to meters(grid.low.toDouble()),
                             "Tertinggi" to meters(grid.high.toDouble()))
-                        Choices(listOf("Ketinggian", "Kemiringan"), if (slope) 1 else 0) { slope = it == 1 }
-                        if (textured && !critical) {
+                        Choices(listOf("Ketinggian", "Kemiringan","Arah"), when { aspect->2; slope->1;else->0 }) {
+                            aspect=it==2
+                            slope=it==1
+                        }
+                        SwitchRow("Garis kontur 3D",contours,
+                            "Interval otomatis sesuai zoom. Setiap garis kelima lebih tebal.") { contours=it }
+                        Sub("Tekan lama di medan untuk melihat tinggi, kemiringan dan arah lereng.")
+                        if(aspect) Sub("Arah menurun • biru utara, kuning timur, merah selatan, hijau barat. Datar berwarna kelabu.")
+                        else if (textured && !critical) {
                             val source=drape?.images?.firstOrNull()?.pixels
                             if (source!=null) Sub("Citra Sentinel-2 • ${source.tile.yearsLabel} • sekitar ${(11520.0/source.w).roundToInt()} m per piksel di area terpilih. Warna relief di luar batas citra.")
                         } else if (!slope) TerrainKey(grid,false,landscape)
                         else Sub("Kemiringan permukaan dalam derajat. Warna tidak menunjukkan keamanan atau kemiringan jalur GPX.")
+                        if(landscape && drape!=null && !slope && !aspect && !critical) {
+                            SwitchRow("Bandingkan permukaan",compare>0,"Kiri citra, tengah kontur, kanan relief. Area di luar cakupan citra mengikuti relief.") {
+                                compare=if(it) .36f else -1f
+                            }
+                            if(compare>0) Slider(compare,{compare=it},valueRange=.18f.. .72f)
+                        }
                         if ((engaged || showHead) && index != null && player != null) {
                             FlightSeek(index,player) { sample ->
-                                player.seek(sample,center=cameraMode in 1..4)
-                                if(cameraMode in 1..4) followFlight()
+                                player.seek(sample,center=followView(cameraMode))
+                                if(followView(cameraMode)) followFlight()
                             }
                         }
-                        SwitchRow("Garis kontur 3D",contours,
-                            "Interval otomatis sesuai zoom. Setiap garis kelima lebih tebal.") { contours = it }
                         if (player!=null && index!=null) {
-                            val names=listOf("Bebas","Terbang","Sudut mata","Sinematik","Ikuti","Seluruh GPX")
+                            val names=terrainCameras
                             InlineChoices(names.take(3),if(cameraMode<3) cameraMode else -1) { mode->
                                 cameraMode=mode
                                 landscape=true
                                 if(mode==0) { detach();showHead=true } else followFlight()
                             }
-                            InlineChoices(names.drop(3),cameraMode-3) { m->
+                            InlineChoices(names.subList(3,6),cameraMode-3) { m->
                                 cameraMode=m+3
                                 panorama=false
                                 if(cameraMode==5) {
@@ -581,11 +649,23 @@ fun TerrainView(d: Destination) {
                                     player.freeCamera()
                                 } else { landscape=true;followFlight() }
                             }
+                            for(first in listOf(6,8)) InlineChoices(names.subList(first,first+2),cameraMode-first) { item->
+                                cameraMode=first+item
+                                landscape=true
+                                followFlight()
+                            }
                             if (cameraMode>0) Sub(when(cameraMode) {
+                                6 -> "Helikopter melayang lebih tinggi sambil memutari jalur."
+                                7 -> "Chase mengikuti arah maju dari jarak dekat."
+                                8 -> "Lihat profil medan dari samping jalur."
+                                9 -> "Kamera menghadap titik tertinggi pada area medan aktif."
                                 2 -> "Simulasi 1,7 m di atas sampel medan. Skala tinggi 1×. Pohon dan bangunan tidak dimodelkan."
                                 5 -> "Lihat seluruh GPX. Garis yang tertutup punggungan mengikuti kedalaman medan."
                                 else -> "Arah kamera mengikuti belokan jalur. Geser untuk lepas."
                             })
+                        }
+                        if((cameraMode==0 || !engaged || frozen!=null) && !panorama) {
+                            FreeCamera(pose) { next -> detach(); pose=next }
                         }
                         Link(if(panorama) "Hentikan panorama" else "Panorama 360° dari pusat medan") {
                             player?.stop()
@@ -626,6 +706,7 @@ fun TerrainView(d: Destination) {
                             Txt(num(stretch,1)+"×",14,accent,bold)
                         }
                         Slider(stretch,{ stretch=it },valueRange=.5f..2.8f)
+                        MeshTrialPanel(grid,!busy && !reduced && !panorama && player?.playing!=true)
                     }
                     if (points.isNotEmpty()) Sub((if (slope) "Nila" else "Oranye") + " • GPX mengikuti medan. Elevasi di berkas tetap utuh.")
                     if (session != null) {

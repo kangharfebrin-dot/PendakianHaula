@@ -141,7 +141,7 @@ internal class SignalAtlas {
     fun add(samples: List<Sample>) {
         val seen=mutableMapOf<Long,IntArray>()
         for (s in samples) {
-            if (s.reason!="" && s.reason!="Diam" && s.reason!="Akurasi rendah") continue
+            if (!usableObservation(s.reason) && s.reason!="Akurasi rendah") continue
             if (s.accuracy !in .01..90.0 || !s.geo().valid()) continue
             val x=floor(s.lon*1000).toInt()
             val y=floor(s.lat*1000).toInt()

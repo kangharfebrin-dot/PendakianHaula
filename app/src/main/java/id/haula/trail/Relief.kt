@@ -10,6 +10,7 @@ import org.mapsforge.core.model.Point
 class Relief(private val dem: Terrain, private val screenScale: Float) {
     private class Block(
         val shade: Bitmap,
+        val tint: Bitmap,
         val minor: FloatArray,
         val major: FloatArray,
         val labels: List<Triple<Float, Float, Int>>,
@@ -21,6 +22,8 @@ class Relief(private val dem: Terrain, private val screenScale: Float) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Block>?) = size > 40
         }
     private val brush = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    private val edgeBrush = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val canvasArea = RectF()
 
     private class Lines {
         private var values = FloatArray(1024)
@@ -69,6 +72,10 @@ class Relief(private val dem: Terrain, private val screenScale: Float) {
         val minor = Lines()
         val step = if (z == 10) 100 else 25
         val colors = IntArray(65536)
+        // A terrain-only underlay for edges exposed before the base map is
+        // ready. Computed from the original elevations on the layer thread.
+        // Cost per cached relief block is 16 KiB, at most 640 KiB in all.
+        val tint = IntArray(64*64)
         val labels = ArrayList<Triple<Float, Float, Int>>()
         val cells = BooleanArray(1024)
         val xLine = FloatArray(4)
@@ -84,6 +91,10 @@ class Relief(private val dem: Terrain, private val screenScale: Float) {
             val c = get(x + 1, y + 1)
             val d = get(x, y + 1)
             if (a + b + c + d == 0) continue
+            if (x%4==2 && y%4==2) {
+                val band=((a+b+c+d)/400).coerceIn(0,40)
+                tint[(y/4)*64+x/4]=Color.rgb(205+band,239-band/3,202-band/4)
+            }
             val l = ((a - c) * (if (z == 10) .97 else 2.8)).roundToInt().coerceIn(-86, 94)
             colors[y * 256 + x] =
                 if (l > 0) Color.argb(l, 250, 242, 191) else Color.argb(-l, 17, 58, 48)
@@ -116,6 +127,7 @@ class Relief(private val dem: Terrain, private val screenScale: Float) {
         }
         return Block(
             Bitmap.createBitmap(colors, 256, 256, Bitmap.Config.ARGB_8888),
+            Bitmap.createBitmap(tint, 64, 64, Bitmap.Config.ARGB_8888),
             minor.result(),
             major.result(),
             labels,
@@ -124,7 +136,37 @@ class Relief(private val dem: Terrain, private val screenScale: Float) {
 
     private fun block(z: Int, x: Int, y: Int): Block? {
         val code = (z shl 26) + (x shl 13) + y
-        return cache[code] ?: build(z,x,y)?.also { cache[code] = it }
+        synchronized(cache) { cache[code]?.let { return it } }
+        // Never hold the lock while decoding heights or tracing contours.
+        return build(z,x,y)?.also { synchronized(cache) { cache[code] = it } }
+    }
+
+    /** Read-only use of a complete, already computed block from the UI.
+     * The base-map frame and the pending tile request remain untouched. */
+    internal fun edge(layer:org.mapsforge.core.graphics.Canvas,tile:org.mapsforge.core.model.Tile,
+                      x:Int,y:Int):Boolean {
+        val level=tile.zoomLevel.toInt()
+        if(level !in 10..19) return false
+        val canvas=org.mapsforge.map.android.graphics.AndroidGraphicFactory.getCanvas(layer)
+        val size=tile.tileSize
+        for(z in 12 downTo 10 step 2) {
+            if(level<z) continue
+            val diff=level-z
+            val tx=tile.tileX shr diff
+            val ty=tile.tileY shr diff
+            val code=(z shl 26)+(tx shl 13)+ty
+            val b=synchronized(cache) { cache[code] } ?: continue
+            val left=x-(tile.tileX-(tx shl diff))*size
+            val top=y-(tile.tileY-(ty shl diff))*size
+            val span=size shl diff
+            canvasArea.set(left.toFloat(),top.toFloat(),(left+span).toFloat(),(top+span).toFloat())
+            canvas.withClip(x.toFloat(),y.toFloat(),(x+size).toFloat(),(y+size).toFloat()) {
+                drawBitmap(b.tint,null,canvasArea,edgeBrush)
+                drawBitmap(b.shade,null,canvasArea,edgeBrush)
+            }
+            return true
+        }
+        return false
     }
 
     // The base renderer has queued work on its own workers. Prepare the
@@ -157,6 +199,7 @@ class Relief(private val dem: Terrain, private val screenScale: Float) {
         contours: Boolean,
         layout: MapLabels,
         dark: Boolean,
+        screen:MutableList<ContourStamp>?=null,
     ) {
         if (zoom < 10 || !(shade || contours)) return
         val scale = (1 shl (zoom - 10)) * tileSize.toDouble()
@@ -198,8 +241,13 @@ class Relief(private val dem: Terrain, private val screenScale: Float) {
                     val cy = top + (j + .5f) * unit
                     if (cx !in 0f..canvas.width.toFloat() || cy !in 0f..canvas.height.toFloat())
                         continue
-                    val key =
-                        (cx / (114 * screenScale)).toLong() * 50000 + (cy / (80 * screenScale)).toLong()
+                    val world=(1 shl zoom).toDouble()*tileSize
+                    val key = if(screen==null) (cx / (114 * screenScale)).toLong()*50000+(cy/(80*screenScale)).toLong()
+                        else ((origin.x+cx)/(88*screenScale)).toLong()*5000000+((origin.y+cy)/(62*screenScale)).toLong()
+                    if(screen!=null) {
+                        if(used.add(key)) screen.add(ContourStamp((origin.x+cx)/world,(origin.y+cy)/world,h.toString()))
+                        continue
+                    }
                     if (key in used || !layout.contour(cx - 4*screenScale, cy - 12*screenScale, 33*screenScale, 17*screenScale)) continue
                     used.add(key)
                     brush.color = if (dark) 0xdf112c2a.toInt() else 0xdffaf6dc.toInt()

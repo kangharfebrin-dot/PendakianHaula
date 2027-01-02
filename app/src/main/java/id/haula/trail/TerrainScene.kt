@@ -46,6 +46,15 @@ class TerrainScene(
     private val route: List<FloatArray>
     private val corridorX = BooleanArray(row)
     private val corridorY = BooleanArray(row)
+    private val bendX=FloatArray(row)
+    private val bendY=FloatArray(row)
+    private val normalEast=FloatArray(count)
+    private val normalSouth=FloatArray(count)
+    private val diffuse=FloatArray(count)
+    private val aspect by lazy { IntArray(count) { i ->
+        if(!samples[i].isFinite() || samples[i]<=0f) light[i]
+        else aspectTone(normalEast[i],normalSouth[i],.42f+.58f*baseShade[i])
+    } }
     private val columns = IntArray(row)
     private val rows = IntArray(row)
     private val unlit by lazy { IntArray(count) }
@@ -78,7 +87,7 @@ class TerrainScene(
         val horizontal=cos(sun.elevation*RAD)
         val rise=tan(sun.elevation*RAD)
         val palette=if (wide) landscapeTones else heightTones
-        val lit=IntArray(count)
+        val lit=lighting ?: IntArray(count)
         val extent=offset.last()
         for (y in 0..last) {
             if (y%4==0) check()
@@ -86,13 +95,8 @@ class TerrainScene(
                 val i=y*row+x
                 val z=samples[i]
                 if (!z.isFinite()) continue
-                fun slope(step:Int,t:Int):Float {
-                    val prev=if (t>0) samples[i-step] else z
-                    val next=if (t<last) samples[i+step] else z
-                    return if (next.isFinite() && prev.isFinite()) (next-prev)/(offset[min(t+1,last)]-offset[max(t-1,0)]) else 0f
-                }
-                val a=slope(1,x)
-                val b=slope(row,y)
+                val a=normalEast[i]
+                val b=normalSouth[i]
                 val cosine=((sky-horizontal*(a*east+b*south))/sqrt(1+a*a+b*b)).coerceIn(0.0,1.0)
                 var dim=when {
                     sky<=0 -> .33
@@ -115,6 +119,7 @@ class TerrainScene(
                         d+=max(cell,d*.22)
                     }
                 }
+                if(shadow>0) dim*=diffuse[i]
                 sunShade[i]=dim.toFloat()
                 lit[i]=when {
                     gradient -> color(slopeTones,atan(hypot(a,b))/(RAD.toFloat()*10),(.62+.38*dim).toFloat())
@@ -173,11 +178,24 @@ class TerrainScene(
             }
             val east = slope(1,x)
             val south = slope(row,y)
+            normalEast[i]=east
+            normalSouth[i]=south
+            fun bend(step:Int,j:Int):Float {
+                if(j==0 || j==last || !samples[i-step].isFinite() || !samples[i+step].isFinite()) return 0f
+                return (samples[i-step]+samples[i+step])*.5f-z
+            }
+            val hx=bend(1,x)
+            val hy=bend(row,y)
+            bendX[x]=max(bendX[x],abs(hx))
+            bendY[y]=max(bendY[y],abs(hy))
+            // Less open sky at concave terrain. Use real derivatives, not
+            // the stretched display slope or the current camera direction.
+            diffuse[i]=(1.02f-.38f*max(0f,hx+hy)/cell.toFloat()-.08f*min(1f,hypot(east,south))).coerceIn(.80f,1.02f)
             val length = sqrt(1+east*east+south*south)
             val sun = (.64f + east*.72f + south*.58f) / length
             // A weaker secondary source retains detail on the shaded side of a ridge.
             val sky = (.52f - east*.42f + south*.16f) / length
-            val shade = (.42f + .72f*sun + .22f*sky).coerceIn(.53f,1.17f)
+            val shade = ((.42f + .72f*sun + .22f*sky)*diffuse[i]).coerceIn(.51f,1.17f)
             baseShade[i]=shade
             light[i] = if (z <= 0) 0xff368699.toInt()
                 else color(heightTones, z / colorCeiling * heightTones.lastIndex, shade)
@@ -230,6 +248,48 @@ class TerrainScene(
             else a*(1-fy) + samples[i+row]*(fy-fx) + c*fx
     }
 
+    internal val sampleStep get()=cell
+    internal fun meshHeight(east:Double,south:Double):Double {
+        if(abs(east)>offset.last() || abs(south)>offset.last()) return Double.NaN
+        return heightAt(east,south).toDouble()
+    }
+    internal fun geoAt(east:Double,south:Double):Geo? {
+        val z=meshHeight(east,south)
+        if(!z.isFinite()) return null
+        return Geo(center.lat-south*scale,center.lon+east*longitude,z).takeIf { it.valid() }
+    }
+    internal fun inspect(at:Geo):Pair<Geo,FieldSlope?>? {
+        val h=terrain.surfaceHeight(at) ?: return null
+        return at.copy(ele=h) to terrain.slopeAt(at)
+    }
+    internal fun aim(at:Geo,cam:TourCamera):TourCamera {
+        if(!cam.walking) return cam
+        val x=(at.lon-center.lon)/longitude
+        val y=(center.lat-at.lat)/scale
+        val start=meshHeight(x,y)
+        if(!start.isFinite()) return cam
+        val bearing=-cam.angle*RAD
+        var rise=0.0
+        var weight=0.0
+        for(i in 1..3) {
+            val d=max(10.0,min(cell,38.0))*i
+            val z=meshHeight(x+d*sin(bearing),y-d*cos(bearing))
+            if(!z.isFinite()) continue
+            val w=1.0/i
+            rise+=atan2(z-start,d)/RAD*w
+            weight+=w
+        }
+        return if(weight==0.0) cam else cam.copy(tilt=(cam.tilt*.28+(4-rise/weight)*.72).toFloat().coerceIn(-27f,33f))
+    }
+    internal val summit:Geo? by lazy {
+        var best=-1
+        for(y in rim..rim+n) for(x in rim..rim+n) {
+            val i=y*row+x
+            if(samples[i].isFinite() && (best<0 || samples[i]>samples[best])) best=i
+        }
+        if(best<0) null else geoAt(offset[best%row].toDouble(),offset[best/row].toDouble())
+    }
+
     internal fun surface(points: List<Geo>, context: Boolean = false, limit: Int = Int.MAX_VALUE): List<FloatArray> {
         val coords = ArrayList<FloatArray>()
         val edge = if (context) min(radius*1.65,offset.last().toDouble()) else radius
@@ -237,7 +297,7 @@ class TerrainScene(
         var prevX = 0.0
         var prevY = 0.0
         var havePrev = false
-        var extra = 160_000
+        var extra = 240_000
         fun put(x: Double, y: Double) {
             val z = heightAt(x,y)
             if (z.isFinite()) {
@@ -273,7 +333,7 @@ class TerrainScene(
                 if (fresh || !inside) { axis(prevX,dx); axis(prevY,dy) }
                 if (from <= to) {
                     if (from > 0.0) { fresh = true; put(prevX+dx*from,prevY+dy*from) }
-                    val steps = ceil(hypot(dx,dy)*(to-from)*2/cell).toInt().coerceIn(1,min(256,extra+1))
+                    val steps = ceil(hypot(dx,dy)*(to-from)*(if(context)2 else 3)/cell).toInt().coerceIn(1,min(if(context)256 else 1024,extra+1))
                     extra -= steps-1
                     for (j in 1..steps) {
                         if (coords.size >= limit) break
@@ -299,6 +359,11 @@ class TerrainScene(
     private val pz = FloatArray(count+2)
     private val rec = FloatArray(count+2)
     private val clip = IntArray(count)
+    private val cutZ=FloatArray(2)
+    private val cutColor=IntArray(2)
+    private val clippedX=FloatArray(2)
+    private val clippedY=FloatArray(2)
+    private val clippedLight=FloatArray(2)
     private var previous: List<Geo>? = null
     private var recordedPath: List<FloatArray> = emptyList()
 
@@ -314,11 +379,13 @@ class TerrainScene(
         uiScale: Float = 0f, flight: FlightMarker? = null,
         sun:SunRay?=null, walking:Boolean=false, drape:EarthDrape?=null,
         overlay:android.graphics.Picture?=null, shadow:Int=1, hd:Boolean=false, staleFix:Boolean=false,
-        parallel:Boolean=false, check: () -> Unit = {},
+        parallel:Boolean=false, draft:DraftImage?=null,aspectMap:Boolean=false,
+        compare:Float=-1f,lens:((GroundView)->Unit)?=null,check: () -> Unit = {},
     ): Bitmap {
         check()
         val wide = landscape && surroundings
         val colors = when {
+            aspectMap -> aspect
             sun!=null -> relight(sun,wide,slopeMap,shadow,check)
             shadow==0 && !slopeMap -> flat(wide)
             slopeMap -> incline
@@ -352,7 +419,9 @@ class TerrainScene(
         val cx = w*.5f + span*pose.x
         val cy = h*.5f + span*pose.y
         val width = if (overlay!=null && uiScale>0) (.36f*uiScale).coerceAtLeast(.32f) else max(.65f,span/800f)
-        val interval = when { !contours->0; eye->if (detailed) 5 else 10; else->contourInterval(radius,pose.zoom,detailed) }
+        val curtain=if(compare in .15f.. .85f) (w*compare).toInt() else -1
+        val reliefStart=if(curtain>=0) curtain+(w-curtain)/2 else -1
+        val interval = when { !contours && curtain<0->0; eye->if (detailed) 5 else 10; else->contourInterval(radius,pose.zoom,detailed) }
         fun project(i: Int, x: Float, y: Float, z: Float) {
             val horizontal = (x-east)*co-(y-south)*si
             val front = (x-east)*si+(y-south)*co
@@ -374,25 +443,36 @@ class TerrainScene(
             py[i] = cy + (front*ax-elev*az)*mult*f
             pz[i] = toward*mult*f
         }
-        val cutZ=FloatArray(2)
-        val cutColor=IntArray(2)
-        val aerial=drape.takeIf { wide && !slopeMap }
+        lens?.invoke(GroundView(this,w,h,cx,cy,co,si,ax,az,mult,inverseDistance,east,south,mid,stretch,focal,eye,
+            if(wide) offset.last().toDouble() else radius))
+        val aerial=drape.takeIf { wide && !slopeMap && !aspectMap }
         val illumination=if(sun==null) baseShade else sunShade
-        val clippedX=FloatArray(2)
-        val clippedY=FloatArray(2)
-        val clippedLight=FloatArray(2)
         fun surfaceX(i:Int)=if(i<count) offset[i%row] else clippedX[i-count]
         fun surfaceY(i:Int)=if(i<count) offset[i/row] else clippedY[i-count]
         fun shade(i:Int)=if(i<count) illumination[i] else clippedLight[i-count]
         fun altitude(i:Int)=if (i<count) samples[i] else cutZ[i-count]
         fun tone(i:Int)=if (i<count) colors[i] else cutColor[i-count]
+        // Pixel centres are integers. Many far-away triangles fit between
+        // two centres. Keep a guard for the barycentric tolerance on both
+        // edges, including faces cut by the near plane.
+        fun lower(lo:Float,hi:Float,first:Int):Int {
+            if(lo<=first) return first
+            val floor=lo.toInt()
+            return if(lo-floor>.002f+(hi-lo)*.00021f) floor+1 else floor
+        }
+        val oblique=hd && aerial!=null && (eye || pose.tilt<37f)
         fun tri(a: Int, b: Int, c: Int, wall: Int = 0, left:Int=0, right:Int=w-1) {
             if (wide && (rec[a] == 0f || rec[b] == 0f || rec[c] == 0f)) return
-            val x0 = min(px[a],min(px[b],px[c])).toInt().coerceAtLeast(left)
-            val x1 = max(px[a],max(px[b],px[c])).toInt().coerceAtMost(right)
-            val y0 = min(py[a],min(py[b],py[c])).toInt().coerceAtLeast(0)
-            val y1 = max(py[a],max(py[b],py[c])).toInt().coerceAtMost(h-1)
-            if (x0 > x1 || y0 > y1) return
+            val minX=min(px[a],min(px[b],px[c]))
+            val maxX=max(px[a],max(px[b],px[c]))
+            val x0=lower(minX,maxX,left)
+            val x1=maxX.toInt().coerceAtMost(right)
+            if(x0>x1) return
+            val minY=min(py[a],min(py[b],py[c]))
+            val maxY=max(py[a],max(py[b],py[c]))
+            val y0=lower(minY,maxY,0)
+            val y1=maxY.toInt().coerceAtMost(h-1)
+            if(y0>y1) return
             val dx1 = px[b] - px[a]
             val dx2 = px[c]-px[a]
             val dy1 = py[b]-py[a]
@@ -435,7 +515,20 @@ class TerrainScene(
             val la=if (patch!=null) shade(a) else 0f
             val lb=if (patch!=null) shade(b)-la else 0f
             val lc=if (patch!=null) shade(c)-la else 0f
-            val perspective=eye || patch!=null
+            val perspective=eye || patch!=null || (wide && interval>0 && !raster.preview)
+            // Choose the larger projected texture derivative including
+            // horizontal foreshortening on a rotated slope.
+            var sx=0f
+            var sy=0f
+            var filter=false
+            if(oblique && patch!=null) {
+                val txX=ub*ux+uc*vx; val tyX=vb*ux+vc*vx
+                val txY=ub*uy+uc*vy; val tyY=vb*uy+vc*vy
+                val alongX=txX*txX+tyX*tyX>txY*txY+tyY*tyY
+                sx=(if(alongX) txX else txY).coerceIn(-2.8f,2.8f)*.29f
+                sy=(if(alongX) tyX else tyY).coerceIn(-2.8f,2.8f)*.29f
+                filter=!raster.preview || sx*sx+sy*sy>.18f
+            }
             val ha = if (wall == 0) altitude(a) else 0f
             val h1 = if (wall == 0) altitude(b)-ha else 0f
             val h2 = if (wall == 0) altitude(c)-ha else 0f
@@ -445,10 +538,11 @@ class TerrainScene(
                 else hypot(h1*ux+h2*vx,h1*uy+h2*vy)
             // Fade crowded bands instead of abruptly cutting a contour at a triangle edge.
             val lines = slope > .00001f && (eye || slope*width < interval*1.5f)
-            val qx=if (eye) (wb-wa)*ux+(wc-wa)*vx else 0f
-            val qy=if (eye) (wb-wa)*uy+(wc-wa)*vy else 0f
-            val zx=if (eye) h1*wb*ux+h2*wc*vx else 0f
-            val zy=if (eye) h1*wb*uy+h2*wc*vy else 0f
+            val varying=lines && (eye || (wide && !raster.preview))
+            val qx=if (varying) (wb-wa)*ux+(wc-wa)*vx else 0f
+            val qy=if (varying) (wb-wa)*uy+(wc-wa)*vy else 0f
+            val zx=if (varying) h1*wb*ux+h2*wc*vx else 0f
+            val zy=if (varying) h1*wb*uy+h2*wc*vy else 0f
             val spacing = if (lines) interval/(slope*width) else 0f
             val secondary = ((spacing-2f)*.42f).coerceIn(0f,1f)
             val primary = (spacing*2f-1.32f).coerceIn(0f,1f)
@@ -471,25 +565,24 @@ class TerrainScene(
                     val fu=if (perspective) u*wb/denom else u
                     val fv=if (perspective) v*wc/denom else v
                     var dim = 1f
-                    if (lines) {
-                        val elevation = if (perspective) ha+h1*fu+h2*fv else if (wide && !raster.preview) ha + (h1*u*wb + h2*v*wc) /
-                            ((1f-u-v)*wa + u*wb + v*wc) else ha + h1*u + h2*v
+                    if (lines && (curtain<0 || x in curtain until reliefStart)) {
+                    val elevation = if (perspective) ha+h1*fu+h2*fv else ha+h1*u+h2*v
                         val band = (elevation/interval).roundToInt()
                         val major = band%5 == 0
                         // At walking height both depth and the projected height
                         // gradient change rapidly even inside a single triangle.
-                        val localSlope=if (!eye) slope else {
+                        val localSlope=if (!varying) slope else {
                             val dh=elevation-ha
                             val sx=zx-dh*qx
                             val sy=zy-dh*qy
                             (sqrt(sx*sx+sy*sy)/denom).coerceAtLeast(.00001f)
                         }
-                        val pitch=if (eye) interval/(localSlope*width) else spacing
+                        val pitch=if (varying) interval/(localSlope*width) else spacing
                         if (elevation > 0 && (major || pitch>2f)) {
                             val distance = abs(elevation - band*interval)/localSlope
                             val sizePx = if (major) .94f else .48f
                             val alpha = (.5f + sizePx*width - distance).coerceIn(0f,1f)
-                            val strength=if (!eye) (if (major) primary else secondary) else
+                            val strength=if (!varying) (if (major) primary else secondary) else
                                 (if (major) pitch*2f-1.32f else (pitch-2f)*.42f).coerceIn(0f,1f)
                             dim -= alpha * strength * if (major) .49f else .31f
                         }
@@ -505,17 +598,15 @@ class TerrainScene(
                     var red=ra + r1*fu + r2*fv
                     var green=ga + g1*fu + g2*fv
                     var cyan=ba + b1*fu + b2*fv
-                    if (patch!=null) {
+                    if (patch!=null && (curtain<0 || x<curtain)) {
                         val tx=ua+fu*ub+fv*uc
                         val ty=va+fu*vb+fv*vc
                         val image=patch.pixels
                         val margin=min(min(tx,ty),min(image.w-1-tx,image.h-1-ty))
                         val fade=(margin/(image.w*.055f)).coerceIn(0f,1f)
                         // Two taps on the long texture axis tame shimmer at grazing angles.
-                        val tone=if(hd && !raster.preview && (eye || pose.tilt<32f)) {
-                            val sx=(ub*uy+uc*vy).coerceIn(-2f,2f)*.28f
-                            val sy=(vb*uy+vc*vy).coerceIn(-2f,2f)*.28f
-                            mixEarth(image.sample(tx-sx,ty-sy),image.sample(tx+sx,ty+sy),128)
+                        val tone=if(filter) {
+                        mixEarth(image.sample(tx-sx,ty-sy),image.sample(tx+sx,ty+sy),128)
                         } else image.sample(tx,ty)
                         val lux=if(shadow==0 && sun==null) .84f else la+lb*fu+lc*fv
                         val strength=fade*(if (sun==null) .30f+lux*.84f else .13f+lux*.96f)
@@ -573,36 +664,35 @@ class TerrainScene(
                 rec[c]==0f && rec[a]>0f -> clipped(c,a,b)
             }
         }
-        val stride = when {
-            eye -> 1
-            !raster.preview || pose.zoom >= 4 || hd && pose.zoom>=2.4f -> 1
-            wide && n >= 152 && pose.zoom < 2.1 -> 4
-            n >= 220 && pose.zoom < 1.7 -> 4
+        val denseAt=if(hd) 2.4f else 4f
+        val mediumAt=when {
+            wide && n>=152 -> 2.1f
+            n>=220 -> 1.7f
+            else -> 0f
+        }
+        val stride=when {
+            eye || !raster.preview || pose.zoom>=denseAt -> 1
+            pose.zoom<mediumAt -> 4
             else -> 2
         }
+        val grow4=if(stride==4) detailFront(pose.zoom,mediumAt) else 0f
+        val grow2=if(stride>1) detailFront(pose.zoom,denseAt) else 0f
         val start = if (wide) 0 else rim
         val end = last-start
         // Non-uniform rows share all edges. Keep the original grid through the
         // corridor and the camera neighbourhood, decimate only the outer spans.
-        fun axis(out:IntArray,near:Float,mask:BooleanArray):Int {
-            var i=start
-            var count=0
-            val focus=radius*(if (hd) .36 else .24)
-            while(i<end) {
-                out[count++]=i
-                val fine = stride>1 && (abs(offset[i]-near)<focus || (mask[i] && i in rim..(last-rim)))
-                i+=if (fine) 1 else stride
-            }
-            out[count++]=end
-            return count
-        }
+        val focus=radius*(if(hd) .37 else .25)/max(1.0,sqrt(pose.zoom.toDouble())*.8)
+        val pxPerM=mult*stretch*(.32f+abs(az)*.68f)
         // Only the aerial view has an immutable projected grid during rasterization.
         // First-person clipping and diagram walls need the shared scratch vertices.
-        val split=parallel && wide && !eye && size>=198_000 && w>=192 &&
-            Runtime.getRuntime().availableProcessors()>=4 && ForkJoinPool.getCommonPoolParallelism()>=2
-        val middle=w/2
-        val nx=axis(columns,east,corridorX)
-        val ny=axis(rows,south,corridorY)
+        val canShare=parallel && wide && !eye
+        val bands=if(canShare) terrainBands(w,size,true,Runtime.getRuntime().availableProcessors(),
+            ForkJoinPool.getCommonPoolParallelism()) else 1
+        val split=bands>1
+        val middle=w/bands
+        val second=w*2/bands
+        val nx=detailAxis(columns,start,end,offset,bendX,corridorX,east,focus,stride,pxPerM,hd,grow4,grow2)
+        val ny=detailAxis(rows,start,end,offset,bendY,corridorY,south,focus,stride,pxPerM,hd,grow4,grow2)
         for (iy in 0 until ny) {
             check()
             val y=rows[iy]
@@ -616,7 +706,8 @@ class TerrainScene(
                 val sy = py[index]
                 clip[index] = (if (sx < 0f) 1 else if (sx >= w) 2 else 0) or
                     (if (sy < 0f) 4 else if (sy >= h) 8 else 0) or
-                    (if (!split) 0 else if (sx < middle) 16 else 32)
+                    (if (!split) 0 else if (sx < middle) 16 else 32) or
+                    (if (bands<3) 0 else if (sx < second) 64 else 128)
             }
         }
         fun wall(i: Int, j: Int, color: Int) {
@@ -628,7 +719,8 @@ class TerrainScene(
         }
         val abort=if(split) AtomicBoolean() else null
         fun cells(left:Int,right:Int,worker:Boolean) {
-            val reject=15 or (if(worker) 16 else 32)
+            val reject=15 or (if (left==0) 0 else if(left==middle) 16 else 64) or
+                (if(right==w-1) 0 else if(right==middle-1) 32 else 128)
             for (iy in 0 until ny-1) {
                 if (worker) { if (abort?.get()==true) return } else check()
                 val y=rows[iy]
@@ -652,21 +744,25 @@ class TerrainScene(
         }
         if (!split) cells(0,w-1,false)
         else {
-            // Disjoint half-open pixel spans. Both visit triangles in source order
-            // and do exactly the same depth tests as the single-worker renderer.
-            val other=CompletableFuture.runAsync { cells(middle,w-1,true) }
+            // The caller owns the left columns. Every worker sees exactly
+            // the same primitive order as the single-threaded version.
+            val other=CompletableFuture.runAsync { cells(middle,if(bands==3)second-1 else w-1,true) }
+            var lastBand:CompletableFuture<Void>?=null
             try {
+                if(bands==3) lastBand=CompletableFuture.runAsync { cells(second,w-1,true) }
                 cells(0,middle-1,false)
-            } catch (failure:Throwable) {
+            } catch(failure:Throwable) {
                 abort?.set(true)
                 throw failure
             } finally {
-                // Do not reuse depth or colour buffers until the last write, even
-                // when the camera has moved and this frame has been cancelled.
-                other.join()
+                // Cancellation or a failure cannot leave either worker
+                // holding the next frame's colour or depth buffer.
+                try { other.join() } finally { lastBand?.join() }
             }
         }
         check()
+        if(hd && wide && !raster.preview && w>2 && h>2)
+            depthEdges(rgb,depth,w,h,if(eye) 2.5f else max(9f,mult*cell.toFloat()*2.4f),check)
         if (wide && h>2) {
             // Blend just the first covered pixel against the transparent sky.
             // Leave depth untouched so this never uncovers hidden trails.
@@ -681,7 +777,8 @@ class TerrainScene(
                 rgb[i-w]=(a shl 24) or tone
             }
         }
-        val result = createBitmap(w,h)
+        check()
+        val result = draft?.take(w,h) ?: createBitmap(w,h)
         result.setPixels(rgb,0,w,0,0,w,h)
         // Keep depth tests in raster space. A recorded vector layer replays at display
         // resolution together with its matching surface, never on a different camera.

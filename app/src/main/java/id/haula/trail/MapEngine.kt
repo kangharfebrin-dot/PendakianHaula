@@ -52,9 +52,18 @@ data class Scene(
     val zoneRadius: Int = 0,
     val visits:List<VisitCell> = emptyList(),
     val companion:Geo? = null,
+    val observedAt:Long?=null,
+    val motionSpeed:Double?=null,
+    val signalPower:Float?=null,
+    val stepSketch:Boolean=false,
+    val visual:Geo?=null,
+    val suspect:Boolean=false,
 ) {
     internal val foregroundTrail get() = (mapTools || previewTools) && !ruler && !paper &&
         !profile.gradient && quality==null && path.isEmpty() && secondary.isEmpty() && highlight.isEmpty()
+    internal val screenWays get() = (mapTools || previewTools) && !ruler && !paper &&
+        (reference.isEmpty() || foregroundTrail) && path.isEmpty() && secondary.isEmpty() &&
+        other.isEmpty() && highlight.isEmpty() && visits.isEmpty()
     internal val satellite get() = profile.field.satellite && !profile.field.trailOnly && !paper
     internal fun fieldLayers()=if (!profile.field.trailOnly || paper) this else
         copy(profile=profile.copy(showPlaces=false,showContours=true,showRelief=false,highlightPaths=true))
@@ -70,6 +79,8 @@ data class Scene(
             a.field.graphics.crisp != b.field.graphics.crisp) return false
         return copy(profile = b, position = next.position, accuracy = next.accuracy, off = next.off,
             lastKnown = next.lastKnown, rings = next.rings, frozen = next.frozen,
+            observedAt=next.observedAt, motionSpeed=next.motionSpeed, signalPower=next.signalPower,
+            stepSketch=next.stepSketch, visual=next.visual,suspect=next.suspect,
             companion=next.companion, codeBox = next.codeBox, zones = next.zones, zoneRadius = next.zoneRadius) == next
     }
 }
@@ -80,12 +91,25 @@ internal class ViewportTileCache(private val backdrop: TileBackdrop? = null) : I
     // Only the layer manager calls getImmediately in a draw. Worker threads
     // use get/containsKey/put and never access these per-frame collections.
     private val gaps = ArrayList<Tile>()
+    private val transitions=HashMap<Tile,Long>()
+    private val fading=ArrayList<Tile>()
+    var continuing=false
+        private set
+    private var now=0L
     private val gapMask = Path()
     private var zoom = -1
+    private var refining=false
     val missing get() = gaps.isNotEmpty()
 
     fun beginFrame(level: Byte) {
         gaps.clear()
+        fading.clear()
+        continuing=false
+        now=android.os.SystemClock.uptimeMillis()
+        if(level.toInt()!=zoom) {
+            refining=zoom>=0 && level.toInt()>zoom
+            transitions.clear(); backdrop?.focus(level.toInt())
+        }
         zoom = level.toInt()
     }
 
@@ -101,7 +125,10 @@ internal class ViewportTileCache(private val backdrop: TileBackdrop? = null) : I
         val image = super.getImmediately(key)
         if (backdrop != null && key.tile.zoomLevel.toInt() == zoom) {
             if (image == null) gaps.add(key.tile)
-            else backdrop.retain(key.tile,image)
+            else {
+                backdrop.retain(key.tile,image)
+                if(key.tile in transitions) fading.add(key.tile)
+            }
         }
         return image
     }
@@ -124,8 +151,22 @@ internal class ViewportTileCache(private val backdrop: TileBackdrop? = null) : I
                 context.draw(out,origin,(1 shl zoom)*gaps[0].tileSize.toDouble(),dp,zoom,false,labels=false)
             }
         }
-        zoom = -1
-        if (backdrop != null) for (tile in gaps) backdrop.draw(canvas,tile,origin)
+        if (backdrop!=null) {
+            for(tile in fading) {
+                val start=transitions[tile] ?: continue
+                if(start<0) transitions[tile]=now
+                val alpha=tileBlend(if(start<0) 0L else now-start)
+                if(alpha>.05f && backdrop.draw(canvas,tile,origin,alpha)) continuing=true
+                else transitions.remove(tile)
+            }
+            for(tile in gaps) {
+                // A restored native tile is already sharp. Never cover it
+                // with a coarser ancestor when returning to a previous scale.
+                val refine=refining && transitions.size<64 && !backdrop.contains(tile)
+                if(backdrop.draw(canvas,tile,origin) && refine) transitions[tile]=-1L
+            }
+            if(transitions.size>=64) transitions.keys.retainAll((fading+gaps).toSet())
+        }
         gaps.clear()
     }
 
@@ -147,6 +188,34 @@ class HaulaMap(ctx: Context) : MapView(ctx) {
     var failure: String? = null
     @Volatile private var released = false
     @Volatile internal var prefetch=true
+    @Volatile private var sleeping=false
+    @Volatile private var vector=LeadVector()
+    @Volatile private var zoomHint:Tile?=null
+    @Volatile private var corridorIndex:Double?=null
+    @Volatile private var outbound=true
+    internal fun prepareZoom(at:Geo,z:Int) {
+        if(!prefetch || z !in 7..19 || !at.valid()) return
+        val last=(1 shl z)-1
+        zoomHint=Tile(tileX(at.lon,z).toInt().coerceIn(0,last),tileY(at.lat,z).toInt().coerceIn(0,last),z.toByte(),plane.tile)
+    }
+
+    internal fun dormant(value:Boolean) {
+        if(released || value==sleeping) return
+        sleeping=value
+        if(value) {
+            vector=LeadVector()
+            zoomHint=null
+            gestures.cancelMotion()
+            removeCallbacks(settle)
+            removeCallbacks(reveal)
+        } else {
+            if(!detailReady || !marks.screenVectors) {
+                marks.screenVectors=true
+                marks.requestRedraw()
+            }
+            postInvalidateOnAnimation()
+        }
+    }
     @Volatile internal var timings:TileFrames?=null
         private set
     private var inputTime=0L
@@ -157,6 +226,7 @@ class HaulaMap(ctx: Context) : MapView(ctx) {
             inputTime=0L
             timings=value?.let(::TileFrames)
         }
+    private var acceleratedSurface = false
     private var touching = false
     private var headingMode = false
     private var touched = false
@@ -283,7 +353,13 @@ class HaulaMap(ctx: Context) : MapView(ctx) {
         }
     }
 
-    private val settle = Runnable { if (!released) marks.requestRedraw() }
+    private val settle = Runnable {
+        if (!released && !sleeping) {
+            marks.screenVectors=true
+            marks.requestRedraw()
+        }
+    }
+    private val reveal=Runnable { if(!released && !sleeping && !touching) marks.requestRedraw() }
     // Keep all touch samples for precise picking, but update the tile renderer
     // just once per display frame, even on high-rate touch panels.
     private var submitted = plane
@@ -291,8 +367,18 @@ class HaulaMap(ctx: Context) : MapView(ctx) {
     private val frame = Runnable { queued = false; submitPlane() }
     internal fun applyPlane(next: MapPlane, touch: Boolean = false) {
         if (released || !next.center.valid() || !next.zoom.isFinite() || !next.angle.isFinite()) return
+        if(prefetch && !sleeping) vector=vector.next(plane,next,android.os.SystemClock.uptimeMillis())
         plane = next
         if (touch && isAttachedToWindow) {
+            // Unaccelerated displays can rasterise public paths once on the
+            // tile worker during a gesture. Switch back to crisp screen paths
+            // as a complete frame, never half old and half new. Do not bake
+            // GPX or location into those public ways.
+            if (!acceleratedSurface && marks.scene.screenWays && marks.scene.profile.highlightPaths) {
+                marks.screenVectors=false
+                removeCallbacks(settle)
+                postDelayed(settle,100L)
+            }
             if (!queued) {
                 queued = true
                 postOnAnimation(frame)
@@ -350,11 +436,15 @@ class HaulaMap(ctx: Context) : MapView(ctx) {
         gestures.north()
     }
 
+    internal fun sketch(value:StepHint?) {
+        if(foreground.hint!=value) { foreground.hint=value; invalidate() }
+    }
+
     internal fun face(degrees: Float?,weak:Boolean=false) {
         if (foreground.bearing != degrees || foreground.weakBearing != weak) {
             foreground.weakBearing = weak
             foreground.bearing = degrees
-            invalidate()
+            dirty(marks.scene.visual ?: marks.scene.position,null)
         }
     }
 
@@ -403,9 +493,12 @@ class HaulaMap(ctx: Context) : MapView(ctx) {
     private val lensPen = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 
     override fun onDraw(canvas: Canvas) {
+        // A hardware-accelerated window can also draw into a software Canvas.
+        acceleratedSurface=canvas.isHardwareAccelerated
         keepRotationRoom()
         if (queued) submitPlane(drawing = true)
         drawPlane(canvas)
+        drawWays(canvas)
         val track=marks.projection
         if (track!=null && track.source === marks.scene.reference && marks.scene.foregroundTrail) {
             foreground.route(canvas, plane, track, width, height, marks.scene)
@@ -417,6 +510,12 @@ class HaulaMap(ctx: Context) : MapView(ctx) {
         foreground.draw(canvas, plane, width, height, marks.scene)
         if (foreground.animating) postInvalidateOnAnimation()
         timings?.drawn(inputTime)
+    }
+
+    private fun drawWays(canvas:Canvas) {
+        val s=marks.scene
+        if(frontVectors && s.screenWays && s.profile.highlightPaths && plane.level>=13)
+            marks.lines.screen(canvas,plane,width,height,s.dark || s.satellite,s.profile.field.graphics.crisp)
     }
 
     private fun drawInk(canvas: Canvas) {
@@ -439,6 +538,7 @@ class HaulaMap(ctx: Context) : MapView(ctx) {
             canvas.scale(2f, 2f)
             canvas.translate(-x, -y)
             drawPlane(canvas)
+            drawWays(canvas)
             val track = marks.projection
             if (track != null && track.source===marks.scene.reference && marks.scene.foregroundTrail)
                 foreground.route(canvas, plane, track, width, height, marks.scene)
@@ -491,6 +591,7 @@ class HaulaMap(ctx: Context) : MapView(ctx) {
     private var frontSize: Dimension? = null
     private var frontComplete = false
     private var frontHighlight = false
+    private var frontVectors=true
     private var frontDark = false
     private var frontLegend = MapLegend()
     private val onSwap = org.mapsforge.map.model.common.Observer {
@@ -500,6 +601,7 @@ class HaulaMap(ctx: Context) : MapView(ctx) {
             frontSize = marks.finishedSize
             frontComplete = marks.nativeReady
             frontHighlight = marks.renderedHighlight
+            frontVectors=marks.returnedVectors
             frontDark = marks.renderedDark
             frontLegend = marks.legend
             timings?.publish()
@@ -565,12 +667,13 @@ class HaulaMap(ctx: Context) : MapView(ctx) {
             val east = floor((x0+clip.right)/unit).toInt().coerceAtMost(side-1)
             val north = floor((y0+clip.top)/unit).toInt().coerceAtLeast(0)
             val south = floor((y0+clip.bottom)/unit).toInt().coerceAtMost(side-1)
+            val terrain=if(z>=10 && marks.scene.profile.showRelief) marks.readyRelief() else null
             for (y in north..south) for (x in west..east) {
                 val left = (x*unit-x0).toFloat()
                 val top = (y*unit-y0).toFloat()
                 if (frame != null && left >= paintedLeft && top >= paintedTop &&
                     left+unit <= paintedLeft+imageWidth && top+unit <= paintedTop+imageHeight) continue
-                backdrop.draw(layer,Tile(x,y,z.toByte(),unit),origin)
+                backdrop.draw(layer,Tile(x,y,z.toByte(),unit),origin,terrain=terrain)
             }
         } finally {
             if (night) canvas.restore()
@@ -625,6 +728,7 @@ class HaulaMap(ctx: Context) : MapView(ctx) {
     }
 
     internal fun finishFollow() {
+        corridorIndex=null
         playbackFollowing=false
         followOrigin = null
         if (!released && !queued && plane !== submitted) submitPlane()
@@ -644,7 +748,20 @@ class HaulaMap(ctx: Context) : MapView(ctx) {
 
     @Volatile private var leadPoint: Geo?=null
     private var originalZoom:Double?=null
-    internal fun manualCamera() { originalZoom=null; leadPoint=null }
+    internal fun manualCamera() { originalZoom=null; priorTourZoom=null; leadPoint=null; corridorIndex=null }
+    @Suppress("DEPRECATION")
+    private fun dirty(from:Geo?,to:Geo?) {
+        // Android can coalesce or widen the damage area. No tile request here.
+        val at=from ?: to ?: return invalidate()
+        val end=to ?: at
+        val x=width*.5+plane.px(at); val y=height*.5+plane.py(at)
+        val a=width*.5+plane.px(end); val b=height*.5+plane.py(end)
+        val pad=48*dp
+        if(x !in 0.0..width.toDouble() || a !in 0.0..width.toDouble() ||
+            y !in 0.0..height.toDouble() || b !in 0.0..height.toDouble()) return invalidate()
+        invalidate(floor(min(x,a)-pad).toInt(),floor(min(y,b)-pad).toInt(),
+            ceil(max(x,a)+pad).toInt(),ceil(max(y,b)+pad).toInt())
+    }
 
     internal suspend fun centerGps(p: Geo, first: Boolean, accuracy: Double?,
         advance:Geo?=null, focusMeters:Double?=null, north:Boolean=false): Boolean {
@@ -693,34 +810,45 @@ class HaulaMap(ctx: Context) : MapView(ctx) {
         return true
     }
 
+    private var priorTourZoom:Double?=null
+    private var lastTourZoom=0.0
     internal var playbackFollowing=false
         private set
 
     internal fun playhead(point: RouteSample?, trail: List<Geo>? = null, follow: Boolean = false,
-                          frame: Long = 0, heading: Double? = null, advance: Geo? = null) {
+                          frame: Long = 0, heading: Double? = null, advance: Geo? = null,zoomBias:Double=0.0) {
         if (released) return
         playbackFollowing=point!=null && follow
         leadPoint=advance?.takeIf { playbackFollowing }
         val previous = foreground.sample
+        if(previous!=null && point!=null && previous.index!=point.index)
+            outbound=point.index>previous.index
+        corridorIndex=point?.index?.takeIf { playbackFollowing }
         if (!follow && previous == point && foreground.replay === trail && foreground.heading == heading) return
+        val sameTrace=foreground.replay === trail
         foreground.heading = heading
         foreground.sample = point
         foreground.replay = trail
         if (point != null && follow && viewportWidth > 0 && viewportHeight > 0 && !touching) {
             if (followTime == Long.MIN_VALUE) followTime = frame
-            val aim = plane.tourTarget(point.at,advance,viewportWidth,viewportHeight)
+            if(priorTourZoom==null || plane.zoom!=lastTourZoom) priorTourZoom=plane.zoom
+            lastTourZoom=((priorTourZoom ?: plane.zoom)+zoomBias).coerceIn(MIN_ZOOM,MAX_ZOOM)
+            val camera=if(plane.zoom==lastTourZoom) plane else plane.copy(zoom=lastTourZoom)
+            val aim = camera.tourTarget(point.at,advance,viewportWidth,viewportHeight)
             val origin = followOrigin
             val progress = (frame - followTime) / 350_000_000.0
             // Never fly across unrecorded segments, or through miles of tiles
             // when rejoining from a distant manual inspection.
             if (origin != null && progress < 1.0 && previous?.segment == point.segment &&
                 abs(origin.px(point.at)) < viewportWidth && abs(origin.py(point.at)) < viewportHeight) {
-                followPlane(origin.copy(zoom = plane.zoom, angle = plane.angle).towards(aim, progress))
+                followPlane(origin.copy(zoom = camera.zoom, angle = plane.angle).towards(aim, progress))
             } else {
                 followOrigin = null
-                followPlane(plane.towards(aim, 1.0))
+                followPlane(camera.towards(aim, 1.0))
             }
-        } else invalidate()
+        } else if(point!=null && previous!=null && sameTrace && previous.segment==point.segment &&
+            (trail==null || previous.index.toInt()==point.index.toInt())) dirty(previous.at,point.at)
+        else invalidate()
     }
 
     private fun chooseTileSize() = (195 * dp).roundToInt().coerceIn(256, 512)
@@ -773,6 +901,8 @@ class HaulaMap(ctx: Context) : MapView(ctx) {
                     private var forwardX = 0.0
                     private var forwardY = 0.0
                     private val turn=TurnCover()
+                    private val corridor=Corridor()
+                    private var lastAhead=0L
 
                     // Submit a narrow leading strip only after the visible viewport has won.
                     // The queue deduplicates work. Never chase missing tiles on a stationary view.
@@ -790,17 +920,30 @@ class HaulaMap(ctx: Context) : MapView(ctx) {
                         lastX=origin.x; lastY=origin.y; lastZoom=z
                         // Remember motion until visible tiles finish. Submitting a
                         // speculative strip while jobs are missing could evict them.
-                        if (!ready || released || !prefetch) return
+                        if (!ready || released || !prefetch || sleeping) return
                         val queue = jobQueue ?: return
                         var added=false
+                        var remaining=5
+                        fun prepare(tile:Tile) {
+                            if(remaining<=0) return
+                            val job=createJob(tile)
+                            if(!cache.containsKey(job)) { queue.add(job); added=true; remaining-- }
+                        }
+                        zoomHint?.let { if(abs(it.zoomLevel.toInt()-z)<=1) prepare(it); zoomHint=null }
+                        val time=android.os.SystemClock.uptimeMillis()
+                        val predicted=vector.prediction(time,size*(1 shl z).toDouble(),size)
+                        val index=corridorIndex
+                        if(index!=null && time-lastAhead>=200L) {
+                            lastAhead=time
+                            for(tile in corridor.ahead(marks.scene.reference,index,!outbound,z,size,origin,w,h)) prepare(tile)
+                        }
                         if (forwardX==0.0 && forwardY==0.0) {
-                            if (!marks.scene.mapTools) return
-                            val tiles=turn.around(z,origin,w,h,size)
-                            if (tiles.isEmpty()) return
-                            backdrop.reserve(tiles)
-                            for (tile in tiles) {
-                                val job=createJob(tile)
-                                if (!cache.containsKey(job)) { queue.add(job); added=true }
+                            if(marks.scene.mapTools || index!=null) {
+                                val tiles=turn.around(z,origin,w,h,size)
+                                if(tiles.isNotEmpty()) {
+                                    backdrop.reserve(tiles)
+                                    for (tile in tiles) prepare(tile)
+                                }
                             }
                             if (added) queue.notifyWorkers()
                             return
@@ -817,16 +960,24 @@ class HaulaMap(ctx: Context) : MapView(ctx) {
                                 dy=y*.25
                             }
                         }
+                        if(predicted!=null && predicted.first*dx+predicted.second*dy>0) {
+                            dx=predicted.first
+                            dy=predicted.second
+                        }
                         val across = abs(dx)>=abs(dy)
                         val bound = 1 shl z
-                        for (i in -1..1) {
+                        for (i in intArrayOf(0,-1,1)) {
                             val x=if (across) floor((origin.x+if(dx>0) w-1.0 else 0.0)/size).toInt()+dx.sign.toInt()
                                 else floor((origin.x+w*.5+dx*2)/size).toInt()+i
                             val y=if (!across) floor((origin.y+if(dy>0) h-1.0 else 0.0)/size).toInt()+dy.sign.toInt()
                                 else floor((origin.y+h*.5+dy*2)/size).toInt()+i
                             if (x !in 0 until bound || y !in 0 until bound) continue
-                            val job=createJob(Tile(x,y,z.toByte(),size))
-                            if (!cache.containsKey(job)) { queue.add(job); added=true }
+                            prepare(Tile(x,y,z.toByte(),size))
+                            if(i==0 && max(abs(dx),abs(dy))>size) {
+                                val a=if(across) x+dx.sign.toInt() else x
+                                val b=if(across) y else y+dy.sign.toInt()
+                                if(a in 0 until bound && b in 0 until bound) prepare(Tile(a,b,z.toByte(),size))
+                            }
                         }
                         if (added) queue.notifyWorkers()
                     }
@@ -848,6 +999,9 @@ class HaulaMap(ctx: Context) : MapView(ctx) {
                         try {
                             val heap = Runtime.getRuntime()
                             backdrop.tune(heap.maxMemory() - heap.totalMemory() + heap.freeMemory())
+                            // Protect the wide level from the first partial
+                            // frame, before a rapid gesture queues a closer one.
+                            backdrop.rememberArea(zoom.toInt(),origin,out.width,out.height,model.displayModel.tileSize)
                             cache.beginFrame(zoom)
                             super.draw(box, zoom, canvas, origin, rotation)
                             marks.nativeReady = !cache.missing
@@ -857,6 +1011,11 @@ class HaulaMap(ctx: Context) : MapView(ctx) {
                             }
                             val ready = !cache.missing && heap.maxMemory()-heap.totalMemory()+heap.freeMemory() > (64L shl 20)
                             cache.fillGaps(canvas,origin,if(cache.missing && zoom.toInt() in 7..9) marks.overview else null,dp)
+                            if(cache.continuing) marks.nativeReady=false
+                            if(cache.continuing && !sleeping && !released) {
+                                removeCallbacks(reveal)
+                                postDelayed(reveal,48L)
+                            }
                             lead(zoom.toInt(),origin,out.width,out.height,model.displayModel.tileSize,ready)
                         } finally { if (night) out.restore() }
                     }
@@ -877,6 +1036,7 @@ class HaulaMap(ctx: Context) : MapView(ctx) {
             queued = false
             stopCompass()
             removeCallbacks(settle)
+            removeCallbacks(reveal)
             gestures.release()
             model.frameBufferModel.removeObserver(onSwap)
             destroyAll()
@@ -947,6 +1107,8 @@ private class MarkLayer(val view: HaulaMap, val dp: Float) : Layer() {
     @Volatile var scene = Scene()
     @Volatile var nativeReady = false
     @Volatile var renderedHighlight = false
+    @Volatile var screenVectors=true
+    @Volatile var returnedVectors=false
     @Volatile var renderedDark = false
     @Volatile var finishedSize: Dimension? = null
         private set
@@ -968,7 +1130,9 @@ private class MarkLayer(val view: HaulaMap, val dp: Float) : Layer() {
     val overview by country
     fun readyOverview() = if (country.isInitialized()) country.value else null
     private val photos by lazy { view.context.store.earth?.let { EarthMap(it) } }
-    private val relief by lazy { view.context.store.terrain?.let { Relief(it, dp) } }
+    private val reliefSource = lazy { view.context.store.terrain?.let { Relief(it, dp) } }
+    private val relief by reliefSource
+    fun readyRelief()=if(reliefSource.isInitialized()) reliefSource.value else null
 
     fun prepareRelief(z: Int, origin: Point, width: Int, height: Int) {
         val profile = scene.profile
@@ -1043,7 +1207,7 @@ private class MarkLayer(val view: HaulaMap, val dp: Float) : Layer() {
             s.reference.lastOrNull()?.let { marker(it,dp*11) }
         }
         if (z >= 10) for (p in peaksFor(s)) if (visible(p.at)) {
-            val altitude = p.at.ele
+            val altitude = p.referenceHeight ?: p.at.ele
             val name = when {
                 z < 12 -> null
                 altitude == null || altitude.roundToInt().toString() in p.name -> p.name
@@ -1090,14 +1254,21 @@ private class MarkLayer(val view: HaulaMap, val dp: Float) : Layer() {
             mark.measure(brush, dp)
             mark.place(labels, mark.x, mark.y, dp)
         }
+        val contours=ArrayList<ContourStamp>()
         val earth=if(s.satellite) photos else null
         val fraction=(view.plane.zoom-z).coerceIn(0.0,1.0)
         if (z <= 6) overview.draw(out, origin, scale, dp, z, s.dark, earth, fraction=fraction)
         else earth?.draw(out,origin,scale,z,s.dark,fraction)
         if (z >= 10 && (s.profile.showContours || s.profile.showRelief))
-            relief?.draw(out, z, tile, origin, s.profile.showRelief, s.profile.showContours, labels, s.dark)
+            relief?.draw(out, z, tile, origin, s.profile.showRelief, s.profile.showContours, labels, s.dark || s.satellite, contours)
         if (s.dark && z > 6) out.drawColor(0x30042523)
-        if (s.profile.highlightPaths) lines.draw(out, z, tile, origin, s.dark || s.satellite, fraction, s.profile.field.graphics.crisp)
+        val vectors=s.screenWays && screenVectors
+        if (s.profile.highlightPaths && !vectors) {
+            val weight=if (s.screenWays) lineWeight(view.plane.metersPerPixel(view.centerPoint)*dp,
+                z+fraction,dp) else 1f
+            lines.draw(out,z,tile,origin,s.dark || s.satellite,fraction,s.profile.field.graphics.crisp,
+                multiplier=weight)
+        }
         fun stroke(line: Path, color: Int, thickness: Float, dash: Boolean, darkOutline: Boolean = false) {
             brush.style = Paint.Style.STROKE
             brush.color = if (darkOutline) 0xed102329.toInt() else 0xddffffff.toInt()
@@ -1227,12 +1398,13 @@ private class MarkLayer(val view: HaulaMap, val dp: Float) : Layer() {
         route(s.path, 0xff00875e.toInt(), if (paired) 2.7f else 3.7f)
         if (s.highlight.isNotEmpty()) route(s.highlight, 0xff006694.toInt(), 5.3f)
         if (s.ruler) for (p in s.reference) dot(p, 0xffbb4e14.toInt(), 4.5f)
-        legend = MapLegend(marks, guides, if (guides.isEmpty()) emptyList() else pts)
+        legend = MapLegend(marks, guides, if (guides.isEmpty()) emptyList() else pts,contours)
         // A pending draw can finish after the frame buffer has been
         // resized. The published pose alone cannot identify that bitmap.
         val finished=finishedSize
         if (finished==null || finished.width!=out.width || finished.height!=out.height)
             finishedSize=Dimension(out.width,out.height)
+        returnedVectors=vectors
         renderedHighlight = s.profile.highlightPaths
         renderedDark = s.dark
     }

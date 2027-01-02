@@ -124,7 +124,8 @@ private fun ExplorerBody(
     }
     BackHandler(fullscreen) { fullscreen = false }
     BackHandler(probe) { probe = false }
-    BoxWithConstraints(Modifier.fillMaxSize().imePadding().tourTouch(player)) {
+    val idle=idleControls()
+    BoxWithConstraints(Modifier.fillMaxSize().imePadding().tourTouch(player).revealOnTouch(idle)) {
         val side = maxWidth >= 600.dp && maxWidth > maxHeight
         val chartWidth = if (side && !fullscreen) (maxWidth * .46f).coerceAtMost(440.dp) else 0.dp
         val chartHeight = if (side || fullscreen) 0.dp else (maxHeight * .49f).coerceAtMost(460.dp)
@@ -166,7 +167,7 @@ private fun ExplorerBody(
                     Txt(trail.name, 13, ink, bold, lines = 1)
                     val post=player.nextCheck?.takeIf { player.playing || player.autoPause }
                     if (post!=null) Txt(post.pin.name+" • "+trailDistance(kotlin.math.abs(sample.along-post.along)),12,muted,lines=1)
-                    else Sub(km(sample.along) + " / " + km(route.distance) + "  •  " + meters(sample.at.ele))
+                    else player.position().let { Sub(km(it.passed) + " / " + km(it.length) + "  •  " + meters(sample.at.ele)) }
                 }
                 var views by remember { mutableStateOf(false) }
                 Box {
@@ -185,7 +186,7 @@ private fun ExplorerBody(
                 Glyph(if (fullscreen) I.FullscreenExit else I.Fullscreen,
                     if (fullscreen) "Keluar layar penuh" else "Layar penuh", card) { fullscreen = !fullscreen }
             }
-            BoxWithConstraints(Modifier.fillMaxSize().padding(top = 70.dp, bottom = 12.dp, end = 10.dp)) {
+            if(idle.visible) BoxWithConstraints(Modifier.fillMaxSize().padding(top = 70.dp, bottom = 12.dp, end = 10.dp)) {
                 val short = maxHeight < 212.dp
                 val tools: @Composable () -> Unit = {
                     Glyph(I.Layers, "Lapisan peta", card) { player.stop(); layers = true }
@@ -258,7 +259,7 @@ private fun ExplorerBody(
                                 focused = null
                                 pick(at,false)
                                 map?.move(at.at, max(16, map?.level ?: 16))
-                            }) { stop ->
+                            }, player.reverse) { stop ->
                                 focused = stop?.pin
                                 if (stop != null) {
                                     clearPart()

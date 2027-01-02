@@ -38,10 +38,12 @@ internal class GuideStamp(
     val u: Double, val v: Double, val ux: Float, val uy: Float, val name: String, val width: Float,
 )
 
+internal class ContourStamp(val u:Double,val v:Double,val text:String)
 internal class MapLegend(
     val marks: List<MapStamp> = emptyList(),
     val guides: List<GuideStamp> = emptyList(),
     val route: List<Geo> = emptyList(),
+    val contours: List<ContourStamp> = emptyList(),
 )
 
 /** A frame may be older than the user's current zoom or bearing. Keep
@@ -56,6 +58,14 @@ internal class MapInk(private val dp: Float) {
         strokeJoin = Paint.Join.ROUND
         strokeWidth = 3.4f * dp
     }
+    private val heightPen=Paint(pen).apply {
+        textAlign=Paint.Align.CENTER
+        textSize=10f*dp
+        strokeWidth=2.45f*dp
+    }
+    private var levelXY=FloatArray(32)
+    private var stable=HashSet<Long>()
+    private var placed=HashSet<Long>()
     private var xy = FloatArray(64)
     private var last: MapLegend? = null
     private val arrow = Path()
@@ -73,7 +83,8 @@ internal class MapInk(private val dp: Float) {
              w: Int, h: Int, viewportW: Int, viewportH: Int, clipped: Boolean) {
         val stamps = legend.marks
         val guides = if (s.guides && s.reference === legend.route) legend.guides else emptyList()
-        if (stamps.isEmpty() && guides.isEmpty()) {
+        val levels=if(s.profile.showContours && p.level>=12) legend.contours else emptyList()
+        if (stamps.isEmpty() && guides.isEmpty() && levels.isEmpty()) {
             last = null
             lastScene = null
             return
@@ -103,6 +114,7 @@ internal class MapInk(private val dp: Float) {
                 labels.marker(cx + p.px(at).toFloat(), cy + p.py(at).toFloat(), dp * radius)
             }
             s.position?.let { reserve(it, 13f) }
+            s.visual?.let { reserve(it,13f) }
             s.target?.let { reserve(it, 10f) }
             val path = s.reference.ifEmpty { s.path }
             if (s.ruler) path.forEach { reserve(it, 8f) }
@@ -121,14 +133,32 @@ internal class MapInk(private val dp: Float) {
                 guideXY[i * 2] = if (show) x else Float.NaN
                 guideXY[i * 2 + 1] = y
             }
-            for (i in stamps.indices) {
+            // Give still-visible names their previous slot first. New labels
+            // yield at the border instead of displacing a label every frame.
+            placed.clear()
+            for(pass in 0..1) for (i in stamps.indices) {
+                val id=stamps[i].identity
+                if((id in stable)!=(pass==0)) continue
                 val n = i * 4
                 val x = xy[n]
                 val y = xy[n + 1]
                 if (x < 0 || y < 0 || x > w || y > h) continue
                 titles[i] = stamps[i].place(labels, x, y, dp) ?: continue
+                placed.add(id)
                 xy[n + 2] = labels.left + dp * 2.5f
                 xy[n + 3] = labels.top + dp * 12.5f
+            }
+            val swap=stable; stable=placed; placed=swap
+            if(levelXY.size<levels.size*2) levelXY=FloatArray(levels.size*2+16)
+            for(i in levels.indices) {
+                val f=levels[i]
+                val u=(f.u-p.x)*p.scale
+                val v=(f.v-p.y)*p.scale
+                val x=cx+(u*p.cosA-v*p.sinA).toFloat()
+                val y=cy+(u*p.sinA+v*p.cosA).toFloat()
+                val show=labels.contour(x-18*dp,y-9*dp,36*dp,18*dp)
+                levelXY[2*i]=if(show) x else Float.NaN
+                levelXY[2*i+1]=y+3.3f*dp
             }
             last = legend
             lastPlane = p
@@ -140,7 +170,19 @@ internal class MapInk(private val dp: Float) {
             lastClipped = clipped
         }
 
-        if (guides.isNotEmpty()) drawGuides(canvas, p, s.dark, guides)
+        val contrast=s.dark || s.satellite
+        for(i in levels.indices) {
+            val x=levelXY[2*i]
+            if(!x.isFinite()) continue
+            val y=levelXY[2*i+1]
+            heightPen.style=Paint.Style.STROKE
+            heightPen.color=if(contrast) 0xf5102826.toInt() else 0xfafffbe7.toInt()
+            canvas.drawText(levels[i].text,x,y,heightPen)
+            heightPen.style=Paint.Style.FILL
+            heightPen.color=if(contrast) 0xffffdfa1.toInt() else 0xff664119.toInt()
+            canvas.drawText(levels[i].text,x,y,heightPen)
+        }
+        if (guides.isNotEmpty()) drawGuides(canvas, p, contrast, guides)
         val pad = 12 * dp
         for (i in stamps.indices.reversed()) {
             val n = i * 4
@@ -148,17 +190,17 @@ internal class MapInk(private val dp: Float) {
             val y = xy[n + 1]
             if (x < -pad || y < -pad || x > w + pad || y > h + pad) continue
             val f = stamps[i]
-            symbols.draw(canvas, x, y, dp * f.size, f.symbol, s.dark)
+            symbols.draw(canvas, x, y, dp * f.size, f.symbol, contrast)
         }
         for (i in stamps.indices) {
             val name = titles[i] ?: continue
             val mark = stamps[i].symbol
             val n = i * 4
             pen.style = Paint.Style.STROKE
-            pen.color = if (s.dark) 0xfa102625.toInt() else 0xfcfffef7.toInt()
+            pen.color = if (contrast) 0xfa102625.toInt() else 0xfcfffef7.toInt()
             canvas.drawText(name, xy[n + 2], xy[n + 3], pen)
             pen.style = Paint.Style.FILL
-            pen.color = if (s.dark) mark.light else mark.color
+            pen.color = if (contrast) mark.light else mark.color
             canvas.drawText(name, xy[n + 2], xy[n + 3], pen)
         }
     }

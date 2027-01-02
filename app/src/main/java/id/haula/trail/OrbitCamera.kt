@@ -5,11 +5,17 @@ import kotlin.math.*
 /** Orthographic projection of the near hemisphere. Drag, zoom and rotation
  * all operate around an actual surface coordinate. Distances are in metres. */
 internal data class OrbitCamera(
-    val lat:Double=-2.8,val lon:Double=118.0,val level:Double=0.0,val roll:Double=0.0
+    val lat:Double=-2.8,val lon:Double=118.0,val level:Double=0.0,val roll:Double=0.0,val pitch:Double=0.0
 ) {
     val center get()=Geo(lat,lon)
+    // Ease into the oblique lens only on a regional view. The global disc
+    // and the date line remain orthographic at every saved orientation.
+    val lean=pitch.coerceIn(0.0,56.0)*((level-4.25)/1.6).coerceIn(0.0,1.0)
+    val squeeze=cos(lean*RAD)
+    val skew=.18*sin(lean*RAD)
+    val heightKm get()=shortSide()*.001*squeeze/(2*tan(32*RAD))
     fun fit(p:Geo,z:Double,angle:Double=roll)=OrbitCamera(p.lat.coerceIn(-89.9999,89.9999),
-        signedAngle(p.lon),z.coerceIn(0.0,14.0),signedAngle(angle))
+        signedAngle(p.lon),z.coerceIn(0.0,14.0),signedAngle(angle),pitch.coerceIn(0.0,56.0))
     fun radius(short:Double)=short*.445*2.0.pow(level)
     fun metres(short:Double)=EARTH/radius(short.coerceAtLeast(1.0))
     fun panorama(p:Geo,span:Double)=fit(p,(ln(EARTH/(.445*span.coerceAtLeast(1.0)))/ln(2.0)),0.0)
@@ -25,8 +31,11 @@ internal data class OrbitCamera(
         val r=updated.radius(1.0)
         val c=cos(updated.roll*RAD)
         val s=sin(updated.roll*RAD)
-        val u=((x+dx)*c+(y+dy)*s)/r
-        val v=((y+dy)*c-(x+dx)*s)/r
+        val undo=1.0/(updated.squeeze+(y+dy)*updated.skew).coerceAtLeast(.1)
+        val xx=(x+dx)*updated.squeeze*undo
+        val yy=(y+dy)*undo
+        val u=(xx*c+yy*s)/r
+        val v=(yy*c-xx*s)/r
         val ss=1.0-u*u-v*v
         if (pt==null || ss<=0 || abs(u)>.99999) {
             val factor=1.0/(r*RAD)
@@ -68,7 +77,7 @@ internal data class OrbitCamera(
         val separation=d*EARTH
         val show=if(separation<1)height else log2(EARTH/(separation*.92)).coerceAtLeast(0.0)
         val zoom=height-max(0.0,min(level,target.level)-show)*4*t*(1-t)
-        return fit(v,zoom,roll+signedAngle(target.roll-roll)*t)
+        return fit(v,zoom,roll+signedAngle(target.roll-roll)*t).copy(pitch=pitch+(target.pitch-pitch)*t)
     }
 }
 
@@ -78,6 +87,7 @@ internal class OrbitProjection(val pose:OrbitCamera,short:Double) {
     val cr=cos(pose.roll*RAD)
     val sr=sin(pose.roll*RAD)
     val radius=pose.radius(short)
+    private val skew=pose.skew*pose.radius(1.0)
     fun locate(point:Geo,scratch:DoubleArray):Boolean {
         val dl=signedAngle(point.lon-pose.lon)*RAD
         val phi=point.lat*RAD
@@ -87,19 +97,28 @@ internal class OrbitProjection(val pose:OrbitCamera,short:Double) {
         if (forward*cl+b*sl < -1e-10)return false
         val u=a*sin(dl)
         val v=sl*forward-cl*b
-        scratch[0]=(u*cr-v*sr)*radius
-        scratch[1]=(u*sr+v*cr)*radius
+        val down=u*sr+v*cr
+        val denom=1.0-down*skew
+        if(denom<=.05) return false
+        scratch[0]=(u*cr-v*sr)*radius/denom
+        scratch[1]=down*radius*pose.squeeze/denom
         return true
     }
     fun inverse(x:Double,y:Double,z:Double,p:DoubleArray) {
-        val u=x*cr+y*sr
-        val v=y*cr-x*sr
-        p[0]=pose.lon+atan2(u,z*cl+v*sl)/RAD
-        p[1]=asin((z*sl-v*cl).coerceIn(-1.0,1.0))/RAD
+        val undo=1/(pose.squeeze+y*skew).coerceAtLeast(.05)
+        val xx=x*pose.squeeze*undo
+        val yy=y*undo
+        val zz=if(skew==0.0) z else sqrt(max(0.0,1-xx*xx-yy*yy))
+        val u=xx*cr+yy*sr
+        val v=yy*cr-xx*sr
+        p[0]=pose.lon+atan2(u,zz*cl+v*sl)/RAD
+        p[1]=asin((zz*sl-v*cl).coerceIn(-1.0,1.0))/RAD
     }
     fun hit(dx:Double,dy:Double):Geo? {
         val x=dx/radius;val y=dy/radius
-        val t=1-x*x-y*y
+        val denom=pose.squeeze+y*skew
+        if(denom<=.05)return null
+        val t=1-(x*x*pose.squeeze*pose.squeeze+y*y)/(denom*denom)
         if(t< -1e-10 || !t.isFinite())return null
         val p=DoubleArray(2)
         inverse(x,y,sqrt(max(0.0,t)),p)
@@ -122,7 +141,7 @@ internal class OrbitBlocks(private val points:List<Geo>) {
     }
     fun visible(cam:OrbitCamera,w:Int,h:Int,emit:(Int,Int)->Unit) {
         val r=cam.radius(min(w,h).coerceAtLeast(1).toDouble())
-        val a=hypot(w*.5,h*.5)/r
+        val a=hypot(w*.5,h*.5)/r*if(cam.lean>0) 3.2 else 1.0
         val lat=if(a>=1.0) 180.0 else asin(a)/RAD+.001
         val lon=if(abs(cam.lat)+lat>=89) 360.0 else lat/cos((abs(cam.lat)+lat)*RAD)
         var end=-1

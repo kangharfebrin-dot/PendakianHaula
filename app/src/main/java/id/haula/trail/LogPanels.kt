@@ -35,7 +35,7 @@ internal fun ReportInsights(h:Hike,samples:List<Sample>,pts:List<Geo>,track:Trai
         if (open) {
             FeatureTabs(listOf("GPS","Sinyal & daya","Pos","Per hari","Dua jejak"),tab) { tab=it }
             when (tab) {
-                0 -> SampleReview(samples)
+                0 -> SampleReview(samples,pts,h.id)
                 1 -> ReceptionPanel(h,samples)
                 2 -> VisitReview(h,samples,pins,track)
                 3 -> DailyReview(h,pts)
@@ -46,7 +46,7 @@ internal fun ReportInsights(h:Hike,samples:List<Sample>,pts:List<Geo>,track:Trai
 }
 
 @Composable
-private fun SampleReview(samples:List<Sample>) {
+private fun SampleReview(samples:List<Sample>,points:List<Geo>,hike:String) {
     val v=hub
     var reason by rememberSaveable { mutableStateOf("") }
     var threshold by rememberSaveable { mutableIntStateOf(2) }
@@ -59,6 +59,25 @@ private fun SampleReview(samples:List<Sample>) {
     Cap("Simulasi ambang akurasi")
     Choices(listOf("10 m","25 m","48 m"),threshold) { threshold=it }
     Sub("$count bacaan di dalam ambang. Hanya simulasi akurasi, tanpa filter gerak dan lonjakan. Rekaman tetap utuh.")
+    val timing by produceState<SampleTiming?>(null,samples) {
+        value=withContext(Dispatchers.Default) { observationTiming(samples) }
+    }
+    timing?.let { time ->
+        if(time.rawGap!=null) {
+            Cap("Sela terlama dalam satu segmen")
+            Metrics("Bacaan HP" to shortGap(time.rawGap),
+                "Titik tersimpan" to shortGap(time.savedGap),
+                "Koordinat sama" to time.repeated.toString())
+            if(time.repeated>0) Sub("Posisi berulang hingga "+shortGap(time.held)+
+                ". Bisa terjadi ketika berhenti atau saat HP belum memperbarui posisi.")
+            if(time.savedGap!=null && time.savedGap>max(25_000L,3*time.rawGap))
+                Sub("HP tetap memberi bacaan di antara sebagian titik yang disimpan. Periksa daftar hasil penyaringan di bawah.")
+            time.initialSpeed?.let { speed ->
+                Note("Laju awal "+num(speed,1)+" km/j dihitung dari dua titik berdekatan waktunya. Bandingkan dengan grafik Laju stabil.")
+            }
+        }
+    }
+    MapComparison(points,hike)
     if (filtered.isEmpty()) return
     Pick("Alasan",reason.ifEmpty { "Semua" },reasons.map { it.ifEmpty { "Semua" } }) { reason=reasons[it] }
     val rows=remember(filtered,reason) { filtered.filter { reason=="" || it.reason==reason } }
@@ -288,5 +307,46 @@ internal fun PaceCard(exclude:String,apply:(PaceHint)->Unit) {
                 durationText(test.predicted)+" • aktif "+durationText(test.actual)+".")
         } ?: Sub("Belum cukup perjalanan terpisah untuk menguji perkiraan.")
         Link("Terapkan nilai terdekat") { apply(hint) }
+    }
+}
+
+@Composable
+private fun MapComparison(points:List<Geo>,hike:String) {
+    if(points.size<2) return
+    val assets=LocalContext.current.assets
+    val v=hub
+    val scope=rememberCoroutineScope()
+    var busy by remember(points) { mutableStateOf(false) }
+    var result by remember(points) { mutableStateOf<TraceReview?>(null) }
+    var failed by remember(points) { mutableStateOf(false) }
+    val summary=result
+    if(busy) {
+        Sub("Memeriksa setapak di sekitar jejak…")
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+    } else if(summary==null) {
+        Link("Bandingkan dengan setapak peta") {
+            busy=true
+            scope.launch {
+                try { result=assets.compareRecorded(points) }
+                catch(stop:CancellationException) { throw stop }
+                catch(_:Exception) { failed=true }
+                finally { busy=false }
+            }
+        }
+        if(failed) Sub("Peta belum dapat diperiksa. Coba lagi setelah menutup tampilan lain.")
+    } else {
+        Cap("Selisih dengan setapak")
+        if(summary.checked>0) {
+            Metrics("Ada acuan" to summary.checked.toString(),
+                "Median" to (num(summary.median!!,1)+" m"),">25 m" to summary.over25.toString())
+            val at=summary.farthest
+            if(at!=null) Link("Tinjau selisih terbesar • "+meters(summary.farthestGap)) {
+                v.push(Screen.MAP,hike,"survey",at=at)
+            }
+        }
+        val checked=summary.checked+summary.outside
+        Sub("Diperiksa $checked dari ${summary.total} titik. ${summary.outside} tanpa setapak dalam 75 m. Angka selisih hanya memakai titik dengan acuan.")
+        if(summary.skipped>0) Sub("${summary.skipped} sampel tidak dapat diperiksa.")
+        Sub("Selisih dapat berasal dari GPS, jalur yang berbeda atau peta yang belum lengkap. Jejak asli tetap utuh.")
     }
 }

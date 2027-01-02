@@ -26,12 +26,15 @@ import kotlin.math.abs
 internal class TourTransfer {
     private var routeKey:String?=null
     private var saved:DoubleArray?=null
+    private var history:TourHistory?=null
     fun capture(player:RoutePlayer) {
         val route=player.route ?: return
         routeKey=route.bookmarkKey
         saved=player.state()
+        history=player.history
     }
     fun take(route:RouteIndex):DoubleArray?=saved?.takeIf { routeKey==route.bookmarkKey }
+    fun historyFor(route:RouteIndex):TourHistory?=history?.takeIf { routeKey==route.bookmarkKey }
 }
 
 internal class RoutePlayer(initial: RouteSample, speed: Int = 0,initialFree:Boolean=false) {
@@ -49,13 +52,84 @@ internal class RoutePlayer(initial: RouteSample, speed: Int = 0,initialFree:Bool
     var intervalMs = 16L
     var savePosition:((RouteSample)->Unit)?=null
     var onFollow:(()->Unit)?=null
+    var seekEpoch by mutableIntStateOf(0)
+    var adaptive by mutableStateOf(false)
+    var forks:List<TrailFork> = emptyList()
+    var zoomBias=0.0
+    var scope:RoutePart?=null
+    var markA by mutableStateOf<Double?>(null)
+    var marked by mutableStateOf<RoutePart?>(null)
+    var favorites by mutableStateOf<List<Double>>(emptyList())
+    var storeStars:((List<Double>)->Unit)?=null
+    var history=TourHistory()
+        private set
+    fun carryHistory(from:TourHistory) {
+        history=from
+        canRewind=history.canRewind
+    }
+    var canRewind by mutableStateOf(false)
+        private set
+
+    fun range():RoutePart? {
+        val r=route ?: return null
+        return marked ?: (if(legOnly in 0 until r.segments) r.segment(legOnly) else scope)
+    }
+    fun position()=requireNotNull(route).progress(readout,reverse,range())
+    fun atFraction(f:Float):RouteSample {
+        val r=requireNotNull(route)
+        val part=range() ?: RoutePart(r.point(0.0),r.point(r.last))
+        val u=(if(reverse) 1.0-f else f.toDouble()).coerceIn(0.0,1.0)
+        if (u<=0) return part.start
+        if (u>=1) return part.end
+        return r.at(part.start.along+u*part.length,part.start.segment.takeIf { it==part.end.segment })
+    }
+    fun favorite(at:Double) {
+        if (at !in 0.0..(route?.last ?: return)) return
+        favorites=if (at in favorites) favorites-at else (favorites+at).distinct().sorted()
+        storeStars?.invoke(favorites)
+    }
+    fun rewind(seconds:Int) {
+        val r=route ?: return
+        val index=history.ago(seconds,rewind=true) ?: return
+        val play=playing
+        val attached=following
+        relocate(r.point(index),attached)
+        if(play)start(attached)
+    }
+    fun startLoop() {
+        stop()
+        marked=null
+        markA=head.value.index
+    }
+    fun endLoop():Boolean {
+        val block=route?.loopBetween(markA,head.value.index) ?: return false
+        markA=null
+        marked=block
+        legOnly=-1
+        seek(if(reverse) block.end else block.start,true)
+        start(true)
+        return true
+    }
+    fun clearLoop() { markA=null;marked=null }
+    fun jumpStar(index:Double) {
+        clearLoop()
+        legOnly=-1
+        seek(route?.point(index) ?: return,true)
+    }
     var focusAhead=true
     var cameraAim:Geo?=null
     private var changed=false
     private var lastSave=0L
 
-    fun state()=doubleArrayOf(head.value.index,rate.toDouble(),if(loop)1.0 else 0.0,
-        if(reverse)1.0 else 0.0,legOnly.toDouble(),if(autoPause)1.0 else 0.0)
+    var defaultAdaptive=false
+    fun state():DoubleArray {
+        val core=doubleArrayOf(head.value.index,rate.toDouble(),if(loop)1.0 else 0.0,
+            if(reverse)1.0 else 0.0,legOnly.toDouble(),if(autoPause)1.0 else 0.0)
+        // Retain the six-field saved state for unmodified 4.2 tours.
+        if(markA==null && marked==null && !adaptive && !defaultAdaptive) return core
+        return core+doubleArrayOf(markA ?: marked?.start?.index ?: -1.0,marked?.end?.index ?: -1.0,
+            if(adaptive) 1.0 else 0.0)
+    }
 
     fun upcoming(p:RouteSample):Milestone? =
         if (reverse) checkpoints.lastOrNull { it.leg==p.segment && it.along < p.along-.01 }
@@ -64,6 +138,7 @@ internal class RoutePlayer(initial: RouteSample, speed: Int = 0,initialFree:Bool
     fun chooseLeg(n:Int) {
         val index=route ?: return
         if (n !in 0 until index.segments) return
+        clearLoop()
         legOnly=n
         val leg=index.segment(n)
         seek(if(reverse) leg.end else leg.start,true)
@@ -72,6 +147,7 @@ internal class RoutePlayer(initial: RouteSample, speed: Int = 0,initialFree:Bool
 
     fun resumeMark() {
         val pos=bookmark ?: return
+        clearLoop()
         legOnly=-1
         seek(pos,true)
         follow()
@@ -106,6 +182,7 @@ internal class RoutePlayer(initial: RouteSample, speed: Int = 0,initialFree:Bool
     }
 
     fun stop() {
+        history.pause()
         map?.finishFollow()
         playing = false
         readout = head.value
@@ -136,7 +213,16 @@ internal class RoutePlayer(initial: RouteSample, speed: Int = 0,initialFree:Bool
     }
 
     fun seek(sample: RouteSample,center:Boolean=false) {
+        history.reset()
+        relocate(sample,center)
+    }
+
+    private fun relocate(sample:RouteSample,center:Boolean) {
         stop()
+        seekEpoch++
+        canRewind=history.canRewind
+        val active=marked
+        if (active!=null && sample.index !in active.start.index..active.end.index) clearLoop()
         cameraAim=sample.at
         head.value = sample
         changed=true
@@ -152,20 +238,46 @@ internal class RoutePlayer(initial: RouteSample, speed: Int = 0,initialFree:Bool
         var lastImage=0L
         var prior=clock.point
         var stop=upcoming(prior)
-        var heading:Double?=null
-        while (playing && !clock.done) {
+        val turn=BearingDamper()
+        val pacer=FrameGate()
+        val branch=seekEpoch
+        var multiplier=1.0
+        var speed=0.0
+        val itinerary=route
+        var lastPassed: Double?=null
+        while (playing && !clock.done && branch==seekEpoch) {
             withFrameNanos { frame ->
-                if (!playing || waitingForScene || (lastImage>0L &&
-                    frame-lastImage<(intervalMs*1_000_000L-900_000L))) return@withFrameNanos
-                val dt=if(lastImage==0L) 1.0 else ((frame-lastImage)/1e9).coerceIn(0.0,.1)
+                // A seek can pause and resume in one input callback. Do not
+                // let a pending frame from the old clock overwrite the jump.
+                if (!playing || branch!=seekEpoch) return@withFrameNanos
+                if (waitingForScene) {
+                    clock.waitAt(frame)
+                    history.pause()
+                    lastImage=0L
+                    return@withFrameNanos
+                }
+                if (!pacer.allow(frame,intervalMs)) return@withFrameNanos
+                val dt=if(lastImage==0L) .016 else ((frame-lastImage)/1e9).coerceIn(.0001,.1)
                 lastImage=frame
                 val view = map
+                val window=view?.let { minOf(it.viewportHeight,it.viewportWidth)*it.plane.metersPerPixel(clock.point.at) } ?: 340.0
                 val limit = if (view == null) maxSpeed/maxOf(1.0,playRates[rate])
                     else minOf(maxSpeed,64 * view.resources.displayMetrics.density * view.plane.metersPerPixel(clock.point.at)) / maxOf(1.0,playRates[rate])
-                var next = clock.frame(frame, playRates[rate], limit)
+                val closest=listNearer(clock.point.along,stop?.along,lastPassed)
+                val cue=if(adaptive && itinerary!=null) itinerary.cue(clock.point,reverse,speed,window,closest,
+                    closestFork(forks,clock.point)) else null
+                val blend=1-kotlin.math.exp(-dt*5)
+                multiplier+=((cue?.factor ?: 1.0)-multiplier)*blend
+                // Real-time GPX uses only its timestamp intervals.
+                val amount=if(rate==7)1.0 else playRates[rate]*multiplier
+                var next = clock.frame(frame, amount, limit)
                 if (next.segment!=prior.segment || nextCheck!=stop && lastText==0L) {
-                    stop=upcoming(next); heading=null
-                }
+                    stop=upcoming(next)
+                    turn.reset()
+                    speed=0.0;lastPassed=null
+                    multiplier=1.0;zoomBias=0.0
+                } else speed+=(abs(next.along-prior.along)/dt-speed)*blend
+                zoomBias+=((if(following) cue?.zoom ?: 0.0 else 0.0)-zoomBias)*(1-kotlin.math.exp(-dt*2.2))
                 val goal=stop
                 var arrived=false
                 if (goal!=null && goal.leg==next.segment &&
@@ -174,19 +286,19 @@ internal class RoutePlayer(initial: RouteSample, speed: Int = 0,initialFree:Bool
                         next=route?.at(goal.along,goal.leg) ?: next
                         arrived=true
                     }
+                    lastPassed=goal.along
                     stop=upcoming(next)
                 }
                 changed=true
+                history.add(frame,next.index)
+                canRewind=history.canRewind
                 head.value = next
-                val direction=clock.heading()
-                val old=heading
-                heading=if(direction==null || old==null) direction
-                    else azimuth(old+signedAngle(direction-old)*(1-kotlin.math.exp(-dt*7)))
+                val heading=turn.step(clock.heading(),dt)
                 val ahead = if(focusAhead && following)
-                    route?.ahead(next,reverse,32.0)?.at else null
+                    itinerary?.ahead(next,reverse,cue?.lead ?: 32.0)?.at else null
                 cameraAim=if (ahead==null) next.at else Geo(next.at.lat+(ahead.lat-next.at.lat)*.7,
                     next.at.lon+signedAngle(ahead.lon-next.at.lon)*.7)
-                view?.playhead(next, trace, follow = following, frame = frame, heading = heading, advance=ahead)
+                view?.playhead(next, trace, follow = following, frame = frame, heading = heading, advance=ahead,zoomBias=zoomBias)
                 prior=next
                 if (frame-lastSave>5_000_000_000L) { lastSave=frame; persist() }
                 if (arrived) { nextCheck=goal; stop(); return@withFrameNanos }
@@ -223,19 +335,28 @@ internal fun rememberPlayer(route: RouteIndex, initial: Double, map: HaulaMap?,
     knownStops:List<Milestone>?=null): RoutePlayer {
     val ctx=LocalContext.current
     val g=lib.profile.field.graphics
-    val reduced=reducedGraphics(g)
     val d=hub.dest
+    val pressure=graphicsPressure(g,when(d.page) {
+        Screen.EARTH_VIEW -> MapTask.EARTH_TOUR
+        Screen.TERRAIN -> MapTask.FLY
+        else -> MapTask.MAP
+    })
     val prefs=remember(ctx) { ctx.getSharedPreferences("tourPositions",0) }
     val key=route.bookmarkKey
     val initialFree=!replay && (g.camera==0 || g.camera==5)
     val carried=remember(route,d.key) { d.transfer?.take(route) }
     fun restore(a:DoubleArray):RoutePlayer {
-        val speed=a.getOrNull(1)?.toInt()?.takeIf { it in 0..6 || (it==7 && route.timed) } ?: 0
+        val speed=a.getOrNull(1)?.toInt()?.takeIf { it in speedOrder || (it==7 && route.timed) } ?: 0
         return RoutePlayer(route.point(a[0]),speed,initialFree).also {
+            d.transfer?.historyFor(route)?.let(it::carryHistory)
             it.loop=a.getOrNull(2)==1.0
             it.reverse=a.getOrNull(3)==1.0
             it.legOnly=a.getOrNull(4)?.toInt()?.takeIf { n->n in 0 until route.segments } ?: -1
             it.autoPause=a.getOrNull(5)==1.0
+            it.adaptive=a.getOrNull(8)?.let { x->x==1.0 } ?: g.adaptiveTour
+            val start=a.getOrNull(6)?.takeIf { x->x in 0.0..route.last }
+            it.marked=route.loopBetween(start,a.getOrNull(7))
+            if(it.marked==null)it.markA=start
         }
     }
     val saver = remember(route,carried) {
@@ -243,15 +364,24 @@ internal fun rememberPlayer(route: RouteIndex, initial: Double, map: HaulaMap?,
     }
     val player=rememberSaveable(route,saver=saver) {
         if (carried!=null) restore(carried) else
-            RoutePlayer(route.point(initial),d.tourRate?.takeIf { it in 0..6 || it==7 && route.timed } ?: g.rate.coerceIn(0,6),initialFree).also {
+            RoutePlayer(route.point(initial),d.tourRate?.takeIf { it in speedOrder || it==7 && route.timed } ?: g.rate.takeIf { it in speedOrder } ?: 0,initialFree).also {
                 it.reverse=d.backward
                 it.loop=d.looping
                 it.autoPause=d.pauseAtPost
+                it.adaptive=g.adaptiveTour
             }
     }
     player.route=route
+    player.defaultAdaptive=g.adaptiveTour
+    player.scope=part
     player.focusAhead=!replay
-    player.intervalMs=g.intervalMs(reduced)
+    player.intervalMs=g.intervalAt(pressure)
+    LaunchedEffect(player,player.adaptive) {
+        player.forks=if(!player.adaptive) emptyList() else try {
+            ctx.assets.forks(route.points).list.sortedBy { it.along }
+        } catch(cancel:kotlinx.coroutines.CancellationException) { throw cancel }
+          catch (_:Exception) { emptyList() }
+    }
     LaunchedEffect(player,pins,knownStops) {
         player.checkpoints=knownStops ?: if (pins.isEmpty()) emptyList() else withContext(Dispatchers.Default) {
             nearRoute(route.points,pins,100.0,repeated=true).sortedBy { it.along }
@@ -265,6 +395,9 @@ internal fun rememberPlayer(route: RouteIndex, initial: Double, map: HaulaMap?,
         }
     }
     DisposableEffect(player,prefs) {
+        val stars="stars:$key"
+        player.favorites=prefs.getString(stars,null)?.split(',')?.mapNotNull { it.toDoubleOrNull()?.takeIf { d->d in 0.0..route.last } }.orEmpty()
+        player.storeStars={ values -> prefs.edit { putString(stars,values.joinToString(",")) } }
         val saved=Double.fromBits(prefs.getLong(key,(-1.0).toBits()))
         player.bookmark=saved.takeIf { it.isFinite() && it>0 && it<route.last }?.let(route::point)
         player.savePosition={ p->
@@ -274,6 +407,7 @@ internal fun rememberPlayer(route: RouteIndex, initial: Double, map: HaulaMap?,
             player.stop()
             d.transfer?.capture(player)
             player.savePosition=null
+            player.storeStars=null
         }
     }
     val owner = LocalLifecycleOwner.current
@@ -293,13 +427,22 @@ internal fun rememberPlayer(route: RouteIndex, initial: Double, map: HaulaMap?,
             player.stop()
         }
     }
-    LaunchedEffect(player, player.playing, part, player.legOnly, player.reverse,player.rate,player.checkpoints) {
+    LaunchedEffect(player,d.key) {
+        val follow=d.continueTour
+        d.continueTour=null
+        if(follow!=null && carried!=null && owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            player.start(follow && !player.stayFree)
+        }
+    }
+    LaunchedEffect(player, player.playing, part, player.legOnly, player.reverse,player.rate,player.checkpoints,player.marked,player.seekEpoch) {
         if (player.playing) {
-            val range=if(player.legOnly in 0 until route.segments) route.segment(player.legOnly) else part
+            val branch=player.seekEpoch
+            val range=player.range()
             val distance=range?.length ?: route.distance
             do {
                 player.run(PlaybackClock(route,range,player.head.value,player.reverse,player.rate==7))
-            } while (player.playing && distance>0 && player.loop)
+                if(branch!=player.seekEpoch) return@LaunchedEffect
+            } while (player.playing && distance>0 && (player.loop || player.marked!=null))
             player.stop()
         }
     }
@@ -321,7 +464,9 @@ internal fun FollowPlayer(player: RoutePlayer) {
 @Composable
 internal fun SpeedButton(player: RoutePlayer, replay: Boolean = false) {
     var show by remember { mutableStateOf(false) }
-    Box {
+    var tools by remember { mutableStateOf(false) }
+    if(tools)TourTools(player){tools=false}
+    Box(Modifier.tourSwipe(player)) {
         TextButton(onClick = { show = true }, modifier = Modifier.sizeIn(minWidth = 56.dp, minHeight = 48.dp),
             contentPadding = PaddingValues(horizontal = 6.dp)) {
             Ic(I.Speed, accent, 18, "Kecepatan putar")
@@ -331,6 +476,8 @@ internal fun SpeedButton(player: RoutePlayer, replay: Boolean = false) {
         DropdownMenu(show, { show = false }) {
             val route=player.route
             fun close() { show=false }
+            DropdownMenuItem(text={ Txt("Kendali tur",14,accent,bold) },
+                onClick={close();tools=true})
             if (player.bookmark!=null) DropdownMenuItem(text={Txt("Lanjut • "+trailDistance(player.bookmark!!.along))},
                 onClick={player.resumeMark();close()})
             DropdownMenuItem(text={Txt("Putar terbalik",14,ink,bold)},

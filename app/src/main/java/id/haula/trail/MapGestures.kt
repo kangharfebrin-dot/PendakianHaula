@@ -46,11 +46,11 @@ internal class MapGestures(private val view: HaulaMap) : GestureDetector.SimpleO
         e.recycle()
     }
 
-    private fun animate(ms: Long, draw: (Double) -> Unit) {
+    private fun animate(ms: Long, tap:Boolean=false, draw: (Double) -> Unit) {
         cancelMotion()
         animation = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = ms
-            interpolator = DecelerateInterpolator(1.55f)
+            interpolator = if(tap) android.view.animation.LinearInterpolator() else DecelerateInterpolator(1.55f)
             addUpdateListener { draw((it.animatedValue as Float).toDouble()) }
             start()
         }
@@ -61,8 +61,9 @@ internal class MapGestures(private val view: HaulaMap) : GestureDetector.SimpleO
         val start = view.plane
         val to = (start.zoom + delta).coerceIn(MIN_ZOOM, MAX_ZOOM)
         if (start.zoom == to) return
-        animate(245) { t ->
-            val zoom = start.zoom + (to - start.zoom) * t
+        view.prepareZoom(start.at(fx,fy),to.toInt())
+        animate((235+45*abs(start.zoom-to)).toLong().coerceAtMost(430L),tap=true) { t ->
+            val zoom = start.zoom + (to - start.zoom) * easeTap(t)
             view.applyPlane(start.transform(fx, fy, fx, fy, zoom, view.plane.angle))
         }
     }
@@ -108,8 +109,7 @@ internal class MapGestures(private val view: HaulaMap) : GestureDetector.SimpleO
     override fun onFling(a: MotionEvent?, b: MotionEvent, vx: Float, vy: Float): Boolean {
         if (many || held || quick || !moved || hypot(vx, vy) < density * 210) return false
         val speed = hypot(vx, vy) / density
-        val ms = (160 + .10 * speed).coerceIn(185.0, 540.0).toLong()
-        val travel = ms / 3300.0 * min(1.0, 3600.0 / speed)
+        val (ms,travel)=coast(speed.toDouble())
         var last = 0.0
         animate(ms) { t ->
             view.applyPlane(view.plane.pan(vx * travel * (t - last), vy * travel * (t - last)))
@@ -150,12 +150,14 @@ internal class MapGestures(private val view: HaulaMap) : GestureDetector.SimpleO
         val current = view.plane
         val halfW = view.width * .5
         val halfH = view.height * .5
+        val target=current.zoom+log2(length/span)
+        if(floor(target)!=floor(current.zoom)) view.prepareZoom(current.at(x-halfW,y-halfH),floor(target).toInt())
         view.applyPlane(current.transform(
             if(view.playbackFollowing && !moved) 0.0 else x-halfW,
             if(view.playbackFollowing && !moved) 0.0 else y-halfH,
             if(view.playbackFollowing && !moved) 0.0 else nx-halfW,
             if(view.playbackFollowing && !moved) 0.0 else ny-halfH,
-            current.zoom + log2(length / span),
+            target,
             current.angle + if (twisting) turn else 0.0,
         ), touch = true)
         x = nx

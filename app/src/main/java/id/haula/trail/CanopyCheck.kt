@@ -10,7 +10,7 @@ data class FieldReading(
     val cameraFloor: Int?, val firstMs: Long?, val date: Long,
 )
 
-internal val testSurroundings = listOf("Terbuka", "Vegetasi rapat")
+internal val testSurroundings = listOf("Terbuka", "Vegetasi rapat", "Lembah")
 
 /** One slot per second of receiver time. A burst of fixes must not mask an
  * outage. The reference, samples and estimated centre never leave memory. */

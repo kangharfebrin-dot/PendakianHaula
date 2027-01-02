@@ -363,7 +363,11 @@ private fun Timing(h: Hike, live: Live, horizontal: Boolean=false) {
         }
     val layout = lib.profile.layoutFor(h.mode)
     DashboardValues(layout.order.map { index ->
-        val label = if (index==2) eleTitle else dashboardLabels[index]
+        val label = when {
+            index==2 -> eleTitle
+            index==7 && live.derivedPace -> "Est. laju"
+            else -> dashboardLabels[index]
+        }
         label to when (index) {
             0 -> km(h.length)
             1 -> clock(t)
@@ -399,9 +403,11 @@ fun Dashboard(h: Hike) {
         else -> data.profile.trackingScreen
     }) }
     var follow by rememberSaveable { mutableStateOf(true) }
+    var recenter by remember(h.id) { mutableIntStateOf(0) }
     val trackCamera = rememberMapCamera()
     var activeMap by remember { mutableStateOf<HaulaMap?>(null) }
     val controls=data.profile.field
+    val quick=idleControls(controls.graphics.minimal)
     val critical=controls.critical && live.battery in 0..data.profile.lowBattery
     var rainArmed by rememberSaveable(h.id,controls.rain) { mutableStateOf(controls.rain) }
     LaunchedEffect(rainArmed) {
@@ -474,7 +480,7 @@ fun Dashboard(h: Hike) {
             Choices(listOf("Peta", "Statistik", "Kompas", "Elevasi", "Minimal"), tab) { tab = it }
         }
         if (tab == 0) {
-            Box(Modifier.fillMaxWidth().weight(1f)) {
+            Box(Modifier.fillMaxWidth().weight(1f).revealOnTouch(quick)) {
                 val profile = if (critical) data.profile.copy(showRelief=false,showContours=false,showPlaces=false,gradient=false) else data.profile
                 val scene =
                     Scene(
@@ -487,10 +493,14 @@ fun Dashboard(h: Hike) {
                         companion=comparison.first?.at,
                         lastKnown = stale,
                         accuracy = live.accuracy.takeIf { safe },
+                        observedAt=live.acceptedAt, motionSpeed=live.speed, signalPower=live.medianSignal,
+                        stepSketch=!h.paused && live.fix!=null,
                         target = pin?.at,
                         off = safe && live.offRoute,
                         dark = card.luminance() < .4f, guides = guides, rings = rings,
                     )
+                val indicator=rememberMapIndicator(scene,recenter)
+                val signalWarning=indicator?.warning
                 MapSurface(
                     scene,
                     Modifier.fillMaxSize(),
@@ -501,25 +511,30 @@ fun Dashboard(h: Hike) {
                     heading = heading,
                     onTurn = { heading = false },
                     camera = trackCamera,
+                    recenter = recenter,
+                    viewDot = indicator,
+                    zoomButtons=quick.visible,
                     advance = match?.next.takeIf { data.profile.field.lead && !live.offRoute && match?.alternative==null && live.insight.usable },
                     focusMeters = focus.takeIf { data.profile.field.autoZoom && live.insight.usable },
                     onPan = { follow = false },
                     ready = { activeMap=it },
                 )
                 Column(Modifier.align(Alignment.CenterStart).padding(12.dp),verticalArrangement=tight) {
-                    DirectionButtons(heading) { heading = it }
-                    Glyph(I.Terrain,"Medan 3D langsung",card) { v.push(Screen.TERRAIN,h.id,"live",gps) }
+                    if(quick.visible) {
+                        DirectionButtons(heading) { heading = it }
+                        Glyph(I.Terrain,"Medan 3D langsung",card) { v.push(Screen.TERRAIN,h.id,"live",gps) }
+                    } else Glyph(I.MoreHoriz,"Tampilkan alat rekaman",card) { quick.show() }
                     if(expanded) {
                         Glyph(I.Lock,"Kunci layar sentuh",card) { v.touchLocked = true }
                         Glyph(I.HealthAndSafety,"Darurat",card) { v.push(Screen.SAFETY) }
                     }
                 }
-                QuickTools(activeMap,Modifier.align(Alignment.BottomCenter).padding(bottom=32.dp),onMove={follow=false})
+                if(quick.visible) QuickTools(activeMap,Modifier.align(Alignment.BottomCenter).padding(bottom=32.dp),onMove={follow=false})
                 if (peer!=null && !critical && safe && !live.offRoute) Box(Modifier.align(Alignment.TopStart).padding(start=6.dp,top=65.dp)) {
                     Tag(comparison.second,white,Color(0xff75219b))
                 }
                 if (critical) Box(Modifier.align(Alignment.TopStart).padding(5.dp)) { Tag("Hemat",Deep,Lime) }
-                Box(Modifier.align(if (controls.hand==1) Alignment.BottomStart else Alignment.BottomEnd).padding(12.dp)) {
+                Box(Modifier.align(if (controls.hand==1) Alignment.BottomStart else Alignment.BottomEnd).padding(12.dp).padding(bottom=controls.graphics.dockOffset(!expanded).dp)) {
                     Glyph(
                         I.MyLocation,
                         "Ikuti posisi",
@@ -527,6 +542,7 @@ fun Dashboard(h: Hike) {
                         if (follow) white else accent,
                         sz=controls.touchSize,
                     ) {
+                        recenter++
                         follow = true
                     }
                 }
@@ -536,7 +552,11 @@ fun Dashboard(h: Hike) {
                     Box(Modifier.align(Alignment.TopCenter).padding(12.dp)) {
                         Tag("Di luar $routeLabel • " + meters(match?.offset), white, bad)
                     }
-                else if (fork!=null && match!=null && follow) {
+                else if (signalWarning!=null) {
+                    Box(Modifier.align(Alignment.TopCenter).padding(horizontal=58.dp,vertical=8.dp)) {
+                        Tag(signalWarning,Deep,Lime)
+                    }
+                } else if (fork!=null && match!=null && follow) {
                     Box(Modifier.align(Alignment.TopCenter).padding(top=8.dp)) {
                         JunctionCard(fork,fork.along-match.covered) {
                             v.push(Screen.MAP,if (back.isEmpty()) h.navigationId else h.id,"fork",fork.at)
@@ -574,7 +594,8 @@ fun Dashboard(h: Hike) {
                                     else "—"),
                             )
                             Metrics(
-                                "Saat ini" to (if (safe) num(live.speed * 3.6, 1) + " km/j" else "—"),
+                                (if(live.derivedPace) "Est. saat ini" else "Saat ini") to
+                                    (if (safe) num(live.speed * 3.6, 1) + " km/j" else "—"),
                                 "Rata-rata" to
                                     (if (h.moving > 0) num(h.length * 3600 / h.moving, 1) + " km/j"
                                     else "—"),
@@ -738,6 +759,10 @@ fun Dashboard(h: Hike) {
                         )
                         Gauge(match.covered, match.total, if (live.offRoute) bad else accent)
                         if (match.alternative!=null && !live.offRoute) {
+                            if(match.passEvidence!=0) {
+                                val earlier=(match.covered<match.alternative)==(match.passEvidence==1)
+                                Sub("Arah langkah sesuai lintasan "+if(earlier) "lebih awal. Periksa pilihan." else "berikutnya. Periksa pilihan.")
+                            }
                             Txt("Jalur bertumpuk • ${km(match.covered)}  →  pilih ${km(match.alternative)}",
                                 13, accent,bold,Modifier.fillMaxWidth().clickable { ctx.trackAction("OTHER_PASS") }.padding(vertical=7.dp))
                         }

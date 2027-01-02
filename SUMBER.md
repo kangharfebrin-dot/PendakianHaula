@@ -1,5 +1,9 @@
 # Sumber dan batas penggunaan Haula
 
+## Haula 4.3.0 • Cakupan dan pengolahan
+
+Rilis ini memakai aset geografis dan atribusi 4.2.0. Ikhtisar memakai representasi koordinat terkompresi yang dapat dipulihkan persis. Detail baru pada layar berasal dari cara menggambar, penempatan label dan penggunaan sampel yang tersedia. Pewarnaan lereng dan perpindahan sudut pandang tidak menambah pengukuran geografi baru. Lokasi favorit, sketsa dari langkah dan profil kinerja dibuat di perangkat. [Catatan sumber teknis](docs/tracking/riset-4.3.0.md) menjelaskan penggunaan API Android dan batas perangkat.
+
 ## Haula 4.2.0 • Detail sesuai sumber
 
 Haula menggunakan kembali peta vektor, data ketinggian dan citra dari 4.1.0. Garis vektor digambar pada ukuran layar. Satuan piksel di menu grafis menunjukkan ukuran gambar hasil olahan. Ketelitian letak jalur, elevasi dan ketajaman citra tetap bergantung pada sumber. Warna lereng, bayangan, kabut dan simulasi cahaya membantu membaca bentuk medan. Efek tersebut tidak memperkirakan cuaca atau kondisi jalur terkini.

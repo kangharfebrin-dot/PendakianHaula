@@ -41,13 +41,18 @@ fun DirectionButtons(heading: Boolean, rotate: (Boolean)->Unit) {
 }
 
 @Composable
-fun BoxScope.HeadingEffect(map: HaulaMap?, enabled: Boolean, p: Geo?, indicator: Boolean = false) {
-    val signal = if (enabled || (indicator && p != null)) sensorBearing() else SensorBearing()
+fun BoxScope.HeadingEffect(map: HaulaMap?, enabled: Boolean, p: Geo?, indicator: Boolean = false,scene:Scene?=null) {
+    val sketch=indicator && scene?.stepSketch==true && scene.profile.field.graphics.stepHint && scene.position!=null
+    val signal = if (enabled || sketch || (indicator && p != null)) sensorBearing() else SensorBearing()
     val angle = signal.angle
-    val offset = remember(p) {
-        p?.let { GeomagneticField(it.lat.toFloat(),it.lon.toFloat(),it.ele?.toFloat() ?: 0f,now()).declination } ?: 0f
+    val here=p ?: scene?.position?.takeIf { sketch }
+    val offset = remember(here) {
+        here?.let { GeomagneticField(it.lat.toFloat(),it.lon.toFloat(),it.ele?.toFloat() ?: 0f,now()).declination } ?: 0f
     }
-    val degrees = angle?.takeIf { it.isFinite() }?.let { (it + offset + 360f) % 360 }
+    val bearingFilter=remember(map) { WalkingBearing() }
+    val degrees=remember(angle,offset) { bearingFilter.read(angle?.takeIf { it.isFinite() }?.let { (it+offset+360f)%360 },
+        scene?.motionSpeed,android.os.SystemClock.elapsedRealtime()) }
+    if(sketch && map!=null && scene!=null) WalkPreview(map,scene,degrees.takeUnless { signal.weak })
     SideEffect {
         map?.face(if (indicator && p != null) degrees else null,signal.weak)
         map?.setHeading(if (enabled) degrees else null)

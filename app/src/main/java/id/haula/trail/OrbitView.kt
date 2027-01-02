@@ -25,13 +25,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlin.math.*
 
 private val orbitSaver=Saver<OrbitCamera,DoubleArray>(
-    save={doubleArrayOf(it.lat,it.lon,it.level,it.roll)},
-    restore={OrbitCamera(it[0],it[1],it[2],it[3])}
+    save={doubleArrayOf(it.lat,it.lon,it.level,it.roll,it.pitch)},
+    restore={OrbitCamera(it[0],it[1],it[2],it[3],it.getOrNull(4) ?: 0.0)}
 )
 internal class OrbitControl(private val scope:CoroutineScope,private val camera:MutableState<OrbitCamera>) {
     var pose by camera
@@ -47,11 +48,49 @@ internal class OrbitControl(private val scope:CoroutineScope,private val camera:
     var joining by mutableStateOf(false)
         private set
     var offset=Offset.Zero
+    var still:(()->SceneCarry?)?=null
     var interacted=0L
     var touching=false
     var gpsRequest by mutableIntStateOf(0)
     var followFix by mutableStateOf(false)
     var intervalMs=16L
+    var destinationLabel by mutableStateOf("")
+        private set
+    var photoRelief by mutableStateOf(false)
+    private var autoLevel:Double?=null
+    fun adjust(level:Double=pose.level,pitch:Double=pose.pitch) {
+        halt();followFix=false
+        pose=pose.copy(level=level.coerceIn(0.0,14.0),pitch=pitch.coerceIn(0.0,56.0))
+    }
+    fun visit(areas:List<EarthTile>) {
+        if(areas.isEmpty()) return
+        halt()
+        followFix=false
+        flight=scope.launch {
+            val gate=FrameGate()
+            circling=true
+            for((i,area) in areas.withIndex()) {
+                destinationLabel="${i+1}/${areas.size} • ${area.name}"
+                val source=pose
+                val goal=destination(area.center).copy(pitch=if(pose.pitch>0) pose.pitch else 24.0)
+                val ms=source.durationTo(goal,1450)
+                val start=withFrameNanos { it }
+                do {
+                    val now=withFrameNanos { it }
+                    val t=(now-start)/1e6/ms
+                    if(t>=1 || gate.allow(now,intervalMs)) pose=source.between(goal,t)
+                } while(t<1)
+                val arrival=withFrameNanos { it }
+                do {
+                    val now=withFrameNanos { it }
+                    val seconds=(now-arrival)/1e9
+                    if(gate.allow(now,intervalMs)) pose=goal.orbit(seconds)
+                } while(seconds<4.5)
+            }
+            destinationLabel=""
+            circling=false
+        }
+    }
     fun orbit() {
         followFix=false
         if(circling) { halt();return }
@@ -60,10 +99,11 @@ internal class OrbitControl(private val scope:CoroutineScope,private val camera:
         val from=drawn ?: pose
         flight=scope.launch {
             var elapsed=0.0
+            val gate=FrameGate()
             var last=withFrameNanos{it}
             while(isActive) {
                 val now=withFrameNanos{it}
-                if (now-last < intervalMs*1_000_000L-800_000L) continue
+                if (!gate.allow(now,intervalMs)) continue
                 elapsed+=min(60_000_000L,now-last)*1e-9
                 pose=from.orbit(elapsed)
                 last=now
@@ -85,16 +125,19 @@ internal class OrbitControl(private val scope:CoroutineScope,private val camera:
         }
     }
     val short get()=min(size.width,size.height).coerceAtLeast(1).toDouble()
-    fun halt(){flight?.cancel();flight=null;circling=false;joining=false}
+    fun halt(){flight?.cancel();flight=null;circling=false;joining=false;destinationLabel="";autoLevel=null}
     fun fly(target:OrbitCamera,ms:Long=690,tracking:Boolean=false) {
         if (!tracking) followFix=false
         halt()
         val from=drawn ?: pose
+        val duration=if(tracking || ms<500) ms else from.durationTo(target,ms)
         flight=scope.launch {
+            val gate=FrameGate()
             val start=withFrameNanos { it }
             do {
-                val t=withFrameNanos { (it-start)/1e6/ms }
-                pose=from.between(target,t)
+                val now=withFrameNanos { it }
+                val t=(now-start)/1e6/duration
+                if(t>=1 || gate.allow(now,intervalMs)) pose=from.between(target,t)
             } while(t<1.0)
         }
     }
@@ -125,7 +168,10 @@ internal class OrbitControl(private val scope:CoroutineScope,private val camera:
             }while(t<1)
         }
     }
-    fun moveTo(p:Geo) { pose=pose.fit(p,pose.level.coerceAtLeast(6.0)) }
+    fun moveTo(p:Geo,bias:Double=0.0) {
+        val z=autoLevel ?: pose.level.coerceAtLeast(6.0).also { autoLevel=it }
+        pose=pose.fit(p,(z+bias).coerceIn(6.0,14.0))
+    }
     fun focus(p:Geo) {
         halt()
         pose=pose.fit(p,pose.level.coerceAtLeast(11.8))
@@ -140,7 +186,8 @@ internal class OrbitControl(private val scope:CoroutineScope,private val camera:
 internal fun rememberOrbit(initial:OrbitCamera):OrbitControl {
     val camera=rememberSaveable(stateSaver=orbitSaver){mutableStateOf(initial)}
     val scope=rememberCoroutineScope()
-    return remember { OrbitControl(scope,camera) }
+    val relief=lib.profile.field.graphics.shadow==2
+    return remember { OrbitControl(scope,camera).also { it.photoRelief=relief } }
 }
 
 private fun Modifier.orbitMotion(control:OrbitControl,explore:State<()->Unit>)=pointerInput(control) {
@@ -194,7 +241,8 @@ private fun Modifier.orbitMotion(control:OrbitControl,explore:State<()->Unit>)=p
 private data class OrbitViewFrame(val pose:OrbitCamera,val size:IntSize,val names:Boolean,
                                   val plain:Boolean,val gps:Boolean)
 private data class OrbitImage(val picture:ImageBitmap, val pose:OrbitCamera, val pad:Int, val shaded:Boolean,
-    val ink:Picture,val world:Bitmap?=null,val started:Long=0L,val detail:Boolean=false)
+    val ink:Picture,val world:Bitmap?=null,val started:Long=0L,val detail:Boolean=false,
+    val region:Bitmap?=null,val sun:OrbitLight?=null)
 private val islands=listOf(
     "SUMATRA" to Geo(-.8,101.3),"JAWA" to Geo(-7.4,110.2),
     "KALIMANTAN" to Geo(-.3,113.6), "SULAWESI" to Geo(-2.1,121.3),
@@ -204,7 +252,7 @@ private val islands=listOf(
 
 private fun decorateGlobe(c:android.graphics.Canvas,atlas:EarthAtlas,cam:OrbitCamera,dp:Float,labels:Boolean,
                            path:List<Geo>,pins:List<Pin>,peaks:List<Peak>,blocks:OrbitBlocks,crisp:Boolean,
-    pad:Int,plain:Boolean,touring:Boolean,gps:Boolean,check:()->Unit) {
+    pad:Int,plain:Boolean,touring:Boolean,gps:Boolean,height:((Geo)->Double?)?,check:()->Unit) {
     val proj=OrbitProjection(cam,min(c.width,c.height).toDouble())
     val out=DoubleArray(2)
     val cx=c.width*.5f; val cy=c.height*.5f
@@ -265,6 +313,7 @@ private fun decorateGlobe(c:android.graphics.Canvas,atlas:EarthAtlas,cam:OrbitCa
         if(!proj.locate(p,out))return
         val x=cx+out[0].toFloat();val y=cy+out[1].toFloat()
         if(x<4*dp||x>c.width-4*dp||y<0||y>c.height)return
+        if(mode in 1..2 && height!=null && occludedPeak(cam,p,height)) return
         val isArea=mode==0
         val amber=mode==2
         val pin=mode==3
@@ -344,9 +393,11 @@ internal fun OrbitView(control:OrbitControl,atlas:EarthAtlas,path:List<Geo>,pins
     val peaks by store.peaks.collectAsState()
     val visiblePeaks=if(lib.profile.showPeaks) peaks else emptyList()
     val g=lib.profile.field.graphics
-    val reduced=reducedGraphics(g)
+    val pressure=graphicsPressure(g,MapTask.EARTH)
+    val busy by store.recording.collectAsStateWithLifecycle()
+    val reduced=pressure>=2
     val quality=if(reduced) 1 else g.quality
-    SideEffect { control.intervalMs=g.intervalMs(reduced) }
+    SideEffect { control.intervalMs=g.intervalAt(pressure) }
     val small=Runtime.getRuntime().maxMemory()<230L*1024*1024
     val pinPress=rememberUpdatedState(openPin)
     val explore=rememberUpdatedState {
@@ -361,45 +412,58 @@ internal fun OrbitView(control:OrbitControl,atlas:EarthAtlas,path:List<Geo>,pins
     val overscan=player!=null
     val gpu=remember { SurfaceFilter() }
     val stats=activeFrames(if(player==null) MapTask.EARTH else MapTask.EARTH_TOUR)
-    LaunchedEffect(atlas,path,pins,visiblePeaks,control,scale,overscan,g,reduced) {
+    val lightingMinute by produceState(0L,g.sun) {
+        if(g.sun) while(isActive) {
+            value=System.currentTimeMillis()/60_000L
+            delay(60_100L-System.currentTimeMillis()%60_000L)
+        } else value=0L
+    }
+    val relief=control.photoRelief
+    val textures=remember(atlas) { OrbitTextures(atlas) }
+    LaunchedEffect(atlas,path,pins,visiblePeaks,control,scale,overscan,g,pressure,busy,lightingMinute,relief) {
         val ordered=withContext(Dispatchers.Default) { visiblePeaks.sortedBy { it.at.lat } }
         val blocks=withContext(Dispatchers.Default) { OrbitBlocks(path) }
-        var world:Bitmap?=null
-        val budget=RenderBudget()
+        val budget=RenderBudget(g.intervalAt(pressure))
+        val draft=DraftImage()
         val work=OrbitRaster()
         var sharp:Job?=null
         fun current()=OrbitViewFrame(control.pose,control.size,names.value,hidden.value,gpsVisible.value)
-        suspend fun draw(f:OrbitViewFrame,fast:Boolean)=withContext(Dispatchers.Default){
+        suspend fun draw(f:OrbitViewFrame,fast:Boolean)=withContext(DrawingQueue.active(busy)){
             val started=System.nanoTime()
             // In a tour keep a small overscan margin. Individual display frames
             // can follow the cursor without decoding a new globe at 60/120 Hz.
             val short=min(f.size.width,f.size.height)
-            val pad=if(overscan && f.pose.level>=6) (short*.125).toInt() else 0
+            val pad=if(overscan && f.pose.level>=6 && f.pose.lean==0.0) (short*.125).toInt() else 0
             val eye=if(pad==0) f.pose else f.pose.copy(level=f.pose.level-log2(1.0+pad*2.0/short))
             val w=f.size.width+2*pad
-            val adaptive=if(quality==0 && fast) when(budget.level) {2->1;1->2;else->0} else quality
-            // After a successful hardware frame keep only a small CPU
-            // safety image during world rotation. Full quality is restored
-            // at rest and before the regional imagery starts blending.
-            val cheap=fast && gpu.sphereReady && eye.level<=.65 && !small && !reduced && world!=null
+            val adaptive=if(fast && pressure==1) 2 else if(quality==0 && fast) when(budget.level) {2->1;1->2;else->0} else quality
+            val runtime=Runtime.getRuntime()
+            val room=(runtime.maxMemory()-runtime.totalMemory()+runtime.freeMemory()) shr 20
+            val useGpu=android.os.Build.VERSION.SDK_INT>=33 && eye.level<=3.45 && !small && !reduced && room>=78
+            val world=if(useGpu) textures.world() else null
+            val region=if(useGpu && eye.level>.65) textures.mosaics(
+                orbitStep(eye.level,short,false).coerceAtLeast(if(room<124) 4 else 2)){ensureActive()} else null
+            if(!useGpu && (eye.level>5 || reduced || room<55)) textures.trim()
+            val cheap=fast && gpu.sphereReady && useGpu
             val sz=if (cheap) orbitSize(w,f.size.height+2*pad,true,true)
-                else orbitSize(w,f.size.height+2*pad,fast,small,adaptive)
-            val argb=work.pixels(atlas,eye,sz,fast){ensureActive()}
-            val shaded=if(g.shadow==0 || fast || eye.level<6.5)false else try {
-                store.terrain?.let { t->shadeOrbit(argb,sz,eye,t,atlas.areas){ensureActive()} }==true
+                else orbitSize(w,f.size.height+2*pad,fast,small,adaptive,eye,budget.boost && room>=112 && !busy)
+            val light=if(g.sun && lightingMinute>0) orbitLight(eye,lightingMinute) else null
+            val argb=work.pixels(atlas,eye,sz,fast,light){ensureActive()}
+            val shaded=if((g.shadow==0 && !relief) || fast || eye.level<6.5)false else try {
+                store.terrain?.let { t->shadeOrbit(argb,sz,eye,t,atlas.areas,relief,light){ensureActive()} }==true
             } catch(e:CancellationException){throw e} catch(_:Exception){false}
-            val bmp=createBitmap(sz.width,sz.height)
+            ensureActive()
+            val bmp=draft.take(sz.width,sz.height)
             bmp.setPixels(argb,0,sz.width,0,0,sz.width,sz.height)
             val ink=Picture()
             val layer=ink.beginRecording(w,f.size.height+2*pad)
             try { decorateGlobe(layer,atlas,eye,scale,f.names,path,pins,ordered,blocks,g.crisp,
-                pad,f.plain,overscan,f.gps){ensureActive()} }
+                pad,f.plain,overscan,f.gps,if(!fast && eye.lean>=18 && eye.level>=8.45) {
+                    { p-> store.terrain?.surfaceHeight(p) }
+                } else null){ensureActive()} }
             finally { ink.endRecording() }
-            if (!small && !reduced && eye.level<=.65 && android.os.Build.VERSION.SDK_INT>=33 && world==null)
-                world=atlas.read(atlas.world).bitmap()
-            if(eye.level>1.4) world=null
             if(fast) budget.observe(System.nanoTime()-started)
-            OrbitImage(bmp.asImageBitmap(),f.pose,pad,shaded,ink,world?.takeIf { eye.level<=.65 },started,!fast)
+            OrbitImage(bmp.asImageBitmap(),f.pose,pad,shaded,ink,world,started,!fast,region,light)
         }
         try {
             snapshotFlow { current() }.filter { it.size.width>0 && it.size.height>0 }.conflate().collect { f->
@@ -407,6 +471,7 @@ internal fun OrbitView(control:OrbitControl,atlas:EarthAtlas,path:List<Geo>,pins
                 control.sharp=false
                 val tick=android.os.SystemClock.uptimeMillis()
                 val preview=draw(f,true)
+                draft.publish(preview.picture.asAndroidBitmap())
                 image=preview
                 control.drawn=preview.pose
                 control.shaded=false
@@ -414,21 +479,45 @@ internal fun OrbitView(control:OrbitControl,atlas:EarthAtlas,path:List<Geo>,pins
                 val rest=control.intervalMs-(android.os.SystemClock.uptimeMillis()-tick)
                 if(rest>0) delay(rest)
                 sharp=launch {
-                    delay(90)
+                    delay(if(busy) 165 else 90)
                     if(current()!=f)return@launch
                     val result=draw(f,false)
                     if(current()==f) {
+                        draft.publish(result.picture.asAndroidBitmap())
                         image=result
                         control.drawn=f.pose
                         control.shaded=result.shaded
                         control.sharp=true
+                        if(!small && pressure==0 && !busy && quality!=1 && !overscan) {
+                            delay(480)
+                            if(current()==f && !control.touching && !control.circling) {
+                                withContext(DrawingQueue.spare) {
+                                    val vm=Runtime.getRuntime()
+                                    val room=(vm.maxMemory()-vm.totalMemory()+vm.freeMemory()) shr 20
+                                    atlas.nextSheet(f.pose,room)?.let { (tile,step)->
+                                        ensureActive()
+                                        // One optional decode. A failed warm-up never discards a good view.
+                                        try { atlas.read(tile,step) }
+                                        catch(cancel:CancellationException) { throw cancel }
+                                        catch(_:Exception) { }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
         } catch (e:CancellationException){throw e}
         catch (_:Exception) {control.failed=true}
     }
-    DisposableEffect(control) { onDispose { control.halt();control.touching=false } }
+    DisposableEffect(control) {
+        control.still={
+            image?.let { frame ->
+                SceneCarry.of(frame.picture.asAndroidBitmap(),frame.ink,control.offset.x,control.offset.y)
+            }
+        }
+        onDispose { control.still=null;control.halt();control.touching=false }
+    }
     Canvas(Modifier.fillMaxSize().semantics {
         stateDescription=when {
             control.failed -> "Citra tidak tersedia"
@@ -462,7 +551,8 @@ internal fun OrbitView(control:OrbitControl,atlas:EarthAtlas,path:List<Geo>,pins
                 drawCircle(Color.White.copy(alpha=.14f+(i%5)*.048f),(.35f+i%3*.19f)*density,Offset(x,y))
             }
             drawCircle(Brush.radialGradient(.0f to Color.Transparent,.90f to Color.Transparent,
-                .916f to Color(0x654ccaff),1f to Color.Transparent,radius=r*1.095f),r*1.095f)
+                .916f to Color(0x654ccaff).copy(alpha=(.39f*(1f-subject.level.toFloat()/3.15f)).coerceIn(0f,.39f)),
+                1f to Color.Transparent,radius=r*1.095f),r*1.095f)
         }
         val moving=player?.head?.value?.at
         val visible=moving!=null && OrbitProjection(subject,size.minDimension.toDouble()).locate(moving,cursor)
@@ -486,7 +576,7 @@ internal fun OrbitView(control:OrbitControl,atlas:EarthAtlas,path:List<Geo>,pins
                 val h=size.height.roundToInt()+2*pad
                 drawIntoCanvas { target ->
                     gpu.draw(target.nativeCanvas,frame.picture.asAndroidBitmap(),w,h,
-                        if (quality==1) 0f else .19f,frame.world,subject)
+                        if (quality==1) 0f else .19f,frame.world,subject,frame.region,frame.sun)
                     target.nativeCanvas.drawPicture(frame.ink)
                     stats?.picture(frame.started,System.nanoTime()-frame.started,frame.detail,control.interacted)
                 }

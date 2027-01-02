@@ -38,6 +38,8 @@ data class Live(
     val acceptedAt: Long? = null,
     val insight: FixInsight = FixInsight(),
     val fork: TrailFork? = null,
+    val medianSignal:Float?=null,
+    val derivedPace:Boolean=false,
 )
 
 fun Context.battery() =
@@ -123,6 +125,8 @@ class TrackService : Service(), LocationListener, SensorEventListener {
     private val gps by lazy { getSystemService(LocationManager::class.java) }
     private val sensors by lazy { getSystemService(SensorManager::class.java) }
     private val barometer = BarometerAltimeter()
+    private val precision=TrailPrecision()
+    private val heightFilter=TrailHeight()
     private val steps = StepMotionTracker()
     private val handset = HandMotion()
     private val window = FixWindow()
@@ -136,12 +140,14 @@ class TrackService : Service(), LocationListener, SensorEventListener {
     private fun anchors(h:Hike)=h.copy(reliable=reliable,onCourse=onCourse)
     private var usedSatellites:Int?=null
     private var totalSatellites:Int?=null
+    private var powerMedian:Float?=null
     private var skyTime=-1L
     private val skyCallback=object:android.location.GnssStatus.Callback() {
         override fun onSatelliteStatusChanged(status:android.location.GnssStatus) {
             if (!running || session?.paused!=false) return
             skyTime=SystemClock.elapsedRealtime()
             val report=status.distinctSky()
+            powerMedian=report.median
             usedSatellites=report.used
             totalSatellites=report.total
         }
@@ -604,6 +610,8 @@ class TrackService : Service(), LocationListener, SensorEventListener {
         lastCallback = nowElapsed
         lastRebind = nowElapsed
         lastKnown = -1L
+        precision.reset()
+        heightFilter.reset()
         needSegment = breakSegment || live.points.isEmpty()
         clearGuidance(false)
         stopWarnedAt=0L
@@ -730,7 +738,9 @@ class TrackService : Service(), LocationListener, SensorEventListener {
         val screenOff = !power.isInteractive
         val idle = !screenOff && !stale && elapsed - lastMove > 180000L
         val normal = gpsInterval(h, settings, idle, live.offRoute, b)
-        val target = acquisition.seconds(elapsed, normal, b in 0..settings.lowBattery)
+        val recentSky=skyTime>=0 && elapsed-skyTime in 0..12000
+        val target = acquisition.seconds(elapsed, normal, b in 0..settings.lowBattery || powerSaveOn(),
+            powerMedian.takeIf { recentSky },usedSatellites.takeIf { recentSky })
         if (target != interval && (!screenOff || target < interval || interval == 1)) {
             requestGps(target)
         } else if (stale && gpsOn() && elapsed - lastRebind > max(90000L, interval * 4000L)) {
@@ -754,7 +764,7 @@ class TrackService : Service(), LocationListener, SensorEventListener {
         }
         store.live.value =
             (if(stale)live.withoutGuidance("Sinyal hilang",insight) else live).copy(
-                insight=insight, fork=fork,
+                insight=insight, fork=fork, medianSignal=powerMedian.takeIf { recentSky },
                 autoStopped = auto,
                 battery = b,
                 powerSave = powerSaveOn(),
@@ -779,6 +789,8 @@ class TrackService : Service(), LocationListener, SensorEventListener {
     override fun onProviderDisabled(provider: String) {
         energy.mark(3)
         needSegment = true
+        precision.reset()
+        heightFilter.reset()
         clearGuidance(true)
         store.live.value = live.withoutGuidance("GPS nonaktif",insight)
     }
@@ -822,12 +834,15 @@ class TrackService : Service(), LocationListener, SensorEventListener {
             }
         }
         val base = headingBase.takeIf { !fix.start && accuracy<=16.0 }
-        val match = course?.locate(fix, previous,base) ?: return null
+        val path=course ?: return null
+        val closest=path.locate(fix,previous,base) ?: return null
+        val direction=path.legEvidence(fix,base,closest,accuracy)
+        val match=if(direction==0) closest else closest.copy(passEvidence=direction)
         if (base==null || distance(base,fix)>=max(12.0,accuracy)) headingBase=fix.takeIf { accuracy<=16.0 }
         previous = match.covered
-        val off = match.offset > store.data.profile.offRoute + accuracy
-        if (!off && offCount >= 2) notifications.cancel(78)
-        offCount = if (off) offCount + 1 else 0
+        val evidence=railEvidence(offCount,match.offset,store.data.profile.offRoute.toDouble(),accuracy)
+        if(evidence<2 && offCount>=2) notifications.cancel(78)
+        offCount=evidence
         if (offCount >= 2 && (lastAlert == 0L || elapsed - lastAlert > 180000)) {
             val route = if (store.backtrack.value.isEmpty()) "GPX" else "jejak pulang"
             warning("Sekitar ${meters(match.offset)} dari $route. Periksa peta.")
@@ -847,8 +862,8 @@ class TrackService : Service(), LocationListener, SensorEventListener {
                 }
             }
         }
-        if (!off && h != null && stops.isNotEmpty() && match.alternative==null) {
-            val post = nextStop(stops, course!!.points, match)
+        if (evidence==0 && insight.usable && h != null && stops.isNotEmpty() && match.alternative==null) {
+            val post = nextStop(stops, path.points, match)
             if (post != null && post.along - match.covered <= 75 && distance(fix,post.pin.at) <= 130) {
                 val key = "pos:" + post.pin.id + ":" + post.index
                 if (key !in h.alerts) {
@@ -883,13 +898,9 @@ class TrackService : Service(), LocationListener, SensorEventListener {
         val accuracy = location.accuracy.toDouble()
         val rawGeo = Geo(location.latitude, location.longitude)
         if (!rawGeo.valid() || !accuracy.isFinite()) return
-        // Keep segments continuous across auto-pause, pocket screen-off delays, and brief canopy drops;
-        // only cut a new segment after explicit pause/restart/GPS-off or a >3 min blackout over >500 m.
-        val longBlackout =
-            last != null &&
-                ts - lastSignal > max(180_000L, interval * 6000L) &&
-                accuracy in 0.01..48.0 &&
-                distance(last, rawGeo) > 500.0
+        // Base gap timing on observations, not callback arrival or the
+        // previous plotted vertex. Delayed batches and rest breaks stay intact.
+        val longBlackout=separateAfterGap(last,rawGeo,ts-lastSignal,interval,accuracy)
         val startSegment = last == null || needSegment || longBlackout ||
             rejoining && (last.time<=0L || location.time-last.time !in 1..180000L)
         val mslRaw = MslAltitude.resolve(this, location, scope)
@@ -901,21 +912,23 @@ class TrackService : Service(), LocationListener, SensorEventListener {
                     abs(it - baseline) >
                         max(35.0, max(1.0, (location.time - last.time) / 1000.0) * 3))
         }
-        val speed = location.speed.toDouble().takeIf { location.hasSpeed() && it.isFinite() }
+        val speed = location.speed.toDouble().takeIf { location.hasSpeed() && it.isFinite() && it>=0.0 }
+        val speedError=if(location.hasSpeedAccuracy()) location.speedAccuracyMetersPerSecond.toDouble() else null
         val stepState = steps.consumeState(ts, speed)
         val p = Geo(location.latitude, location.longitude, altitude, location.time, startSegment)
         val sensorsEnabled=store.data.profile.field.motion
         val quiet=sensorsEnabled && handset.stationary(ts) && stepState!=StepState.STEPPING && (speed==null || speed<.55)
-        val reason = filterFix(last,p,accuracy,interval,
-            if (quiet && stepState==StepState.UNKNOWN) StepState.STILL else stepState)
+        val decision=precision.read(last,p,ts,accuracy,interval,
+            if (quiet && stepState==StepState.UNKNOWN) StepState.STILL else stepState,speed,speedError)
+        val reason=decision.reason
         if (!p.valid()) return
         val hasSky=skyTime>=0 && elapsed-skyTime in 0..12000
         if (elapsed-ts<=12_000L) {
-            insight=window.read(p,accuracy,ts,interval,reason==null || reason=="Diam",quiet,
+            insight=window.read(p,accuracy,ts,interval,decision.live,quiet,
                 if (sensorsEnabled) handset.label(ts) else "Pemeriksaan gerak mati",
                 usedSatellites.takeIf { hasSky }, totalSatellites.takeIf { hasSky })
         } else { clearGuidance(true) }
-        acquisition.sample(elapsed, reason == null || reason == "Diam", accuracy)
+        acquisition.sample(elapsed, decision.live, accuracy)
         val sample =
             Sample(
                 hike = h.id,
@@ -930,8 +943,9 @@ class TrackService : Service(), LocationListener, SensorEventListener {
                 speed = speed,
             )
         if (reason != null) {
-            if (reason == "Diam") {
+            if (decision.live) {
                 lastSignal = max(lastSignal, ts)
+                if(reason==SMALL_MOVE) lastMove=max(lastMove,ts)
                 val auto =
                     h.autoPause &&
                         live.points.isNotEmpty() &&
@@ -955,18 +969,20 @@ class TrackService : Service(), LocationListener, SensorEventListener {
                     live.copy(
                         fix = stationaryFix,
                         acceptedAt = ts,
-                        insight=insight, fork=fork,
+                        insight=insight, fork=fork, medianSignal=powerMedian.takeIf { hasSky },
                         progress = match,
                         offRoute = offCount >= 2,
                         autoStopped = auto,
                         accuracy = accuracy,
-                        speed = 0.0,
+                        speed = decision.pace,
+                        derivedPace = decision.derived,
                         barometric = usingBaro,
                         powerSave = powerSaveOn(),
                         status =
                             when {
                                 offCount >= 2 -> "Di luar jalur"
                                 auto -> "Jeda otomatis"
+                                reason==SMALL_MOVE -> "Gerak kecil"
                                 else -> "Diam"
                             },
                     )
@@ -980,27 +996,14 @@ class TrackService : Service(), LocationListener, SensorEventListener {
             return
         }
         val wasAuto = live.autoStopped
-        val demModel = store.terrain?.elevation(p)
+        val demModel = store.terrain?.surfaceHeight(p)
         val highConf =
             altitude != null &&
                 accuracy <= 15.0 &&
                 (!location.hasVerticalAccuracy() || verticalAcc <= 16f)
         val (baroEle, usingBaro) = barometer.fuse(altitude ?: demModel, highConf, ts)
-        val resolvedEle: Double?
-        val isEstimated: Boolean
-        if (usingBaro && baroEle != null) {
-            resolvedEle = baroEle
-            isEstimated = false
-        } else {
-            val smooth =
-                if (altitude != null && !p.start && last?.ele != null && !last.estimated)
-                    last.ele * .65 + altitude * .35
-                else altitude
-            val fallback = if (smooth == null) demModel else null
-            resolvedEle = smooth ?: fallback
-            isEstimated = fallback != null
-        }
-        val fix = p.copy(ele = resolvedEle, estimated = isEstimated)
+        val fix=heightFilter.read(p,baroEle.takeIf {usingBaro},demModel,
+            if(location.hasVerticalAccuracy()) verticalAcc.toDouble() else null,last)
         lastSignal = max(lastSignal, ts)
         lastMove = max(lastMove, ts)
         needSegment = false
@@ -1013,8 +1016,8 @@ class TrackService : Service(), LocationListener, SensorEventListener {
                 live.points + fix,
                 fix,
                 accuracy,
-                speed ?: 0.0,
-                if (offCount >= 2) "Di luar jalur" else "Merekam",
+                decision.pace,
+                if (offCount >= 2) "Di luar jalur" else if(longBlackout) "Sinyal kembali • segmen baru" else "Merekam",
                 match,
                 offCount >= 2,
                 false,
@@ -1023,7 +1026,8 @@ class TrackService : Service(), LocationListener, SensorEventListener {
                 usingBaro,
                 powerSaveOn(),
                 acceptedAt = ts,
-                insight=insight, fork=fork,
+                derivedPace=decision.derived,
+                insight=insight, fork=fork, medianSignal=powerMedian.takeIf { hasSky },
             )
         energy.mark(live.signalBand(elapsed))
         val delta = if (wasAuto) 0L else (elapsed - lastTick).coerceAtLeast(0L)

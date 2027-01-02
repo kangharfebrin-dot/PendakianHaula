@@ -6,7 +6,6 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Typeface
 import androidx.core.graphics.withTranslation
-import java.io.DataInputStream
 import kotlin.math.*
 import org.mapsforge.core.model.Point
 
@@ -15,7 +14,7 @@ class Overview(assets: AssetManager) {
     private class Island(val path: Path, val local: Boolean, val box: android.graphics.RectF)
 
     private val land: List<Island> =
-        DataInputStream(assets.open("overview.dat").buffered()).use { input ->
+        assets.open("overview.dat").overviewStream().use { input ->
             List(input.readInt()) {
                 val local = input.readByte().toInt() == 1
                 val shape = Path()

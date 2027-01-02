@@ -57,7 +57,7 @@ fun Replay(id: String) {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement=tight) {
                     Txt(h.name, 17, ink, bold, lines = 1)
                     Metrics("Waktu" to if (at.time > 0) dateText(at.time, "HH:mm:ss") else "—",
-                        "Jarak" to trailDistance(data.along), "Elevasi" to meters(at.ele))
+                        "Jarak" to trailDistance(player.position().passed), "Elevasi" to meters(at.ele))
                     ReplaySlider(route, player)
                     if (route.distance > 0) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = gap,
@@ -79,10 +79,10 @@ fun Replay(id: String) {
 private fun ReplaySlider(route: RouteIndex, player: RoutePlayer) {
     val current = player.head.value
     val byDistance = route.distance > 0
-    val fraction = if (byDistance) current.along / route.distance else current.index / max(1.0, route.last)
+    val fraction = if (byDistance) route.progress(current,player.reverse,player.range()).fraction.toDouble() else current.index / max(1.0, route.last)
     Slider(fraction.toFloat().coerceIn(0f, 1f), {
         val f = it.toDouble().coerceIn(0.0, 1.0)
-        player.seek(if (byDistance) route.at(f * route.distance) else route.point(f * route.last),center=true)
+        player.seek(if (byDistance) player.atFraction(f.toFloat()) else route.point(f * route.last),center=true)
     }, enabled = route.last > 0)
 }
 

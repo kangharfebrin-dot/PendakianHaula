@@ -83,8 +83,8 @@ internal fun crossProfile(at:Geo,heading:Double,width:Int,read:(Geo)->Double?):L
 }
 
 internal data class TourCamera(val angle:Float,val tilt:Float,val zoom:Float,val walking:Boolean)
-internal fun RouteIndex.tour(sample: RouteSample,mode:Int,zoom:Float,reverse:Boolean=false):TourCamera? {
-    if (mode !in 1..4) return null
+internal fun RouteIndex.tour(sample: RouteSample,mode:Int,zoom:Float,reverse:Boolean=false,summit:Geo?=null):TourCamera? {
+    if (!followView(mode)) return null
     if (mode==4) return TourCamera(0f,77f,(zoom*1.55f).coerceIn(.8f,8f),false)
     val walk=mode==2
     val offset=if (walk) 9.0 else (if(mode==3) 110.0 else 64.0)/sqrt(zoom.coerceIn(.6f,6f))
@@ -96,6 +96,17 @@ internal fun RouteIndex.tour(sample: RouteSample,mode:Int,zoom:Float,reverse:Boo
     val incline=grade?.let{ atan(it/100.0)/RAD }?.coerceIn(-28.0,28.0) ?: 0.0
     if (walk) return TourCamera((-direction).toFloat(),(4.0-incline).toFloat(),zoom,true)
     val curve=if (span<3) 1.0 else (1-span/abs(after.along-before.along).coerceAtLeast(1.0)).coerceIn(0.0,1.0)
+    if(mode>=6) {
+        val peak=summit ?: points.getOrNull(highest)
+        val aim=if(peak!=null && distance(peak,sample.at)>16.0) bearing(sample.at,peak) else direction
+        val view=when(mode) {
+            6 -> TourCamera(signedAngle(-direction+58*sin(sample.along/310.0)).toFloat(),(55+curve*10).toFloat(),zoom*1.35f,false)
+            7 -> TourCamera(signedAngle(-direction).toFloat(),(18-incline*.44+curve*10).toFloat(),zoom*3.25f,false)
+            8 -> TourCamera(signedAngle(-direction+90.0).toFloat(),25f,zoom*2.45f,false)
+            else -> TourCamera(signedAngle(-aim).toFloat(),34f,zoom*1.36f,false)
+        }
+        return view.copy(zoom=view.zoom.coerceIn(.7f,8f),tilt=view.tilt.coerceIn(10f,78f))
+    }
     if(mode==3) {
         val wave=sin(sample.along/195.0)
         return TourCamera(signedAngle(-direction+27*wave).toFloat(),(32+curve*17+5*wave-incline*.3).toFloat(),
@@ -107,6 +118,7 @@ internal fun RouteIndex.tour(sample: RouteSample,mode:Int,zoom:Float,reverse:Boo
 
 internal class TourSmoother {
     private var last:TourCamera?=null
+    private val heading=BearingDamper()
     private var time=0L
     private var leg=-1
     fun advance(target:TourCamera?,segment:Int,stamp:Long,running:Boolean):TourCamera? {
@@ -115,11 +127,14 @@ internal class TourSmoother {
         val stable=target!=null && prev!=null && target.walking==prev.walking && leg==segment && dt in 0.0..1.0
         val next=if (stable && running) {
             val blend=(1-exp(-dt*if(target.walking) 5.0 else 3.0)).toFloat()
-            val delta=signedAngle(target.angle.toDouble()-prev.angle)
-            val turn=(delta*blend).coerceIn(-95*dt,95*dt)
-            target.copy(angle=signedAngle(prev.angle+turn).toFloat(),
+            val direction=heading.step(target.angle.toDouble(),dt,if(target.walking)72.0 else 95.0)
+            target.copy(angle=signedAngle(direction ?: target.angle.toDouble()).toFloat(),
                 tilt=prev.tilt+(target.tilt-prev.tilt)*blend,zoom=prev.zoom+(target.zoom-prev.zoom)*blend)
-        } else target
+        } else {
+            heading.reset()
+            heading.step(target?.angle?.toDouble(),0.0)
+            target
+        }
         last=next;time=stamp;leg=segment
         return next
     }

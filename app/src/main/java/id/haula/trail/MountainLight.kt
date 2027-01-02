@@ -2,6 +2,8 @@ package id.haula.trail
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.*
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -85,11 +87,11 @@ internal fun CrossPanel(route:RouteIndex,player:RoutePlayer) {
         return
     }
     val point=player.readout
-    val bearing=route.marker(point,null).heading
+    val bearing=route.marker(point,null,player.reverse).heading
     if (bearing==null) { Sub("Arah belum terbaca pada titik ini.");return }
     val widths=listOf(200,500,1000)
     Choices(widths.map { "$it m" },span) {span=it}
-    val sample by produceState<SectionReadout?>(null,point,span) {
+    val sample by produceState<SectionReadout?>(null,point,span,bearing) {
         value=null
         val width=widths[span]
         delay(110)
@@ -105,20 +107,35 @@ internal fun CrossPanel(route:RouteIndex,player:RoutePlayer) {
     val extent=max(1.0,heights.max()-low)
     val line=accent
     val centerColor=warn
-    Canvas(Modifier.fillMaxWidth().height(96.dp).clip(small).background(soft).padding(8.dp)) {
+    var pointer by remember(point,span,player.reverse) { mutableIntStateOf(raw.lastIndex/2) }
+    Canvas(Modifier.fillMaxWidth().height(110.dp).clip(small).background(soft).padding(8.dp)
+        .pointerInput(raw) { detectTapGestures { pointer=(it.x/size.width*raw.lastIndex).roundToInt().coerceIn(raw.indices) } }
+        .pointerInput(raw) {
+            detectHorizontalDragGestures { change,_->
+                pointer=(change.position.x/size.width*raw.lastIndex).roundToInt().coerceIn(raw.indices)
+            }
+        },contentDescription="Profil melintang kiri ke kanan") {
+        val x=size.width*pointer/raw.lastIndex
+        drawLine(line,Offset(x,0f),Offset(x,size.height),1.dp.toPx())
         drawLine(centerColor,Offset(center.x,0f),Offset(center.x,size.height),1.5.dp.toPx())
         var previous:Offset?=null
         raw.forEachIndexed { i,e ->
             val pt=if (e==null) null else Offset(size.width*i/raw.lastIndex,size.height*(1-((e-low)/extent).toFloat()))
             val last=previous
             if (pt!=null && last!=null) drawLine(line,last,pt,2.dp.toPx(),StrokeCap.Round)
+            if(pt!=null && i==pointer) drawCircle(line,4.5.dp.toPx(),pt)
             previous=pt
         }
     }
+    val offset=widths[span]*(pointer.toDouble()/raw.lastIndex-.5)
+    val side=when {offset<0 -> "kiri";offset>0 -> "kanan";else->"di jalur"}
+    val delta=raw[pointer]?.let { h-> raw[raw.lastIndex/2]?.let { h-it } }
+    Sub("Geser grafik • "+(if(offset==0.0) side else meters(abs(offset))+" ke "+side)+
+        " • "+meters(raw[pointer])+(delta?.let { " • beda tinggi "+num(it,1)+" m" } ?: ""))
     Metrics("Kiri" to meters(raw.first()),"Jalur" to meters(raw[20]),"Kanan" to meters(raw.last()))
     val face=read.slope?.degrees
     val grade=route.slope(point)
     Sub("Lereng medan "+(if (face==null) "—" else num(face,1)+"°")+
         " • Jalur "+percentGrade(grade)+(if (grade==null) "" else " ("+num(atan(grade/100)/RAD,1)+"°)"))
-    Sub("Kiri dan kanan mengikuti arah GPX. Skala tinggi menyesuaikan rentang sampel. Celah menandai data kosong.")
+    Sub("Kiri dan kanan mengikuti arah tur. Skala tinggi menyesuaikan rentang sampel. Celah menandai data kosong.")
 }

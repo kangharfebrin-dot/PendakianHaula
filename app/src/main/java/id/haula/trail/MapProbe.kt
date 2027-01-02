@@ -102,7 +102,7 @@ internal fun DensityNote(p: Geo) {
 }
 
 @Composable
-internal fun BoxScope.DensityProbe(map: HaulaMap,top: Int,status: Boolean) {
+internal fun DensityProbe(map: HaulaMap) {
     val db = repo
     var current by remember(map) { mutableStateOf(map.centerPoint) }
     var last by remember(map) { mutableStateOf<TerrainDensity?>(null) }
@@ -120,12 +120,6 @@ internal fun BoxScope.DensityProbe(map: HaulaMap,top: Int,status: Boolean) {
             delay(200)
         }
     }
-    Canvas(Modifier.align(Alignment.Center).size(26.dp)
-        .semantics { contentDescription = "Pusat kisi elevasi" }) {
-        drawCircle(white,8.dp.toPx(),style=Stroke(4.dp.toPx()))
-        drawCircle(Deep,8.dp.toPx(),style=Stroke(1.5.dp.toPx()))
-        drawCircle(Deep,2.dp.toPx())
-    }
     val info = last
     val tone = when {
         info == null || info.transition || info.predicted > 0 -> TrailTone.Climb
@@ -134,7 +128,7 @@ internal fun BoxScope.DensityProbe(map: HaulaMap,top: Int,status: Boolean) {
         else -> TrailTone.Water
     }
     val dark = card.luminance() < .4f
-    Box(Modifier.align(Alignment.TopCenter).padding(top=(top+if(status) 42 else 0).dp)
+    Box(Modifier
         .clip(pill).clickable { details=true }.heightIn(min=40.dp),contentAlignment=Alignment.Center) {
         Tag(info?.short ?: if (resolved) "Di luar cakupan" else "Membaca elevasi",tone.text(dark),tone.base(dark))
     }
@@ -149,4 +143,14 @@ internal fun BoxScope.DensityProbe(map: HaulaMap,top: Int,status: Boolean) {
         },
         dismissButton={ Link("Sembunyikan") { db.editProfile { it.copy(densityProbe=false) }; details=false } },
         confirmButton={ Link("Tutup") { details=false } })
+}
+
+@Composable
+internal fun BoxScope.DensityReticle() {
+    Canvas(Modifier.align(Alignment.Center).size(26.dp)
+        .semantics { contentDescription = "Pusat kisi elevasi" }) {
+        drawCircle(white,8.dp.toPx(),style=Stroke(4.dp.toPx()))
+        drawCircle(Deep,8.dp.toPx(),style=Stroke(1.5.dp.toPx()))
+        drawCircle(Deep,2.dp.toPx())
+    }
 }

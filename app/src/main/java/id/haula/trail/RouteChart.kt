@@ -124,7 +124,7 @@ internal fun profileStops(stops: List<Milestone>, part: RoutePart?) =
 internal fun RouteChart(
     route: RouteIndex, sample: RouteSample?, height: Int = 90,
     head: State<RouteSample>? = null, offset: Double = 0.0, stops: List<Milestone> = emptyList(),
-    openStop: (Milestone) -> Unit = {}, pick: (RouteSample) -> Unit,
+    openStop: (Milestone) -> Unit = {}, travel: RoutePlayer? = null, pick: (RouteSample) -> Unit,
 ) {
     val click by rememberUpdatedState(pick)
     val selectStop by rememberUpdatedState(openStop)
@@ -194,6 +194,14 @@ internal fun RouteChart(
                 val x = if (head == null) pos * size.width
                     else (((current.along - offset) / max(.001, span)).coerceIn(0.0, 1.0) * size.width).toFloat()
                 val y = current.at.ele?.let { route.elevationY(it, size.height) }
+                if (head!=null && span>0) {
+                    val range=travel?.range()
+                    val start=if(travel?.reverse==true) range?.end?.along ?: span+offset else range?.start?.along ?: offset
+                    val endX=(((start-offset)/span).coerceIn(0.0,1.0)*size.width).toFloat()
+                    val left=min(x,endX)
+                    drawRect(cursor.copy(alpha=.075f),Offset(left,0f),androidx.compose.ui.geometry.Size(abs(x-endX),size.height))
+                    drawLine(cursor.copy(alpha=.78f), Offset(endX,size.height),Offset(x,size.height),2.dp.toPx())
+                }
                 drawLine(cursor, Offset(x, 0f), Offset(x, size.height), 1.6.dp.toPx())
                 if (y != null) {
                     drawCircle(surface, 6.dp.toPx(), Offset(x,y))
